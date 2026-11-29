@@ -2,7 +2,6 @@
 title: 为了少看六个小时素材，我写了个粗剪工具
 published: 2026-11-28
 description: 从 39 段、101 GB 的素材开始，一个只会「留/切」的脚本是怎么长成带界面的粗剪工具的。
-image: https://dl.mycathe.com/img/covers/video-roughcut-dev-story.webp
 tags: [开发记录, 视频, ASR, 工具]
 category: 开发记录
 draft: false
