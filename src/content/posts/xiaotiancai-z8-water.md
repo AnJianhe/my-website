@@ -2,6 +2,7 @@
 title: 小天才 Z8 进水之后
 published: 2026-11-29
 description: 从水上乐园出来，手表开了六小时机，然后就不开了。记录一下当时做了什么、做错了什么、最后怎么好的。
+image: https://dl.mycathe.com/img/covers/xiaotiancai-z8-water.webp
 tags: [记录, 设备, 维修, 随笔]
 category: 随笔
 draft: false
