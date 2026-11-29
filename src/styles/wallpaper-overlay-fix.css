@@ -1,0 +1,20 @@
+/* ------------------------------------------------------------------
+ * Overlay wallpaper fix
+ *
+ * In overlay mode the wallpaper layer (#wallpaper-wrapper) is
+ * position: fixed with z-index: -1, so it is painted *behind* the
+ * body background. Any opaque body background therefore hides the
+ * wallpaper on the first screen.
+ *
+ * On post pages such a background used to leak in from another
+ * page's global stylesheet (body { background: #191919 }), which is
+ * why article pages showed a black top area while the wallpaper
+ * became visible only after scrolling past the body box.
+ *
+ * Keep the body transparent in overlay mode so the fixed wallpaper
+ * stays visible from the very top of the page.
+ * ------------------------------------------------------------------ */
+html[data-wallpaper-mode="overlay"] body,
+body.wallpaper-transparent {
+	background: transparent !important;
+}

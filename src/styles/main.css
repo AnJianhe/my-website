@@ -8,6 +8,7 @@
 @import './tags.css';
 @import './gallery.css';
 @import './anime-bangumi.css';
+@import './wallpaper-overlay-fix.css';
 
 @plugin '@tailwindcss/typography';
 
