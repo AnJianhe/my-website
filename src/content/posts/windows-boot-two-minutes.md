@@ -2,7 +2,6 @@
 title: 我的电脑开机要卡两分钟
 published: 2026-11-29
 description: 欢迎界面转圈两分钟、自启动要三到五分钟。查到最后，两分钟的根因没锁定，但「30 秒」的真相查清了。
-image: https://dl.mycathe.com/img/covers/windows-boot-two-minutes.webp
 tags: [Windows, 排查, 性能, 记录]
 category: 开发记录
 draft: false
