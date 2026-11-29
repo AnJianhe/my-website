@@ -56,7 +56,7 @@ draft: false
 
 修法不复杂，顺序很烦：备份整个目录 → 拆 `all_users`，两边各留自己的凭证 → A 的约 8 GB、B 的约 48 GB 分别落到 `G:\微信数据\<账户A>` 和 `G:\微信数据\<账户B>` → A 这侧在原路径建目录联接指向 G 盘 → B 这侧改掉那个 ini。B 最后校验到 48.41 GB 对 48.41 GB。
 
-这段我干砸过：为了拿数据目录，反复强杀他正在用的微信。后来停手、把现状摊开说、只在他不用的时候动一侧，才走完。
+这段我干砸过：为了拿数据目录，反复强杀正在用的微信。后来停手，把现状摊开讲清楚，等不用的时候再动一侧，才走完。
 
 ## 四、电视：ADB 通了，固件不让改
 
@@ -75,7 +75,7 @@ pm disable-user → java.lang.SecurityException: Permission Denial
 
 能做的做了：tvhome-zh v1.6.1 装上，SHA256 与官方发布一致，实测能跑。但按 Home 回不到它——`am force-stop com.mitv.tvhome` 后系统立刻把小米主页拉回来；显式请求 HOME 被拒，要小米私有权限 `HOME_STATE`；日志里是 `MitvPhoneWindowManager`。Home 键在 WindowManager 那层被写死了。
 
-中间还干了件蠢事：`pm clear com.mitv.tvhome` 把小米主页的数据清了，电视回到初始引导界面，只能让他拿遥控器重设。
+中间还干了件蠢事：`pm clear com.mitv.tvhome` 把小米主页的数据清了，电视回到初始引导界面，只能自己拿遥控器重设一遍。
 
 最后摸到一条干净的路：小米固件自己有个开关。
 
@@ -83,7 +83,7 @@ pm disable-user → java.lang.SecurityException: Permission Denial
 settings put system start_3rd_app <包名>
 ```
 
-它只决定开机进哪个应用，不动 Home 键，随时能写回原值。但那天电视的无线 ADB 再没打开过，守护脚本等到会话结束也没连上——这个开关在这台 Android 6 固件上到底吃不吃，我没验证成。
+它只决定开机进哪个应用，不动 Home 键，随时能写回原值。但那天电视的无线 ADB 再没打开过，守护脚本一直等着，等到收工也没连上——这个开关在这台 Android 6 固件上到底吃不吃，我没验证成。
 
 全程没禁用、没卸载任何系统包，列表里唯一一条禁用记录是小米主页自己干的。
 
