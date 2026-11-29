@@ -34,6 +34,7 @@ const managerConfigStr = JSON.stringify({
 	localPlaylist: localPlaylist,
 	volume: config.volume ?? 0.7,
 	playMode: config.playMode ?? "list",
+        autoplay: config.autoplay === true,
 	showLyrics: config.showLyrics ?? true,
 	i18n: {
 		noPlaying: i18n(I18nKey.musicNoPlaying),
@@ -438,7 +439,7 @@ const managerConfigStr = JSON.stringify({
 
                 loadTrack(startIndex, false);
 
-                if (state.playAfterInteraction) togglePlay();
+                if (config.autoplay === true && state.playAfterInteraction) togglePlay();
             } else {
                 state.initialized = true;
                 emit('fm:init', {
