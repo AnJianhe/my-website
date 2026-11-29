@@ -82,5 +82,3 @@ if not secrets.compare_digest(token.encode('utf-8'), session['csrf_token'].encod
 
 - 仓库：[AnJianhe/School-wide-course-adjustment-system](https://github.com/AnJianhe/School-wide-course-adjustment-system)
 - 本次修复的 PR：[#1](https://github.com/AnJianhe/School-wide-course-adjustment-system/pull/1)
-
-> 说明：文中隐去了校内路径、内网地址、账号信息与任何真实课表数据；截图不对外放。
