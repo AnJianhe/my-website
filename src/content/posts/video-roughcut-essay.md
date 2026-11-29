@@ -2,7 +2,6 @@
 title: 我删掉的不是废镜头
 published: 2026-11-28
 description: 关于素材、取舍，以及为什么我不想让机器替我决定什么值得留下。
-image: https://dl.mycathe.com/img/covers/video-roughcut-essay.webp
 tags: [随笔, 视频, 记录]
 category: 随笔
 draft: false
