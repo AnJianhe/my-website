@@ -2,7 +2,6 @@
 title: 和 AI 聊了几千条消息，它到底记住了什么
 published: 2026-11-29
 description: 我给它写了一份二十七节的人物档案，又做了增量交接。它记住了事实，却记不住分寸。
-image: https://dl.mycathe.com/img/covers/what-ai-remembers.webp
 tags: [随笔, AI, 记忆, 观察]
 category: 随笔
 draft: false
