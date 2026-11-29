@@ -124,5 +124,3 @@ Installing the uplevel SSU failed
 - [StorageReliabilityCounter（磁盘延迟计数）](https://learn.microsoft.com/en-us/windows-hardware/drivers/storage/msft-storagereliabilitycounter)
 - [Windows 更新错误码参考](https://learn.microsoft.com/en-us/windows/deployment/update/windows-update-error-reference)
 - [用安装介质就地重装 Windows](https://support.microsoft.com/en-us/windows/deployment/install-upgrade/reinstall-windows-with-the-installation-media)
-
-> 文中隐去了本机路径、机器标识、驱动与软件清单；耗时数字保留原值。
