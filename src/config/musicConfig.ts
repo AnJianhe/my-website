@@ -19,6 +19,9 @@ export const musicPlayerConfig: MusicPlayerConfig = {
 	// 播放模式：'list'=列表循环, 'one'=单曲循环, 'random'=随机播放
 	playMode: "random",
 
+	// 是否自动播放（默认关闭：进站不响，点播放才开始）
+	autoplay: false,
+
 	// 是否显启用歌词
 	showLyrics: true,
 
