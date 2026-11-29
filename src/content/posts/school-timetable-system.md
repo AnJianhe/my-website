@@ -2,7 +2,6 @@
 title: 给学校写一个调课系统：功能消失、主界面打不开的修复记录
 published: 2026-11-29
 description: Flask + SQLite 的小系统，从 CSRF 类型错到「主界面凭空消失」，哪些查清了，哪些没查清。
-image: https://dl.mycathe.com/img/covers/school-timetable-system.webp
 tags: [开发记录, Flask, 修复, 项目]
 category: 开发记录
 draft: false
