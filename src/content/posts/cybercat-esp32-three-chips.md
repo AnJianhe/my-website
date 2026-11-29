@@ -2,7 +2,6 @@
 title: 蓝牙一开就只剩 49 KB：三颗 ESP32 怎么拼出一个全屋语音助手
 published: 2026-11-26
 description: 从「一颗芯片能不能全干」到「为什么必须三颗」，以及一块 320 KB 内存的板子如何被逼着换掉整个音频方案。
-image: https://dl.mycathe.com/img/covers/cybercat-esp32-three-chips.webp
 tags: [ESP32, 嵌入式, 语音助手, 开发记录]
 category: 开发记录
 draft: false
