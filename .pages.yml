@@ -65,6 +65,14 @@ content:
         label: 密码提示（可选）
         type: string
 
+      - name: series
+        label: 合集 id（可选，英文/拼音，如 windows）
+        type: string
+
+      - name: seriesOrder
+        label: 合集内顺序（可选，从 1 开始）
+        type: number
+
       - name: body
         label: 正文
         type: rich-text

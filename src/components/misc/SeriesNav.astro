@@ -8,6 +8,8 @@ interface Props {
 
 const { context } = Astro.props;
 const { series, position, total, prev, next } = context;
+// 没有上一篇时，「下一篇」独占一行，保持左对齐更像正常阅读方向
+const hasPrev = Boolean(prev);
 ---
 
 <nav class="series-pager mb-4 onload-animation" aria-label="合集翻页">
@@ -55,7 +57,10 @@ const { series, position, total, prev, next } = context;
 			next ? (
 				<a
 					href={next.url}
-					class="series-pager-btn group flex-1 flex items-center gap-3 px-4 py-4 rounded-2xl card-base border border-(--line-divider) transition-all hover:-translate-y-0.5 hover:border-(--primary) active:scale-[0.99] sm:text-right sm:flex-row-reverse"
+					class:list={[
+						"series-pager-btn group flex-1 flex items-center gap-3 px-4 py-4 rounded-2xl card-base border border-(--line-divider) transition-all hover:-translate-y-0.5 hover:border-(--primary) active:scale-[0.99]",
+						hasPrev && "sm:text-right sm:flex-row-reverse",
+					]}
 				>
 					<Icon
 						is:inline
@@ -63,7 +68,12 @@ const { series, position, total, prev, next } = context;
 						class="shrink-0 text-[1.75rem] text-(--primary)"
 					/>
 					<span class="flex-1 min-w-0">
-						<span class="flex items-center gap-1.5 text-[0.75rem] text-black/40 dark:text-white/40 sm:justify-end">
+						<span
+							class:list={[
+								"flex items-center gap-1.5 text-[0.75rem] text-black/40 dark:text-white/40",
+								hasPrev && "sm:justify-end",
+							]}
+						>
 							<span>第 {position + 1} 篇</span>
 							<span class="opacity-50">·</span>
 							<span>下一篇</span>
