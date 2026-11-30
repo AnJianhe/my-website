@@ -5,6 +5,8 @@ description: 从 39 段、101 GB 的素材开始，一个只会「留/切」的�
 tags: [开发记录, 视频, ASR, 工具]
 category: 开发记录
 draft: false
+series: roughcut
+seriesOrder: 1
 ---
 
 秋游回来，卡里是 39 段素材，加起来 101 GB，时长 13134 秒——差不多三点六小时。若加上前后两次素材，接近六个小时。

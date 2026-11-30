@@ -1,0 +1,112 @@
+---
+import { Icon } from "astro-icon/components";
+import MainGridLayout from "@layouts/MainGridLayout.astro";
+import { formatDateToYYYYMMDD } from "@/utils/date-utils";
+import { getAllSeries, type Series } from "@utils/series-utils";
+
+export async function getStaticPaths() {
+	const allSeries = await getAllSeries();
+	return allSeries.map((series) => ({
+		params: { id: series.id },
+		props: { series },
+	}));
+}
+
+interface Props {
+	series: Series;
+}
+
+const { series } = Astro.props;
+const total = series.posts.length;
+const firstPost = series.posts[0];
+---
+
+<MainGridLayout
+  title={series.name}
+  description={series.description || series.name}
+>
+  <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mb-4">
+    <div id="series-container" class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
+      <!-- 合集头 -->
+      <div class="flex items-center gap-1.5 text-[0.75rem] tracking-wide text-black/40 dark:text-white/40 mb-2">
+        <Icon
+          is:inline
+          name="material-symbols:book-2-outline-rounded"
+          class="text-base text-(--primary)"
+        />
+        <span>合集</span>
+      </div>
+
+      <h1
+        class="font-bold text-3xl md:text-[2.25rem]/[2.75rem] text-black/90 dark:text-white/90"
+      >
+        {series.name}
+      </h1>
+
+      {series.description && (
+        <p class="mt-2.5 text-[0.95rem] leading-relaxed text-black/55 dark:text-white/55">
+          {series.description}
+        </p>
+      )}
+
+      <div class="mt-5 flex flex-wrap items-center gap-3">
+        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-(--btn-regular-bg) text-(--btn-content) text-sm">
+          <Icon is:inline name="material-symbols:format-list-bulleted" class="text-base opacity-70" />
+          共 {total} 篇
+        </span>
+        {firstPost && (
+          <a
+            href={firstPost.url}
+            class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-(--primary) text-white dark:text-black/70 font-medium transition-all hover:opacity-90 hover:scale-[1.02] active:scale-95"
+          >
+            <Icon is:inline name="material-symbols:play-arrow-rounded" class="text-xl" />
+            <span>从第一篇开始读</span>
+          </a>
+        )}
+      </div>
+
+      <div class="border-(--line-divider) border-dashed border-b mt-6 mb-2" />
+
+      <!-- 篇目 -->
+      <ol class="flex flex-col">
+        {series.posts.map((post, index) => (
+          <li>
+            <a
+              href={post.url}
+              class="group flex items-start gap-3 md:gap-4 px-3 py-4 -mx-1 rounded-xl transition-all hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.995]"
+            >
+              <span class="shrink-0 mt-0.5 w-8 h-8 rounded-lg bg-(--enter-btn-bg) text-(--primary) flex items-center justify-center text-sm font-bold tabular-nums transition">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+              <span class="flex-1 min-w-0">
+                <span class="block font-bold text-[1.02rem] leading-snug text-black/80 dark:text-white/85 transition group-hover:text-(--primary)">
+                  {post.title}
+                </span>
+                <span class="mt-1 flex items-center gap-1.5 text-[0.75rem] text-black/35 dark:text-white/35">
+                  <Icon is:inline name="material-symbols:calendar-month-outline-rounded" class="text-sm" />
+                  <span>{formatDateToYYYYMMDD(post.published)}</span>
+                </span>
+                {post.description && (
+                  <span class="mt-1.5 block text-sm leading-relaxed text-black/50 dark:text-white/50">
+                    {post.description}
+                  </span>
+                )}
+              </span>
+              <Icon
+                is:inline
+                name="material-symbols:chevron-right-rounded"
+                class="shrink-0 mt-4 text-xl text-black/15 dark:text-white/15 transition group-hover:text-(--primary) group-hover:translate-x-0.5"
+              />
+            </a>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </div>
+</MainGridLayout>
+
+<style>
+  #series-container {
+    min-height: 12rem;
+  }
+</style>

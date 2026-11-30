@@ -1,0 +1,41 @@
+---
+import { Icon } from "astro-icon/components";
+import type { SeriesContext } from "@utils/series-utils";
+
+interface Props {
+	context: SeriesContext;
+}
+
+const { context } = Astro.props;
+const { series, position, total } = context;
+---
+
+<a
+	href={series.url}
+	class="series-bar group flex items-center gap-2 w-full px-3 py-2 mb-4 rounded-lg bg-(--btn-regular-bg) text-(--btn-content) transition-all hover:bg-(--btn-regular-bg-hover) active:scale-[0.995] onload-animation"
+	aria-label={`合集 ${series.name}，第 ${position} 篇，共 ${total} 篇`}
+>
+	<Icon
+		is:inline
+		name="material-symbols:book-2-outline-rounded"
+		class="shrink-0 text-base text-(--primary)"
+	/>
+	<span class="shrink-0 text-[0.75rem] tracking-wide opacity-70">合集</span>
+	<span class="shrink-0 opacity-30">·</span>
+	<span class="min-w-0 truncate text-sm font-bold">{series.name}</span>
+	<span class="shrink-0 opacity-30">·</span>
+	<span class="shrink-0 text-[0.8rem] opacity-70">
+		第 {position} 篇 / 共 {total} 篇
+	</span>
+	<Icon
+		is:inline
+		name="material-symbols:chevron-right-rounded"
+		class="ml-auto shrink-0 text-lg opacity-40 transition group-hover:opacity-100 group-hover:translate-x-0.5"
+	/>
+</a>
+
+<style>
+	.series-bar {
+		line-height: 1.4;
+	}
+</style>

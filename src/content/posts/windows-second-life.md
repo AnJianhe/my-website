@@ -5,6 +5,8 @@ description: 开机那两分钟没根治，但接下来一周，C 盘从 18.6 Gi
 tags: [Windows, 磁盘, 微信, ADB, 记录]
 category: 开发记录
 draft: false
+series: windows
+seriesOrder: 2
 ---
 
 前篇写完「欢迎界面那两分钟」就收手了：根因没锁定，C 盘只剩 18.62 GiB。这么点空间的系统盘，开机慢才是正常的。

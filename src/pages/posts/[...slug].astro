@@ -10,6 +10,7 @@ import I18nKey from "@i18n/i18nKey";
 import { i18n } from "@i18n/translation";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
 import { getRelatedPosts, getSortedPosts } from "@utils/content-utils";
+import { getSeriesContext } from "@utils/series-utils";
 import {
 	getFileDirFromPath,
 	getPostUrlBySlug,
@@ -21,6 +22,8 @@ import utc from "dayjs/plugin/utc";
 import CoverImage from "@/components/common/CoverImage.astro";
 import PostMetadata from "@/components/layout/PostMeta.astro";
 import RecommendedPost from "@/components/misc/RecommendedPost.astro";
+import SeriesBadge from "@/components/misc/SeriesBadge.astro";
+import SeriesNav from "@/components/misc/SeriesNav.astro";
 import SharePoster from "@/components/misc/SharePoster.svelte";
 import { coverImageConfig } from "@/config/coverImageConfig";
 import { licenseConfig } from "@/config/licenseConfig";
@@ -129,6 +132,9 @@ const jsonLd = {
 };
 
 const relatedPosts = await getRelatedPosts(entry, 5);
+
+// 合集 / 连载：只在文章带 series 字段时有值
+const seriesContext = await getSeriesContext(entry);
 ---
 
 <MainGridLayout
@@ -223,6 +229,13 @@ const relatedPosts = await getRelatedPosts(entry, 5);
           {entry.data.title}
         </div>
       </div>
+
+      {/* 合集条：合集 · 名称 · 第 N 篇 / 共 M 篇 */}
+      {
+        seriesContext && (
+          <SeriesBadge context={seriesContext} />
+        )
+      }
 
       <!-- metadata -->
       <div class="onload-animation">
@@ -437,6 +450,13 @@ const relatedPosts = await getRelatedPosts(entry, 5);
       )}
     </div>
   </div>
+
+  {/* 合集翻页：上一篇 / 下一篇（最后一篇显示已读完 · 回到合集） */}
+  {
+    seriesContext && (
+      <SeriesNav context={seriesContext} />
+    )
+  }
 
   <!-- 上次编辑时间 -->
   {

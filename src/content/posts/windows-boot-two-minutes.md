@@ -5,6 +5,8 @@ description: 欢迎界面转圈两分钟、自启动要三到五分钟。查到�
 tags: [Windows, 排查, 性能, 记录]
 category: 开发记录
 draft: false
+series: windows
+seriesOrder: 1
 ---
 
 现象是这样的：

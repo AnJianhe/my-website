@@ -5,6 +5,8 @@ description: 关于素材、取舍，以及为什么我不想让机器替我决�
 tags: [随笔, 视频, 记录]
 category: 随笔
 draft: false
+series: roughcut
+seriesOrder: 2
 ---
 
 卡里有 13134 秒。

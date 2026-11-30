@@ -24,6 +24,10 @@ const postsCollection = defineCollection({
 		password: z.string().optional().default(""),
 		passwordHint: z.string().optional().default(""),
 
+		/* 合集 / 连载（可选，不填就是普通单篇） */
+		series: z.string().optional().default(""),
+		seriesOrder: z.number().int().optional(),
+
 		/* For internal use */
 		prevTitle: z.string().default(""),
 		prevSlug: z.string().default(""),

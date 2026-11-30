@@ -1,0 +1,125 @@
+---
+import { Icon } from "astro-icon/components";
+import type { SeriesContext } from "@utils/series-utils";
+
+interface Props {
+	context: SeriesContext;
+}
+
+const { context } = Astro.props;
+const { series, position, total, prev, next } = context;
+---
+
+<nav class="series-pager mb-4 onload-animation" aria-label="合集翻页">
+	<div class="flex items-center gap-2 mb-2.5 px-1">
+		<Icon
+			is:inline
+			name="material-symbols:book-2-outline-rounded"
+			class="text-base text-(--primary)"
+		/>
+		<a
+			href={series.url}
+			class="text-[0.8rem] text-black/45 dark:text-white/45 transition hover:text-(--primary)"
+		>
+			{series.name} · 第 {position} 篇 / 共 {total} 篇
+		</a>
+	</div>
+
+	<div class="flex flex-col sm:flex-row gap-3">
+		{
+			prev && (
+				<a
+					href={prev.url}
+					class="series-pager-btn group flex-1 flex items-center gap-3 px-4 py-4 rounded-2xl card-base border border-(--line-divider) transition-all hover:-translate-y-0.5 hover:border-(--primary) active:scale-[0.99]"
+				>
+					<Icon
+						is:inline
+						name="material-symbols:chevron-left-rounded"
+						class="shrink-0 text-[1.75rem] text-(--primary)"
+					/>
+					<span class="flex-1 min-w-0">
+						<span class="flex items-center gap-1.5 text-[0.75rem] text-black/40 dark:text-white/40">
+							<span>上一篇</span>
+							<span class="opacity-50">·</span>
+							<span>第 {position - 1} 篇</span>
+						</span>
+						<span class="series-pager-title block mt-0.5 font-bold text-[0.95rem] leading-snug text-black/80 dark:text-white/85 transition group-hover:text-(--primary)">
+							{prev.title}
+						</span>
+					</span>
+				</a>
+			)
+		}
+
+		{
+			next ? (
+				<a
+					href={next.url}
+					class="series-pager-btn group flex-1 flex items-center gap-3 px-4 py-4 rounded-2xl card-base border border-(--line-divider) transition-all hover:-translate-y-0.5 hover:border-(--primary) active:scale-[0.99] sm:text-right sm:flex-row-reverse"
+				>
+					<Icon
+						is:inline
+						name="material-symbols:chevron-right-rounded"
+						class="shrink-0 text-[1.75rem] text-(--primary)"
+					/>
+					<span class="flex-1 min-w-0">
+						<span class="flex items-center gap-1.5 text-[0.75rem] text-black/40 dark:text-white/40 sm:justify-end">
+							<span>第 {position + 1} 篇</span>
+							<span class="opacity-50">·</span>
+							<span>下一篇</span>
+						</span>
+						<span class="series-pager-title block mt-0.5 font-bold text-[0.95rem] leading-snug text-black/80 dark:text-white/85 transition group-hover:text-(--primary)">
+							{next.title}
+						</span>
+					</span>
+				</a>
+			) : (
+				<a
+					href={series.url}
+					class="series-pager-btn group flex-1 flex items-center gap-3 px-4 py-4 rounded-2xl card-base border border-(--line-divider) bg-(--btn-regular-bg) transition-all hover:-translate-y-0.5 hover:border-(--primary) active:scale-[0.99]"
+				>
+					<Icon
+						is:inline
+						name="material-symbols:book-2-outline-rounded"
+						class="shrink-0 text-[1.75rem] text-(--primary)"
+					/>
+					<span class="flex-1 min-w-0">
+						<span class="block text-[0.75rem] text-black/45 dark:text-white/45">
+							已读完 · 回到合集
+						</span>
+						<span class="series-pager-title block mt-0.5 font-bold text-[0.95rem] leading-snug text-black/80 dark:text-white/85 transition group-hover:text-(--primary)">
+							{series.name}
+						</span>
+					</span>
+					<Icon
+						is:inline
+						name="material-symbols:chevron-right-rounded"
+						class="shrink-0 text-[1.25rem] text-(--primary) transition group-hover:translate-x-0.5"
+					/>
+				</a>
+			)
+		}
+	</div>
+</nav>
+
+<style>
+	/* 触摸目标足够大：整块可点，最小高度 4.5rem */
+	.series-pager-btn {
+		min-height: 4.5rem;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	/* 标题最多两行，不把按钮撑爆 */
+	.series-pager-title {
+		display: -webkit-box;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		overflow: hidden;
+	}
+
+	@media (max-width: 639px) {
+		.series-pager-btn {
+			min-height: 4rem;
+		}
+	}
+</style>
