@@ -153,12 +153,22 @@ export async function handleStats(request, env) {
 			ok: true,
 			kvBound: !!env.STATS,
 			tokenConfigured: !!env.STATS_TOKEN,
+			kvTokenConfigured: env.STATS ? !!(await env.STATS.get("config:token")) : false,
 			worker: "my-website",
 		});
 	}
 
 	const token = url.searchParams.get("token") || request.headers.get("x-stats-token") || "";
-	if (!env.STATS_TOKEN || !safeEqual(token, env.STATS_TOKEN)) {
+
+	// 期望的密码：优先用运行时 Secret，没有就退到 KV 里的 config:token
+	let expected = env.STATS_TOKEN || "";
+	if (!expected) {
+		try {
+			expected = (await env.STATS.get("config:token")) || "";
+		} catch {}
+	}
+
+	if (!expected || !safeEqual(token, expected)) {
 		return new Response("Not Found", { status: 404 });
 	}
 
