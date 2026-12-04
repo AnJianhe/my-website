@@ -146,6 +146,17 @@ export async function handleStats(request, env) {
 	if (!env.STATS) return json({ ok: false, error: "KV 未绑定：请在 Cloudflare 控制台给 Worker 绑定 KV，变量名 STATS" }, 500);
 
 	const url = new URL(request.url);
+
+	// 诊断：?diag=1 只看配置是否就位，不返回任何数据
+	if (url.searchParams.get("diag") === "1") {
+		return json({
+			ok: true,
+			kvBound: !!env.STATS,
+			tokenConfigured: !!env.STATS_TOKEN,
+			worker: "my-website",
+		});
+	}
+
 	const token = url.searchParams.get("token") || request.headers.get("x-stats-token") || "";
 	if (!env.STATS_TOKEN || !safeEqual(token, env.STATS_TOKEN)) {
 		return new Response("Not Found", { status: 404 });
