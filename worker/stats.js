@@ -47,15 +47,52 @@ function ipKind(ip) {
 
 /* ---------- 是否记录 ---------- */
 
+/* 扫描器常用路径：命中直接不记 */
+const SCANNER_PATHS = [
+	"/.env", "/.git", "/.aws", "/.svn", "/.ssh", "/.well-known/pki-validation",
+	"/wp-admin", "/wp-login", "/wp-content", "/wp-includes", "/xmlrpc.php",
+	"/phpmyadmin", "/pma", "/myadmin", "/cgi-bin", "/vendor/", "/config",
+	"/admin", "/administrator", "/login", "/manager", "/hudson", "/actuator",
+	"/solr", "/console", "/owa", "/autodiscover", "/ecp", "/rpc", "/api/",
+	"/boaform", "/hnap1", "/GponForm", "/SDK/", "/favicon.ico",
+];
+
+function isBotUA(ua) {
+	return /bot|crawler|spider|slurp|bingpreview|facebookexternalhit|curl|wget|python-requests|go-http-client|okhttp|java\/|libwww|scrapy|headlesschrome|lighthouse|monitor|uptime|pingdom|ahrefs|semrush|mj12|dotbot|petalbot|yandex|bytespider|gptbot|claude-web|ccbot/i.test(
+		ua || "",
+	);
+}
+
 function shouldTrack(request, url) {
 	if (request.method !== "GET") return false;
-	const p = url.pathname;
+
+	const p = url.pathname.toLowerCase();
 	if (p.startsWith("/_astro/") || p.startsWith("/assets/") || p.startsWith("/pio/")) return false;
 	if (p === "/_stats" || p === "/_hit") return false;
-	// 只记页面：以 / 结尾，或没有扩展名
+
+	// 扫描器路径
+	if (SCANNER_PATHS.some((s) => p.startsWith(s.toLowerCase()))) return false;
+
+	// 只记「页面」：无扩展名的路径
 	const last = p.split("/").pop() || "";
 	if (last.includes(".")) return false;
+
+	// 爬虫 / 脚本 UA
+	const ua = request.headers.get("user-agent") || "";
+	if (!ua || isBotUA(ua)) return false;
+
 	if (request.headers.get("dnt") === "1") return false;
+
+	// 真实浏览器导航：现代浏览器都会带 sec-fetch-mode: navigate
+	const mode = request.headers.get("sec-fetch-mode");
+	if (mode) {
+		if (mode !== "navigate") return false;
+	} else {
+		// 老浏览器没有该头时，退回看 Accept
+		const accept = request.headers.get("accept") || "";
+		if (!accept.includes("text/html")) return false;
+	}
+
 	return true;
 }
 
