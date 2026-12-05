@@ -71,7 +71,7 @@ ${urls}
 
 		// ---------- 运行时页面 ----------
 
-		if (path === "/write") {
+		if (path === "/write" || path === "/write/") {
 			const user = await currentUser(request, env);
 			if (!user) return Response.redirect(url.origin + "/login/", 302);
 			return html(writePage({ name: user.name, role: user.role }));
