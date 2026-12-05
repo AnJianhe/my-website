@@ -73,7 +73,7 @@ ${urls}
 
 		if (path === "/write") {
 			const user = await currentUser(request, env);
-			if (!user) return Response.redirect(url.origin + "/login", 302);
+			if (!user) return Response.redirect(url.origin + "/login/", 302);
 			return html(writePage({ name: user.name, role: user.role }));
 		}
 
@@ -98,7 +98,7 @@ ${urls}
 
 		if (path === "/admin" || path === "/admin/") {
 			const user = await currentUser(request, env);
-			if (!user) return Response.redirect(url.origin + "/login", 302);
+			if (!user) return Response.redirect(url.origin + "/login/", 302);
 			if (user.role !== "admin") return html(errorPage(403, "只有管理员能进", { name: user.name, role: user.role }), 403);
 
 			const invites = await loadInvites(env);

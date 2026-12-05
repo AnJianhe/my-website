@@ -47,12 +47,12 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 	// 写文章 / 登录入口
 	links.push({
 		name: "写文章",
-		url: "/write",
+		url: "/write/",
 		icon: "material-symbols:edit-square",
 	});
 	links.push({
 		name: "登录",
-		url: "/login",
+		url: "/login/",
 		icon: "material-symbols:login",
 	});
 

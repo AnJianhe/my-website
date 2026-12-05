@@ -28,7 +28,7 @@ const title = "登录";
                         class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
                         登录
                     </button>
-                    <a href="/register" class="text-sm text-75 hover:text-(--primary)">用邀请码注册</a>
+                    <a href="/register/" class="text-sm text-75 hover:text-(--primary)">用邀请码注册</a>
                 </div>
 
                 <p id="msg" class="text-sm min-h-5" role="status" aria-live="polite"></p>
@@ -63,7 +63,7 @@ const title = "登录";
             if (data.ok) {
                 msg.className = "text-sm min-h-5 text-(--primary)";
                 msg.textContent = "登录成功，正在跳转…";
-                setTimeout(() => (location.href = "/write"), 600);
+                setTimeout(() => (location.href = "/write/"), 600);
             } else {
                 msg.className = "text-sm min-h-5 text-red-400";
                 msg.textContent = data.error || "登录失败";
