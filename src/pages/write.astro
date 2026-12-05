@@ -9,7 +9,7 @@ const seriesOptions = seriesConfig.map((s) => ({ id: s.id, name: s.name }));
 <MainGridLayout title={title} description="登录后可以直接发布文章。">
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <div id="loading" class="text-75 text-sm py-10 text-center">检查登录状态…</div>
+            <div id="writeRoot"><div id="loading" class="text-75 text-sm py-10 text-center">检查登录状态…</div>
 
             <div id="editor" class="hidden">
                 <h1 class="text-3xl font-bold text-90 mb-1">写一篇文章</h1>
@@ -99,88 +99,8 @@ const seriesOptions = seriesConfig.map((s) => ({ id: s.id, name: s.name }));
 
                     <p id="msg" class="text-sm min-h-5" role="status" aria-live="polite"></p>
                 </div>
-            </div>
+            </div></div>
         </div>
     </div>
 </MainGridLayout>
 
-<script>
-    const loading = document.getElementById("loading") as HTMLDivElement;
-    const editor = document.getElementById("editor") as HTMLDivElement;
-    const msg = document.getElementById("msg") as HTMLParagraphElement;
-    const btn = document.getElementById("publish") as HTMLButtonElement;
-    const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement).value;
-
-    async function boot() {
-        try {
-            const res = await fetch("/api/auth/me", { headers: { accept: "application/json" } });
-            const data = await res.json();
-            if (!data.ok) {
-                location.href = "/login/";
-                return;
-            }
-            loading.classList.add("hidden");
-            editor.classList.remove("hidden");
-        } catch {
-            location.href = "/login/";
-        }
-    }
-
-    btn?.addEventListener("click", async () => {
-        const payload = {
-            title: val("title").trim(),
-            category: val("category").trim() || "随笔",
-            tags: val("tags")
-                .split(/[,，\s]+/)
-                .map((s) => s.trim())
-                .filter(Boolean),
-            description: val("description").trim(),
-            image: val("image").trim(),
-            body: val("body"),
-            draft: (document.getElementById("draft") as HTMLInputElement).checked,
-            pinned: (document.getElementById("pinned") as HTMLInputElement).checked,
-            series: (document.getElementById("series") as HTMLSelectElement).value,
-            seriesOrder: Number((document.getElementById("seriesOrder") as HTMLInputElement).value) || 1,
-        };
-
-        if (payload.title.length < 2) {
-            msg.className = "text-sm min-h-5 text-red-400";
-            msg.textContent = "标题太短";
-            return;
-        }
-        if (payload.body.length < 10) {
-            msg.className = "text-sm min-h-5 text-red-400";
-            msg.textContent = "正文太短";
-            return;
-        }
-
-        btn.disabled = true;
-        msg.className = "text-sm min-h-5";
-        msg.textContent = "发布中…";
-
-        try {
-            const res = await fetch("/api/posts", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify(payload),
-            });
-            const data = await res.json();
-            if (data.ok) {
-                msg.className = "text-sm min-h-5 text-(--primary)";
-                msg.textContent = payload.draft ? "草稿已保存" : "已发布，正在跳转…";
-                if (!payload.draft) setTimeout(() => (location.href = "/p/" + data.slug + "/"), 500);
-                else btn.disabled = false;
-            } else {
-                msg.className = "text-sm min-h-5 text-red-400";
-                msg.textContent = data.error || "发布失败";
-                btn.disabled = false;
-            }
-        } catch {
-            msg.className = "text-sm min-h-5 text-red-400";
-            msg.textContent = "网络错误";
-            btn.disabled = false;
-        }
-    });
-
-    boot();
-</script>
