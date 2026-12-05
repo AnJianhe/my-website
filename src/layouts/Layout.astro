@@ -1655,3 +1655,62 @@ function disableAnimation() {
     requestAnimationFrame(initImageLoadFadeIn);
   });
 </script>
+
+<!-- 注册 / 登录表单：用事件委托挂在 document 上，Swup 换页后依然有效 -->
+<script is:inline>
+	(function () {
+		if (window.__authFormsBound) return;
+		window.__authFormsBound = true;
+
+		var ENDPOINTS = {
+			"reg-form": "/api/auth/register",
+			"login-form": "/api/auth/login",
+		};
+
+		function setMsg(form, text, ok) {
+			var el = form.querySelector("#msg");
+			if (!el) return;
+			el.textContent = text;
+			el.className = ok ? "text-sm min-h-5 text-(--primary)" : "text-sm min-h-5 text-red-400";
+		}
+
+		document.addEventListener("submit", async function (e) {
+			var form = e.target;
+			if (!form || !form.id || !ENDPOINTS[form.id]) return;
+			e.preventDefault();
+
+			var btn = form.querySelector("button[type=submit]");
+			var val = function (id) {
+				var el = form.querySelector("#" + id);
+				return el ? el.value : "";
+			};
+
+			var payload = { name: val("name"), password: val("password") };
+			if (form.id === "reg-form") payload.invite = val("invite");
+
+			if (btn) btn.disabled = true;
+			setMsg(form, "处理中…", true);
+
+			try {
+				var res = await fetch(ENDPOINTS[form.id], {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(payload),
+				});
+				var data = await res.json();
+				if (data.ok) {
+					setMsg(form, form.id === "reg-form" ? "注册成功，正在去登录…" : "登录成功，正在跳转…", true);
+					setTimeout(function () {
+						location.href = form.id === "reg-form" ? "/login/" : "/write/";
+					}, 700);
+				} else {
+					setMsg(form, data.error || "失败", false);
+					if (btn) btn.disabled = false;
+				}
+			} catch (err) {
+				setMsg(form, "网络错误，请重试", false);
+				if (btn) btn.disabled = false;
+			}
+		});
+	})();
+</script>
