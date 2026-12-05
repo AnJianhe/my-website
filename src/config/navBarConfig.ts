@@ -33,7 +33,7 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 	// 留言板
 	links.push(LinkPresets.Guestbook);
 
-	// 应用下载（NativeChat）
+	// 应用下载（CatHe AI）
 	links.push({
 		name: "下载 App",
 		url: "https://dl.mycathe.com/",

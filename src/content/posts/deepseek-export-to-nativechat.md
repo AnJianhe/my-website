@@ -1,15 +1,15 @@
 ---
-title: DeepSeek 聊天记录怎么导出？四步拿到 zip，再导入 NativeChat
+title: DeepSeek 聊天记录怎么导出？四步拿到 zip，再导入 CatHe AI
 published: 2026-11-26
-description: 在 DeepSeek App 里导出全部历史对话，再导入 NativeChat 的完整步骤，附注意事项与风险提示。
-tags: [教程, DeepSeek, NativeChat, Android]
+description: 在 DeepSeek App 里导出全部历史对话，再导入 CatHe AI 的完整步骤，附注意事项与风险提示。
+tags: [教程, DeepSeek, CatHe AI, Android]
 category: 教程
 draft: false
 ---
 
-换一个 App，最麻烦的往往不是重新下载，而是旧的聊天记录搬不过去。这篇记录我自己走通的路径：先把 DeepSeek 里的全部对话导出来，再导入 NativeChat。
+换一个 App，最麻烦的往往不是重新下载，而是旧的聊天记录搬不过去。这篇记录我自己走通的路径：先把 DeepSeek 里的全部对话导出来，再导入 CatHe AI。
 
-整个过程分两段：前半段在 DeepSeek App 里操作，后半段在 NativeChat 里操作。
+整个过程分两段：前半段在 DeepSeek App 里操作，后半段在 CatHe AI 里操作。
 
 ## 一、在 DeepSeek 里导出
 
@@ -49,9 +49,9 @@ draft: false
 
 会话越多越慢，期间不要切后台也不要断网。完成后会拿到一个压缩包，存到手机文件管理里，或者传到电脑上。
 
-## 二、导入 NativeChat
+## 二、导入 CatHe AI
 
-### 6. 打开 NativeChat 的设置
+### 6. 打开 CatHe AI 的设置
 
 侧边抽屉 →「设置」，往下找，能看到「导出历史 ZIP」和「导入数据（自动识别）」两项。
 
