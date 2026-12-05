@@ -149,7 +149,7 @@ export async function trackVisit(request, env, ctx) {
 		ua: ua.slice(0, 180),
 	};
 
-	// 10 秒内同 IP 同页面只记一次（防重复计数）
+	// 60 秒内同 IP 同页面只记一次（KV TTL 下限就是 60 秒）
 	let h = 0;
 	const sig = ip + "|" + rec.p;
 	for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
@@ -158,7 +158,8 @@ export async function trackVisit(request, env, ctx) {
 	const job = (async () => {
 		const seen = await env.STATS.get(dedupeKey);
 		if (seen) return;
-		await env.STATS.put(dedupeKey, "1", { expirationTtl: 10 });
+		// KV 的 expirationTtl 最小是 60 秒，写更小的值会直接抛错
+		await env.STATS.put(dedupeKey, "1", { expirationTtl: 60 });
 		const key = "v:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
 		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: TTL });
 	})();
