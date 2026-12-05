@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /_stats
+Disallow: /admin
+Disallow: /write
+Disallow: /api/
+
+Sitemap: https://mycathe.com/sitemap-index.xml
+Sitemap: https://mycathe.com/sitemap-dynamic.xml
