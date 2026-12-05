@@ -21,7 +21,8 @@ import {
 	handleSetRole,
 	json,
 } from "./auth.js";
-import { adminPage, authPage, errorPage, listPage, postPage, writePage } from "./pages.js";
+import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js";
+import { syncPostsToGitHub } from "./sync.js";
 
 export default {
 	async fetch(request, env, ctx) {
@@ -69,11 +70,6 @@ ${urls}
 		}
 
 		// ---------- 运行时页面 ----------
-		if (path === "/login" || path === "/register") {
-			const user = await currentUser(request, env);
-			if (user) return Response.redirect(url.origin + "/write", 302);
-			return html(authPage(path === "/register" ? "register" : "login", url.searchParams.get("invite") || ""));
-		}
 
 		if (path === "/write") {
 			const user = await currentUser(request, env);
@@ -89,7 +85,12 @@ ${urls}
 		if (path.startsWith("/p/")) {
 			const slug = decodeURIComponent(path.slice(3).replace(/\/$/, ""));
 			const raw = slug ? await env.STATS.get("p:" + slug) : null;
-			if (!raw) return html(errorPage(404, "没有这篇文章", null), 404);
+			if (!raw) {
+				// 已同步进仓库的文章：跳转到静态路径
+				const target = slug ? await env.STATS.get("r:" + slug) : null;
+				if (target) return Response.redirect(url.origin + target, 301);
+				return html(errorPage(404, "没有这篇文章", null), 404);
+			}
 			const user = await currentUser(request, env);
 			const post = JSON.parse(raw);
 			return html(postPage(post, user && { name: user.name, role: user.role }));
@@ -136,6 +137,15 @@ ${urls}
 		return env.ASSETS.fetch(request);
 	},
 };
+
+/** 定时任务：每 4 小时把 KV 文章写回 GitHub，成功即清空 */
+export async function scheduled(event, env, ctx) {
+	ctx.waitUntil(
+		syncPostsToGitHub(env)
+			.then((r) => console.log("sync:", JSON.stringify(r)))
+			.catch((e) => console.error("sync failed:", e.message)),
+	);
+}
 
 function html(body, status = 200) {
 	return new Response(body, {

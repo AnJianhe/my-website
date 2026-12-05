@@ -44,6 +44,18 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 	// 关于
 	links.push(LinkPresets.About);
 
+	// 写文章 / 登录入口
+	links.push({
+		name: "写文章",
+		url: "/write",
+		icon: "material-symbols:edit-square",
+	});
+	links.push({
+		name: "登录",
+		url: "/login",
+		icon: "material-symbols:login",
+	});
+
 	return { links } as NavBarConfig;
 };
 

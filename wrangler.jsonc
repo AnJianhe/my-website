@@ -3,6 +3,9 @@
 	"main": "./worker/index.js",
 	"compatibility_date": "2025-01-01",
 	"compatibility_flags": ["nodejs_compat"],
+	"triggers": {
+		"crons": ["0 */4 * * *"]
+	},
 	"kv_namespaces": [
 		{ "binding": "STATS", "id": "be3f4daaca614f0bae64e55d5a3b8c3a" }
 	],

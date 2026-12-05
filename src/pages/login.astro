@@ -1,0 +1,78 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+
+const title = "登录";
+---
+
+<MainGridLayout title={title} description="登录后可以发布文章。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
+            <h1 class="text-3xl font-bold text-90 mb-2">登录</h1>
+            <p class="text-75 mb-6 text-sm">只有注册用户才能发文章。</p>
+
+            <form id="login-form" class="flex flex-col gap-4 max-w-md" autocomplete="on">
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">用户名</span>
+                    <input id="name" name="username" autocomplete="username" required
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">密码</span>
+                    <input id="password" name="password" type="password" autocomplete="current-password" required
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                </label>
+
+                <div class="flex items-center gap-3 mt-1">
+                    <button id="submit" type="submit"
+                        class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
+                        登录
+                    </button>
+                    <a href="/register" class="text-sm text-75 hover:text-(--primary)">用邀请码注册</a>
+                </div>
+
+                <p id="msg" class="text-sm min-h-5" role="status" aria-live="polite"></p>
+            </form>
+        </div>
+    </div>
+</MainGridLayout>
+
+<script>
+    const form = document.getElementById("login-form") as HTMLFormElement;
+    const msg = document.getElementById("msg") as HTMLParagraphElement;
+    const btn = document.getElementById("submit") as HTMLButtonElement;
+
+    form?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        msg.className = "text-sm min-h-5";
+        msg.textContent = "处理中…";
+        btn.disabled = true;
+
+        const payload = {
+            name: (document.getElementById("name") as HTMLInputElement).value,
+            password: (document.getElementById("password") as HTMLInputElement).value,
+        };
+
+        try {
+            const res = await fetch("/api/auth/login", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            const data = await res.json();
+            if (data.ok) {
+                msg.className = "text-sm min-h-5 text-(--primary)";
+                msg.textContent = "登录成功，正在跳转…";
+                setTimeout(() => (location.href = "/write"), 600);
+            } else {
+                msg.className = "text-sm min-h-5 text-red-400";
+                msg.textContent = data.error || "登录失败";
+                btn.disabled = false;
+            }
+        } catch {
+            msg.className = "text-sm min-h-5 text-red-400";
+            msg.textContent = "网络错误，请重试";
+            btn.disabled = false;
+        }
+    });
+</script>
