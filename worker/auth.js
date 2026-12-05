@@ -244,10 +244,19 @@ async function handleCreatePost(request, env) {
 		title,
 		body: content,
 		author: user.name,
-		tags: Array.isArray(body.tags) ? body.tags.slice(0, 8).map(String) : [],
+		description: String(body.description || "").slice(0, 200),
+		category: String(body.category || "随笔").slice(0, 20),
+		image: String(body.image || "").slice(0, 500),
+		tags: Array.isArray(body.tags)
+			? body.tags.slice(0, 8).map((t) => String(t).slice(0, 20))
+			: [],
+		series: String(body.series || "").slice(0, 40),
+		seriesOrder: Number.isFinite(Number(body.seriesOrder)) ? Number(body.seriesOrder) : 0,
+		draft: body.draft === true,
+		pinned: body.pinned === true,
 		createdAt: Date.now(),
 		updatedAt: Date.now(),
-		published: true,
+		published: body.draft !== true,
 	};
 	await env.STATS.put("p:" + slug, JSON.stringify(post));
 

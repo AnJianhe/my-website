@@ -1,7 +1,9 @@
 ---
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import { seriesConfig } from "@/config/seriesConfig";
 
 const title = "写文章";
+const seriesOptions = seriesConfig.map((s) => ({ id: s.id, name: s.name }));
 ---
 
 <MainGridLayout title={title} description="登录后可以直接发布文章。">
@@ -11,20 +13,81 @@ const title = "写文章";
 
             <div id="editor" class="hidden">
                 <h1 class="text-3xl font-bold text-90 mb-1">写一篇文章</h1>
-                <p class="text-75 mb-6 text-sm">存进去立刻生效，不需要重新构建。</p>
+                <p class="text-75 mb-6 text-sm">
+                    存进去立刻生效，不需要重新构建；每 4 小时会自动同步进 GitHub，变成正式文章。
+                </p>
 
-                <div class="flex flex-col gap-4">
+                <div class="flex flex-col gap-5 max-w-3xl">
                     <label class="flex flex-col gap-1.5">
                         <span class="text-sm text-75">标题</span>
                         <input id="title" placeholder="取个能让人想点的标题"
                             class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
                     </label>
 
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <label class="flex flex-col gap-1.5">
+                            <span class="text-sm text-75">分类</span>
+                            <input id="category" list="cat-list" placeholder="随笔" value="随笔"
+                                class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                            <datalist id="cat-list">
+                                <option value="随笔"></option>
+                                <option value="开发记录"></option>
+                                <option value="教程"></option>
+                            </datalist>
+                        </label>
+
+                        <label class="flex flex-col gap-1.5">
+                            <span class="text-sm text-75">标签（逗号分隔，最多 8 个）</span>
+                            <input id="tags" placeholder="随笔, 记录"
+                                class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                        </label>
+                    </div>
+
+                    <label class="flex flex-col gap-1.5">
+                        <span class="text-sm text-75">摘要（留空自动取正文开头）</span>
+                        <input id="description" placeholder="一句话说清这篇讲什么"
+                            class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                    </label>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <label class="flex flex-col gap-1.5">
+                            <span class="text-sm text-75">合集（可留空）</span>
+                            <select id="series" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)">
+                                <option value="">不归入合集</option>
+                                {seriesOptions.map((s) => (
+                                    <option value={s.id}>{s.name}</option>
+                                ))}
+                            </select>
+                        </label>
+
+                        <label class="flex flex-col gap-1.5">
+                            <span class="text-sm text-75">第几篇（合集内顺序）</span>
+                            <input id="seriesOrder" type="number" min="1" value="1"
+                                class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                        </label>
+                    </div>
+                    <label class="flex flex-col gap-1.5">
+                        <span class="text-sm text-75">封面图 URL（可留空）</span>
+                        <input id="image" placeholder="https://dl.mycathe.com/img/covers/xxx.webp"
+                            class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                    </label>
+
                     <label class="flex flex-col gap-1.5">
                         <span class="text-sm text-75">正文（支持 Markdown）</span>
-                        <textarea id="body" rows="18" placeholder="## 小标题&#10;&#10;正文……"
+                        <textarea id="body" rows="20" placeholder="## 小标题&#10;&#10;正文……"
                             class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary) font-mono text-sm leading-7"></textarea>
                     </label>
+
+                    <div class="flex flex-wrap items-center gap-6 text-sm text-75">
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input id="draft" type="checkbox" class="w-4 h-4" />
+                            <span>先存草稿（不公开）</span>
+                        </label>
+                        <label class="flex items-center gap-2 cursor-pointer">
+                            <input id="pinned" type="checkbox" class="w-4 h-4" />
+                            <span>置顶</span>
+                        </label>
+                    </div>
 
                     <div class="flex items-center gap-3">
                         <button id="publish" type="button"
@@ -46,6 +109,7 @@ const title = "写文章";
     const editor = document.getElementById("editor") as HTMLDivElement;
     const msg = document.getElementById("msg") as HTMLParagraphElement;
     const btn = document.getElementById("publish") as HTMLButtonElement;
+    const val = (id: string) => (document.getElementById(id) as HTMLInputElement | HTMLTextAreaElement).value;
 
     async function boot() {
         try {
@@ -63,15 +127,28 @@ const title = "写文章";
     }
 
     btn?.addEventListener("click", async () => {
-        const title = (document.getElementById("title") as HTMLInputElement).value.trim();
-        const body = (document.getElementById("body") as HTMLTextAreaElement).value;
+        const payload = {
+            title: val("title").trim(),
+            category: val("category").trim() || "随笔",
+            tags: val("tags")
+                .split(/[,，\s]+/)
+                .map((s) => s.trim())
+                .filter(Boolean),
+            description: val("description").trim(),
+            image: val("image").trim(),
+            body: val("body"),
+            draft: (document.getElementById("draft") as HTMLInputElement).checked,
+            pinned: (document.getElementById("pinned") as HTMLInputElement).checked,
+            series: (document.getElementById("series") as HTMLSelectElement).value,
+            seriesOrder: Number((document.getElementById("seriesOrder") as HTMLInputElement).value) || 1,
+        };
 
-        if (title.length < 2) {
+        if (payload.title.length < 2) {
             msg.className = "text-sm min-h-5 text-red-400";
             msg.textContent = "标题太短";
             return;
         }
-        if (body.length < 10) {
+        if (payload.body.length < 10) {
             msg.className = "text-sm min-h-5 text-red-400";
             msg.textContent = "正文太短";
             return;
@@ -85,13 +162,14 @@ const title = "写文章";
             const res = await fetch("/api/posts", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
-                body: JSON.stringify({ title, body }),
+                body: JSON.stringify(payload),
             });
             const data = await res.json();
             if (data.ok) {
                 msg.className = "text-sm min-h-5 text-(--primary)";
-                msg.textContent = "已发布，正在跳转…";
-                setTimeout(() => (location.href = "/p/" + data.slug + "/"), 500);
+                msg.textContent = payload.draft ? "草稿已保存" : "已发布，正在跳转…";
+                if (!payload.draft) setTimeout(() => (location.href = "/p/" + data.slug + "/"), 500);
+                else btn.disabled = false;
             } else {
                 msg.className = "text-sm min-h-5 text-red-400";
                 msg.textContent = data.error || "发布失败";

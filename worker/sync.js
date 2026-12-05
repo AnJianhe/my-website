@@ -49,13 +49,23 @@ function buildMarkdown(post) {
 		.slice(0, 60);
 	const tags = Array.isArray(post.tags) && post.tags.length ? post.tags : ["随笔"];
 
+	const desc = post.description ? post.description : plain;
+	const cat = post.category || "随笔";
+	const extra = [];
+	if (post.image) extra.push(`image: "${escapeYaml(post.image)}"`);
+	if (post.pinned === true) extra.push("pinned: true");
+	if (post.series) {
+		extra.push(`series: "${escapeYaml(post.series)}"`);
+		if (post.seriesOrder) extra.push(`seriesOrder: ${Number(post.seriesOrder)}`);
+	}
+
 	return `---
 title: "${escapeYaml(post.title)}"
 published: ${date}
-description: "${escapeYaml(plain)}"
-tags: [${tags.map((t) => `"${escapeYaml(t)}"`).join(", ")}]
-category: "随笔"
-draft: false
+description: "${escapeYaml(desc)}"
+${extra.join("\n")}${extra.length ? "\n" : ""}tags: [${tags.map((t) => `"${escapeYaml(t)}"`).join(", ")}]
+category: "${escapeYaml(cat)}"
+draft: ${post.draft === true ? "true" : "false"}
 ---
 
 ${post.body}
