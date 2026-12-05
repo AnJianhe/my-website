@@ -1,0 +1,167 @@
+{
+  "generatedAt": "2026-12-05",
+  "algorithm": "sha256",
+  "note": "只存摘要，明文在本地",
+  "invites": [
+    {
+      "id": 1,
+      "hash": "03c79967d7cec0ae87df13d0755cd5fbda28a37e4aee3ce973049b0b24b82741",
+      "role": "admin",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 2,
+      "hash": "632c18785e4431bc2754ca0fb97f517fe0f31bc741279a0561c6817a7ff390db",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 3,
+      "hash": "d6ca8f0d634dff06821b2a4747ed4802855778c313cd744fd6b68c68dc451dc6",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 4,
+      "hash": "fa054b8198d7ab2a8ccfb79f779331844fd23b0d606b53dd2c1c7a33a4c0781a",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 5,
+      "hash": "db801b2ef911ccc67a4f9acb51ac7b3cf7516bfb37c6eeaa5c17c3613607c31a",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 6,
+      "hash": "c31c5772133b01ad1ad2340229224fc46a4ccf4de4fbc91175ecb5c1fe5f0532",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 7,
+      "hash": "5db18dd2170232c9ae801cd8b15f686d6efa0db634d80e53431f5d4970c5783b",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 8,
+      "hash": "6c1c6ac76b26a9b537a992d3f1d9d1ba3ef0971a56127cfc845f573dd1cd9e9e",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 9,
+      "hash": "a38bcd8a97988a38ac9c98d0fd6839b8d8256e23424750a85c33bc811e2597d6",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 10,
+      "hash": "c66c9246d6356dea0aaba4ea704b75737495a34b01862b5785c66e86d558ac06",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 11,
+      "hash": "e8dd79751c6eba7502ab832d5e93643fa73db4ee3854ec9f69f50ada606428cd",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 12,
+      "hash": "ae02e78e275294f18f54924f03b9b2e6b95d1bad308e89f7c7878c2c5944fbc0",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 13,
+      "hash": "59e51b8a065a1189468d4620b0143bbe1feeb9a65998582d82afbd7f3744c5ed",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 14,
+      "hash": "a57fc86bbb141dea51a2ba142f1091c1eda168285b4147c4c29da06b397e1c48",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 15,
+      "hash": "7ff4069f81e906f10b31b28a2d4139f02bd33d3e0cc58f6320e34a3d9661b0a3",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 16,
+      "hash": "539cf75c40164b17f90ee03fd7fd4da04299c602d78ab87c05b7c1e9f7f32e8c",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 17,
+      "hash": "57606ab094f40382758cfdd5b57ca09ea717523691c0e2362cc0a366f8ecde67",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 18,
+      "hash": "7cd793207634619006db442c0b679c001fbbde20552fc35d6d38596b1d703632",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 19,
+      "hash": "51ca486043e36c017016ffe7bc37eabf5958a0c59a98c6f5fc225cf66015a458",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    },
+    {
+      "id": 20,
+      "hash": "ec101d757e20d6e300fc1b67240e8721d76a3f906582166930e14b1e7e93572f",
+      "role": "user",
+      "status": "unused",
+      "usedBy": "",
+      "usedAt": ""
+    }
+  ]
+}
