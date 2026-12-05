@@ -63,6 +63,25 @@ function isBotUA(ua) {
 	);
 }
 
+/* 机房 / 云厂商：命中就不记（这些 IP 上不会有真读者） */
+const DC_ORG = /tencent|digitalocean|google llc|google cloud|ovh|hostpapa|web2objects|biterika|mullvad|komi llc|amazon|microsoft corporation|azure|hetzner|linode|akamai|vultr|oracle|contabo|colo ?crossing|choopa|leaseweb|psychz|zenlayer|ucloud|alibaba|aliyun|huawei cloud|cloudflare|collier quay|collyer quay|customer pool|selectel|timeweb|aeza|melbicom|serverius|hostkey|itldc|ihor|first byte|chang way|the constant company|private customer/i;
+
+const DC_ASN = new Set([
+	"15169", "396982", "16509", "14618", "8075", "14061", "16276", "24940", "63949",
+	"20473", "13335", "45102", "45090", "132203", "132591", "45030", "40065", "36352",
+	"40676", "30633", "199524", "200651", "212238", "49505", "208091", "216139", "61138",
+	"9009", "49447", "214961", "200373", "210644", "398324", "397630", "60068", "212317",
+]);
+
+function isDatacenter(cf) {
+	if (!cf) return false;
+	const org = cf.asOrganization || "";
+	const asn = String(cf.asn || "");
+	if (DC_ASN.has(asn)) return true;
+	if (org && DC_ORG.test(org)) return true;
+	return false;
+}
+
 function shouldTrack(request, url) {
 	if (request.method !== "GET") return false;
 
@@ -73,9 +92,14 @@ function shouldTrack(request, url) {
 	// 扫描器路径
 	if (SCANNER_PATHS.some((s) => p.startsWith(s.toLowerCase()))) return false;
 
-	// 只记「页面」：无扩展名的路径
+	// 只记「页面」，且必须是带斜杠的规范地址
+	// （不带斜杠的会被 308 跳到带斜杠，记两遍就是重复）
 	const last = p.split("/").pop() || "";
 	if (last.includes(".")) return false;
+	if (!p.endsWith("/")) return false;
+
+	// 机房 / 云厂商直接排除
+	if (isDatacenter(request.cf)) return false;
 
 	// 爬虫 / 脚本 UA
 	const ua = request.headers.get("user-agent") || "";
@@ -125,10 +149,22 @@ export async function trackVisit(request, env, ctx) {
 		ua: ua.slice(0, 180),
 	};
 
-	const key = "v:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
-	const job = env.STATS.put(key, JSON.stringify(rec), { expirationTtl: TTL });
-	if (ctx && ctx.waitUntil) ctx.waitUntil(job.catch(() => {}));
-	else await job.catch(() => {});
+	// 10 秒内同 IP 同页面只记一次（防重复计数）
+	let h = 0;
+	const sig = ip + "|" + rec.p;
+	for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
+	const dedupeKey = "d:" + (h >>> 0).toString(36);
+
+	const job = (async () => {
+		const seen = await env.STATS.get(dedupeKey);
+		if (seen) return;
+		await env.STATS.put(dedupeKey, "1", { expirationTtl: 10 });
+		const key = "v:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
+		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: TTL });
+	})();
+	const p = job.catch(() => {});
+	if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+	return p;
 }
 
 /* ---------- 常量时间比较 ---------- */
