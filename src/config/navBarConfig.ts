@@ -55,6 +55,11 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 		url: "/login/",
 		icon: "material-symbols:login",
 	});
+	links.push({
+		name: "管理",
+		url: "/admin/",
+		icon: "material-symbols:shield-person",
+	});
 
 	return { links } as NavBarConfig;
 };

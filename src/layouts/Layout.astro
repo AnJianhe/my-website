@@ -1701,7 +1701,7 @@ function disableAnimation() {
 				if (data.ok) {
 					setMsg(form, form.id === "reg-form" ? "注册成功，正在去登录…" : "登录成功，正在跳转…", true);
 					setTimeout(function () {
-						location.href = form.id === "reg-form" ? "/login/" : "/write/";
+						location.href = form.id === "reg-form" ? "/login/" : "/blog/";
 					}, 700);
 				} else {
 					setMsg(form, data.error || "失败", false);

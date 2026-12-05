@@ -50,56 +50,11 @@ export default {
 
 		if (path === "/api/admin/role" && request.method === "POST") return handleSetRole(request, env);
 
-		// 动态文章 sitemap（运行时文章不进 Astro 构建，需要单独给搜索引擎）
-		if (path === "/sitemap-dynamic.xml") {
-			const posts = await listPosts(env);
-			const urls = posts
-				.map((p) => {
-					const when = new Date(p.createdAt).toISOString().slice(0, 10);
-					return `  <url><loc>${url.origin}/p/${encodeURIComponent(p.slug)}/</loc><lastmod>${when}</lastmod></url>`;
-				})
-				.join("\n");
-			const body = `<?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>${url.origin}/p/</loc></url>
-${urls}
-</urlset>`;
-			return new Response(body, {
-				headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=600" },
-			});
-		}
-
-		// ---------- 运行时页面 ----------
-
-		if (path === "/write" || path === "/write/") {
-			const user = await currentUser(request, env);
-			if (!user) return Response.redirect(url.origin + "/login/", 302);
-			return html(writePage({ name: user.name, role: user.role }));
-		}
-
-		if (path === "/p" || path === "/p/") {
-			const user = await currentUser(request, env);
-			return html(listPage(await listPosts(env), user && { name: user.name, role: user.role }));
-		}
-
-		if (path.startsWith("/p/")) {
-			const slug = decodeURIComponent(path.slice(3).replace(/\/$/, ""));
-			const raw = slug ? await env.STATS.get("p:" + slug) : null;
-			if (!raw) {
-				// 已同步进仓库的文章：跳转到静态路径
-				const target = slug ? await env.STATS.get("r:" + slug) : null;
-				if (target) return Response.redirect(url.origin + target, 301);
-				return html(errorPage(404, "没有这篇文章", null), 404);
-			}
-			const user = await currentUser(request, env);
-			const post = JSON.parse(raw);
-			return html(postPage(post, user && { name: user.name, role: user.role }));
-		}
-
-		if (path === "/admin" || path === "/admin/") {
-			const user = await currentUser(request, env);
-			if (!user) return Response.redirect(url.origin + "/login/", 302);
-			if (user.role !== "admin") return html(errorPage(403, "只有管理员能进", { name: user.name, role: user.role }), 403);
+		// 管理数据（前端页面渲染用）
+		if (path === "/api/admin/overview") {
+			const me = await currentUser(request, env);
+			if (!me) return json({ ok: false, error: "请先登录" }, 401);
+			if (me.role !== "admin") return json({ ok: false, error: "只有管理员能看" }, 403);
 
 			const invites = await loadInvites(env);
 			const merged = [];
@@ -125,8 +80,47 @@ ${urls}
 				if (page.list_complete) break;
 				cursor = page.cursor;
 			}
+			return json({ ok: true, users, invites: merged });
+		}
 
-			return html(adminPage(users, merged));
+		// 动态文章 sitemap（运行时文章不进 Astro 构建，需要单独给搜索引擎）
+		if (path === "/sitemap-dynamic.xml") {
+			const posts = await listPosts(env);
+			const urls = posts
+				.map((p) => {
+					const when = new Date(p.createdAt).toISOString().slice(0, 10);
+					return `  <url><loc>${url.origin}/p/${encodeURIComponent(p.slug)}/</loc><lastmod>${when}</lastmod></url>`;
+				})
+				.join("\n");
+			const body = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>${url.origin}/p/</loc></url>
+${urls}
+</urlset>`;
+			return new Response(body, {
+				headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "public, max-age=600" },
+			});
+		}
+
+		// ---------- 运行时页面 ----------
+
+		if (path === "/p" || path === "/p/") {
+			const user = await currentUser(request, env);
+			return html(listPage(await listPosts(env), user && { name: user.name, role: user.role }));
+		}
+
+		if (path.startsWith("/p/")) {
+			const slug = decodeURIComponent(path.slice(3).replace(/\/$/, ""));
+			const raw = slug ? await env.STATS.get("p:" + slug) : null;
+			if (!raw) {
+				// 已同步进仓库的文章：跳转到静态路径
+				const target = slug ? await env.STATS.get("r:" + slug) : null;
+				if (target) return Response.redirect(url.origin + target, 301);
+				return html(errorPage(404, "没有这篇文章", null), 404);
+			}
+			const user = await currentUser(request, env);
+			const post = JSON.parse(raw);
+			return html(postPage(post, user && { name: user.name, role: user.role }));
 		}
 
 		// ---------- 其余 ----------
