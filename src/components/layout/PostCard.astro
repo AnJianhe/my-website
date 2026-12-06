@@ -191,6 +191,25 @@ const descriptionText = description || remarkPluginFrontmatter.excerpt || "";
 </div>
 
 <style define:vars={{ coverWidth, descriptionClampLines }}>
+  /* 标题、摘要与元信息保持清晰的阅读顺序，窄屏避免大标题挤占空间。 */
+  .post-card-title {
+    font-size: clamp(1.25rem, 2.3vw, 1.65rem);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    text-wrap: pretty;
+  }
+
+  .description {
+    line-height: 1.75;
+    overflow-wrap: anywhere;
+  }
+
+  .post-card-title:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 4px;
+    border-radius: 0.25rem;
+  }
+
   .description-clamped {
     display: -webkit-box;
     -webkit-box-orient: vertical;

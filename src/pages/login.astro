@@ -6,26 +6,26 @@ const title = "登录";
 
 <MainGridLayout title={title} description="登录后可以发布文章。">
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <h1 class="text-3xl font-bold text-90 mb-2">登录</h1>
+        <div class="card-base page-card z-10 px-6 md:px-9 py-7 relative w-full">
+            <h1 class="page-title text-3xl font-bold text-90 mb-2">登录</h1>
             <p class="text-75 mb-6 text-sm">只有注册用户才能发文章。</p>
 
             <form id="login-form" class="flex flex-col gap-4 max-w-md" autocomplete="on">
                 <label class="flex flex-col gap-1.5">
                     <span class="text-sm text-75">用户名</span>
                     <input id="name" name="username" autocomplete="username" required
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                        class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
                 </label>
 
                 <label class="flex flex-col gap-1.5">
                     <span class="text-sm text-75">密码</span>
                     <input id="password" name="password" type="password" autocomplete="current-password" required
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                        class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
                 </label>
 
                 <div class="flex items-center gap-3 mt-1">
                     <button id="submit" type="submit"
-                        class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
+                        class="page-action transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
                         登录
                     </button>
                     <a href="/register/" class="text-sm text-75 hover:text-(--primary)">用邀请码注册</a>
@@ -36,4 +36,50 @@ const title = "登录";
         </div>
     </div>
 </MainGridLayout>
+<style>
+    .page-card {
+        padding-block: clamp(1.75rem, 4vw, 2.75rem);
+    }
 
+    .page-title {
+        font-size: clamp(1.5rem, 4vw, 1.875rem);
+        line-height: 1.25;
+        letter-spacing: -0.025em;
+    }
+
+    .page-title + p {
+        max-width: 42rem;
+        line-height: 1.7;
+    }
+
+    label > span {
+        font-weight: 600;
+        line-height: 1.5;
+    }
+
+    .page-field {
+        min-height: 2.875rem;
+        border: 1px solid transparent;
+        transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .page-field:focus-visible {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+    }
+
+    .page-action {
+        min-height: 2.875rem;
+    }
+
+    .page-action:focus-visible, a:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 3px;
+    }
+
+    @media (max-width: 480px) {
+        .page-card { padding-inline: 1.25rem; }
+        .page-action { padding-inline: 1.25rem; }
+        .page-card a { overflow-wrap: anywhere; }
+    }
+</style>
