@@ -1802,8 +1802,17 @@ function disableAnimation() {
 					if (d.ok) {
 						msg.className = "text-sm min-h-5 text-(--primary)";
 						msg.textContent = payload.draft ? "草稿已保存" : "已发布，正在跳转…";
-						if (!payload.draft) setTimeout(function () { location.href = "/p/" + d.slug + "/"; }, 500);
-						else btn.disabled = false;
+						var postUrl = "/p/" + encodeURIComponent(d.slug) + "/";
+						if (payload.draft) {
+							var preview = document.createElement("a");
+							preview.href = postUrl;
+							preview.textContent = "预览草稿";
+							preview.className = "ml-2 underline";
+							msg.append(preview);
+							btn.disabled = false;
+						} else {
+							setTimeout(function () { location.href = postUrl; }, 500);
+						}
 					} else {
 						msg.className = "text-sm min-h-5 text-red-400";
 						msg.textContent = d.error || "发布失败";

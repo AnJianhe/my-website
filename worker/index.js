@@ -16,12 +16,13 @@ import {
 	handleLogin,
 	handleLogout,
 	handleRegister,
-	listPosts,
+	listPublishedPosts,
 	loadInvites,
 	handleSetRole,
 	json,
 } from "./auth.js";
 import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js";
+import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
 
 export default {
@@ -44,7 +45,7 @@ export default {
 		// ---------- 文章 API ----------
 		if (path === "/api/posts") {
 			if (request.method === "POST") return handleCreatePost(request, env);
-			const posts = await listPosts(env);
+			const posts = await listPublishedPosts(env);
 			return json({ ok: true, posts });
 		}
 
@@ -85,7 +86,7 @@ export default {
 
 		// 动态文章 sitemap（运行时文章不进 Astro 构建，需要单独给搜索引擎）
 		if (path === "/sitemap-dynamic.xml") {
-			const posts = await listPosts(env);
+			const posts = await listPublishedPosts(env);
 			const urls = posts
 				.map((p) => {
 					const when = new Date(p.createdAt).toISOString().slice(0, 10);
@@ -106,7 +107,7 @@ ${urls}
 
 		if (path === "/p" || path === "/p/") {
 			const user = await currentUser(request, env);
-			return html(listPage(await listPosts(env), user && { name: user.name, role: user.role }));
+			return html(listPage(await listPublishedPosts(env), user && { name: user.name, role: user.role }));
 		}
 
 		if (path.startsWith("/p/")) {
@@ -120,6 +121,7 @@ ${urls}
 			}
 			const user = await currentUser(request, env);
 			const post = JSON.parse(raw);
+			if (!canViewPost(post, user)) return html(errorPage(404, "没有这篇文章", null), 404);
 			return html(postPage(post, user && { name: user.name, role: user.role }));
 		}
 
@@ -132,7 +134,7 @@ ${urls}
 	},
 };
 
-/** 定时任务：每 4 小时把 KV 文章写回 GitHub，成功即清空 */
+/** 定时任务：每 4 小时把已发布文章写回 GitHub，成功后清理已同步记录 */
 export async function scheduled(event, env, ctx) {
 	ctx.waitUntil(
 		syncPostsToGitHub(env)
