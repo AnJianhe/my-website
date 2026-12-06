@@ -1,11 +1,13 @@
 /**
- * 定时同步：把 KV 里的运行时文章写回 GitHub → 触发一次构建 → 清空 KV。
+ * 定时同步：把已发布的运行时文章写回 GitHub → 触发一次构建 → 清理已同步记录。
  *
  * 目的：让运行时发布保持即时，同时最终沉淀成受版本控制的静态文章（进 sitemap）。
  *
  * 需要的 Secret：
  *   GH_TOKEN  GitHub 个人令牌（对仓库有 contents:write 权限）
  */
+
+import { isPublishedPost } from "./post-visibility.js";
 
 const REPO = "AnJianhe/my-website";
 const BRANCH = "master";
@@ -72,7 +74,7 @@ ${post.body}
 `;
 }
 
-async function listKvPosts(env) {
+async function listPublishedKvPosts(env) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < 5; i++) {
@@ -81,7 +83,8 @@ async function listKvPosts(env) {
 			const raw = await env.STATS.get(k.name);
 			if (!raw) continue;
 			try {
-				out.push(JSON.parse(raw));
+				const post = JSON.parse(raw);
+			if (isPublishedPost(post)) out.push(post);
 			} catch {}
 		}
 		if (page.list_complete) break;
@@ -90,11 +93,11 @@ async function listKvPosts(env) {
 	return out;
 }
 
-/** 把所有 KV 文章合成一次提交推回仓库，成功后从 KV 删除 */
+/** 把已发布的 KV 文章合成一次提交推回仓库，成功后从 KV 删除 */
 export async function syncPostsToGitHub(env) {
 	if (!env.GH_TOKEN) return { ok: false, reason: "缺少 GH_TOKEN" };
 
-	const posts = await listKvPosts(env);
+	const posts = await listPublishedKvPosts(env);
 	if (!posts.length) return { ok: true, synced: 0 };
 
 	// 1. 拿当前 head

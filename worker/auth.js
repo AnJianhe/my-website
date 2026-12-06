@@ -10,6 +10,8 @@
  * 密码：PBKDF2-SHA256 + 每用户随机盐。迭代次数刻意压低（Workers 免费版 CPU 10ms）。
  */
 
+import { isPublishedPost } from "./post-visibility.js";
+
 const SESSION_TTL = 60 * 60 * 24 * 7; // 7 天
 const PBKDF2_ITER = 10000;
 
@@ -263,7 +265,7 @@ async function handleCreatePost(request, env) {
 	return json({ ok: true, slug });
 }
 
-async function listPosts(env) {
+async function listPublishedPosts(env) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < 4; i++) {
@@ -272,7 +274,8 @@ async function listPosts(env) {
 			const raw = await env.STATS.get(k.name);
 			if (raw) {
 				try {
-					out.push(JSON.parse(raw));
+					const post = JSON.parse(raw);
+					if (isPublishedPost(post)) out.push(post);
 				} catch {}
 			}
 		}
@@ -315,7 +318,7 @@ export {
 	handleLogout,
 	currentUser,
 	handleCreatePost,
-	listPosts,
+	listPublishedPosts,
 	getUser,
 	putUser,
 	loadInvites,
