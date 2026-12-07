@@ -15,7 +15,7 @@ const ADMIN_TOKEN = "d1-admin-token";
 const TEST_INVITE = "EX-TEST-0001";
 INVITE_SET.add(createHash("sha256").update(TEST_INVITE, "utf8").digest("hex"));
 
-const TABLES = ["sessions", "submissions", "invites_used"];
+const TABLES = ["sessions", "submissions", "invites_used", "phone_seen"];
 
 function insertColumns(sql) {
 	const m = sql.match(/INSERT\s+INTO\s+\w+\s*\(([^)]+)\)/is);
@@ -24,7 +24,7 @@ function insertColumns(sql) {
 }
 
 function makeFakeD1() {
-	const tables = { sessions: [], submissions: [], invites_used: [] };
+	const tables = { sessions: [], submissions: [], invites_used: [], phone_seen: [] };
 
 	function prepare(sql) {
 		const record = { sql, args: [] };
@@ -43,6 +43,13 @@ function makeFakeD1() {
 						return { success: true };
 					}
 				}
+				if (/INSERT\s+INTO\s+phone_seen/i.test(sql)) {
+					const [phone, used_at] = record.args;
+					const exist = tables.phone_seen.find((r) => r.phone === phone);
+					if (exist) exist.used_at = used_at;
+					else tables.phone_seen.push({ phone, used_at });
+					return { success: true };
+				}
 				if (/DELETE\s+FROM\s+sessions/i.test(sql)) {
 					tables.sessions = tables.sessions.filter((r) => r.id !== record.args[0]);
 					return { success: true };
@@ -50,6 +57,10 @@ function makeFakeD1() {
 				throw new Error("未覆盖的 run(): " + sql);
 			},
 			async first() {
+				if (/FROM\s+phone_seen/i.test(sql)) {
+					const row = tables.phone_seen.find((r) => r.phone === record.args[0]);
+					return row ? { used_at: row.used_at } : null;
+				}
 				if (/FROM\s+invites_used/i.test(sql)) {
 					return tables.invites_used.find((r) => r.hash === record.args[0]) || null;
 				}

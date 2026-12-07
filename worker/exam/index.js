@@ -64,6 +64,9 @@ function adminOk(env, url) {
 
 const APPLY_LIMIT = 8;
 
+/** 同一手机号多少天内不能重复考（0 = 不限制） */
+const PHONE_COOLDOWN_DAYS = 30;
+
 async function rateLimited(env, request) {
 	if (!env.KV) return false;
 	const ip = request.headers.get("cf-connecting-ip") || "unknown";
@@ -120,6 +123,18 @@ export async function handleExamApi(request, env) {
 
 		const direction = String(body.direction || "");
 		if (!DIRECTION_BY_KEY.has(direction)) return json({ ok: false, error: "请选择一个有效方向" }, 400);
+
+		const phone = String(body.phone).replace(/[\s-]/g, "");
+		if (PHONE_COOLDOWN_DAYS > 0) {
+			const last = await store.getPhoneCooldown(phone);
+			if (last) {
+				const days = Math.floor((Date.now() - last) / 86400000);
+				return json(
+					{ ok: false, error: `这个手机号 ${days} 天前考过了，${PHONE_COOLDOWN_DAYS} 天内不能重复考` },
+					429,
+				);
+			}
+		}
 
 		let inviteHash = "";
 		if (REQUIRE_INVITE) {
@@ -195,11 +210,13 @@ export async function handleExamApi(request, env) {
 			total,
 			durationMs: Math.max(0, Date.now() - session.createdAt),
 			answers: detail,
+			questions: session.questions,
 			createdAt: Date.now(),
 			ip: request.headers.get("cf-connecting-ip") || "",
 		});
 
 		await store.deleteSession(token);
+		if (PHONE_COOLDOWN_DAYS > 0) await store.setPhoneCooldown(session.phone, PHONE_COOLDOWN_DAYS);
 		return json({ ok: true, submitted: true });
 	}
 
@@ -214,6 +231,42 @@ export async function handleExamApi(request, env) {
 		return json({ ok: true, count, store: store.kind, submissions: subs });
 	}
 
+	if (path === "/admin/delete" && request.method === "POST") {
+		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
+		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
+
+		const body = await readJson(request);
+		const id = String(body?.id || url.searchParams.get("id") || "");
+		if (!id) return json({ ok: false, error: "缺少 id" }, 400);
+		await store.deleteSubmission(id);
+		return json({ ok: true, deleted: id });
+	}
+
+	if (path === "/admin/csv") {
+		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
+		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
+
+		const subs = await store.listSubmissions(500);
+		const head = "时间,姓名,电话,方向,得分,总分,正确率,用时分钟,来源";
+		const rows = subs.map((s) => {
+			const when = new Date(s.createdAt + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
+			const pct = s.total ? Math.round((s.score / s.total) * 100) + "%" : "";
+			const mins = (Math.round(((s.durationMs || 0) / 60000) * 10) / 10).toString();
+			const cell = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+			return [when, s.name, s.phone, s.direction, s.score, s.total, pct, mins, s.source].map(cell).join(",");
+		});
+		const csv = "\ufeff" + [head, ...rows].join("\r\n");
+		return new Response(csv, {
+			headers: {
+				"content-type": "text/csv; charset=utf-8",
+				"content-disposition": 'attachment; filename="studio-exam.csv"',
+				"cache-control": "no-store",
+			},
+		});
+	}
+
 	if (path === "/admin/one") {
 		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
 		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
@@ -223,10 +276,11 @@ export async function handleExamApi(request, env) {
 		const sub = id ? await store.getSubmission(id) : null;
 		if (!sub) return json({ ok: false, error: "没有这份答卷" }, 404);
 
+		const snapshot = Array.isArray(sub.questions) ? sub.questions : [];
 		return json({
 			ok: true,
 			submission: sub,
-			questions: (sub.answers || []).map((a) => findQuestion(a.id)),
+			questions: (sub.answers || []).map((a, i) => snapshot[i] || findQuestion(a.id)),
 		});
 	}
 

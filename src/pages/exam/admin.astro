@@ -9,7 +9,10 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 
             <div id="adminBody" class="hidden">
                 <h1 class="text-3xl font-bold text-90 mb-1">答卷后台</h1>
-                <p id="adminSummary" class="text-75 mb-6 text-sm"></p>
+                <div class="flex flex-wrap items-center gap-4 mb-6">
+                    <p id="adminSummary" class="text-75 text-sm m-0"></p>
+                    <a id="csvLink" href="#" class="text-sm text-(--primary) underline">导出 CSV</a>
+                </div>
 
                 <div class="overflow-x-auto rounded-xl border border-(--line) mb-4">
                     <table class="w-full text-sm">
@@ -22,6 +25,7 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                                 <th class="py-2 px-3 whitespace-nowrap">得分</th>
                                 <th class="py-2 px-3 whitespace-nowrap">用时</th>
                                 <th class="py-2 px-3">来源</th>
+                                <th class="py-2 px-3 whitespace-nowrap">操作</th>
                             </tr>
                         </thead>
                         <tbody id="adminRows"></tbody>
@@ -68,12 +72,14 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                         return;
                     }
                     var d = res.data;
+                    document.getElementById("csvLink").href =
+                        "/exam/api/admin/csv?token=" + encodeURIComponent(token());
                     document.getElementById("adminSummary").textContent =
                         "共 " + d.count + " 份提交 · 存储 " + String(d.store).toUpperCase();
 
                     document.getElementById("adminRows").innerHTML =
                         d.submissions.length === 0
-                            ? '<tr><td colspan="7" class="py-6 text-center text-75">还没有人提交</td></tr>'
+                            ? '<tr><td colspan="8" class="py-6 text-center text-75">还没有人提交</td></tr>'
                             : d.submissions
                                   .map(function (s) {
                                       var pct = s.total ? Math.round((s.score / s.total) * 100) : 0;
@@ -87,10 +93,38 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                                           '<td class="py-2 px-3"><button type="button" class="text-(--primary) underline dur-btn" data-id="' +
                                           esc(s.id) + '">' + s.score + "/" + s.total + " (" + pct + "%)</button></td>" +
                                           '<td class="py-2 px-3 text-75">' + mins + " 分钟</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(s.source) + "</td></tr>"
+                                          '<td class="py-2 px-3 text-75">' + esc(s.source) + "</td>" +
+                                          '<td class="py-2 px-3"><button type="button" class="text-red-400 underline del-btn" data-id="' +
+                                          esc(s.id) + '">删除</button></td></tr>'
                                       );
                                   })
                                   .join("");
+
+                    document.querySelectorAll(".del-btn").forEach(function (b) {
+                        b.addEventListener("click", function () {
+                            if (!confirm("确定删除这份答卷？删掉就找不回来了。")) return;
+                            b.disabled = true;
+                            fetch("/exam/api/admin/delete?token=" + encodeURIComponent(token()), {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ id: b.dataset.id }),
+                            })
+                                .then(function (r) {
+                                    return r.json();
+                                })
+                                .then(function (res) {
+                                    if (res.ok) location.reload();
+                                    else {
+                                        alert(res.error || "删除失败");
+                                        b.disabled = false;
+                                    }
+                                })
+                                .catch(function () {
+                                    alert("网络错误");
+                                    b.disabled = false;
+                                });
+                        });
+                    });
 
                     document.querySelectorAll(".dur-btn").forEach(function (b) {
                         b.addEventListener("click", function () {

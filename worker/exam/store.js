@@ -9,6 +9,7 @@
 const SESSION_PREFIX = "sess:";
 const SUBMISSION_PREFIX = "sub:";
 const INVITE_PREFIX = "ei:"; // 考核邀请码占用记录
+const PHONE_PREFIX = "ph:"; // 手机号冷却
 
 /** D1 后端 */
 class D1Store {
@@ -63,8 +64,8 @@ class D1Store {
 		await this.db
 			.prepare(
 				`INSERT INTO submissions
-				 (id, name, phone, source, direction, score, total, duration_ms, answers, created_at, ip)
-				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				 (id, name, phone, source, direction, score, total, duration_ms, answers, questions, created_at, ip)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
 			.bind(
 				sub.id,
@@ -76,10 +77,21 @@ class D1Store {
 				sub.total,
 				sub.durationMs,
 				JSON.stringify(sub.answers),
+				JSON.stringify(sub.questions || []),
 				sub.createdAt,
 				sub.ip,
 			)
 			.run();
+	}
+
+	async deleteSubmission(id) {
+		await this.db.prepare("DELETE FROM submissions WHERE id = ?").bind(id).run();
+	}
+
+	async getSubmissionById(id) {
+		const row = await this.db.prepare("SELECT * FROM submissions WHERE id = ?").bind(id).first();
+		if (!row) return null;
+		return row;
 	}
 
 	async listSubmissions(limit = 100) {
@@ -98,6 +110,21 @@ class D1Store {
 		return row ? row.n : 0;
 	}
 
+	async getPhoneCooldown(phone) {
+		const row = await this.db.prepare("SELECT used_at FROM phone_seen WHERE phone = ?").bind(phone).first();
+		return row ? row.used_at : 0;
+	}
+
+	async setPhoneCooldown(phone, days) {
+		await this.db
+			.prepare(
+				"INSERT INTO phone_seen (phone, used_at) VALUES (?, ?) ON CONFLICT(phone) DO UPDATE SET used_at = excluded.used_at",
+			)
+			.bind(phone, Date.now())
+			.run();
+		return days;
+	}
+
 	async getInvite(hash) {
 		const row = await this.db.prepare("SELECT * FROM invites_used WHERE hash = ?").bind(hash).first();
 		return row || null;
@@ -114,10 +141,14 @@ class D1Store {
 		const row = await this.db.prepare("SELECT * FROM submissions WHERE id = ?").bind(id).first();
 		if (!row) return null;
 		let answers = [];
+		let questions = [];
 		try {
 			answers = JSON.parse(row.answers);
 		} catch {}
-		return { ...rowToSubmission(row), answers };
+		try {
+			questions = row.questions ? JSON.parse(row.questions) : [];
+		} catch {}
+		return { ...rowToSubmission(row), answers, questions };
 	}
 }
 
@@ -184,10 +215,25 @@ class KVStore {
 		const raw = await this.kv.get(SUBMISSION_PREFIX + id);
 		if (!raw) return null;
 		try {
-			return JSON.parse(raw);
+			const sub = JSON.parse(raw);
+			return { ...sub, questions: sub.questions || [] };
 		} catch {
 			return null;
 		}
+	}
+
+	async deleteSubmission(id) {
+		await this.kv.delete(SUBMISSION_PREFIX + id);
+	}
+
+	/** 手机号冷却：记录某号码最近一次考核时间 */
+	async getPhoneCooldown(phone) {
+		const raw = await this.kv.get(PHONE_PREFIX + phone);
+		return raw ? Number(raw) : 0;
+	}
+
+	async setPhoneCooldown(phone, days) {
+		await this.kv.put(PHONE_PREFIX + phone, String(Date.now()), { expirationTtl: days * 86400 });
 	}
 
 	async countSubmissions() {

@@ -112,19 +112,30 @@ export function grade(questions, answers) {
 	return { score, total: questions.length, detail };
 }
 
+/** 打乱一道题的选项，并把 answer 重映射到新位置（防止考生之间传「选 B」） */
+function shuffleOptions(q) {
+	const order = shuffle(q.options.map((_, i) => i));
+	return {
+		...q,
+		options: order.map((i) => q.options[i]),
+		answer: order.indexOf(q.answer),
+	};
+}
+
 /** 生成一次考核会话 */
 export function newSession({ name, phone, source, direction, count }) {
 	const questions = drawExam(direction, count);
 	if (!questions) return null;
 
 	const now = Date.now();
+	const mixed = questions.map(shuffleOptions);
 	return {
 		id: randomId(),
 		name,
 		phone,
 		source,
 		direction,
-		questions,
+		questions: mixed,
 		createdAt: now,
 		expiresAt: now + EXAM_MINUTES * 60 * 1000 + GRACE_SECONDS * 1000,
 	};
