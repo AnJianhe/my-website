@@ -24,11 +24,21 @@ import {
 import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js";
 import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
+import { handleExam } from "./exam/index.js";
+import { EXAM_BASE } from "./exam/config.js";
 
 export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		const path = url.pathname;
+
+		// ---------- 工作室考核（/exam）----------
+		if (path === EXAM_BASE || path.startsWith(EXAM_BASE + "/")) {
+			// 后台口令：优先 EXAM_ADMIN_TOKEN，没设就退回已有的 STATS_TOKEN
+			let examAdminToken = env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
+			if (!examAdminToken) examAdminToken = (await env.STATS.get("config:token")) || "";
+			return handleExam(request, { KV: env.STATS, ADMIN_TOKEN: examAdminToken });
+		}
 
 		// ---------- 统计 ----------
 		if (path === "/_stats") return handleStats(request, env);

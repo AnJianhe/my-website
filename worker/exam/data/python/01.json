@@ -1,0 +1,1202 @@
+[
+ {
+  "q": "关于 Python 内置类型，下列说法正确的是？",
+  "options": [
+   "tuple 是不可变类型，元素不能被重新赋值",
+   "list 是不可变类型，创建后长度不能改变",
+   "str 是可变类型，可以用下标修改单个字符",
+   "dict 的键可以是 list，因为 list 支持索引"
+  ],
+  "answer": 0,
+  "explanation": "tuple 一旦创建，元素引用就不能替换；list 长度可变，str 完全不可变，list 不可哈希也不能当 dict 的键。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `bool([])`、`bool([0])`、`bool('')`、`bool('0')` 的结果依次是？",
+  "options": [
+   "False、False、False、False",
+   "False、True、False、True",
+   "True、True、False、True",
+   "False、True、True、False"
+  ],
+  "answer": 1,
+  "explanation": "空容器和空字符串为假；非空容器即使唯一元素是 0 或字符串 '0'，容器本身也为真。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "用户输入 12 后，表达式 `type(input())` 的结果是？",
+  "options": [
+   "int",
+   "float",
+   "str",
+   "bool"
+  ],
+  "answer": 2,
+  "explanation": "input() 返回的永远是 str，需要自己用 int() 转换；它不会根据输入内容猜测类型。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `7 / 2` 的结果与其类型是？",
+  "options": [
+   "3，int",
+   "3.5，int",
+   "3.0，float",
+   "3.5，float"
+  ],
+  "answer": 3,
+  "explanation": "/ 是真除法，结果总是 float，所以是 3.5；要整除取整得用 7 // 2。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`a = [1, 2]; b = [1, 2]` 之后，下列判断正确的是？",
+  "options": [
+   "a is b 为 True，a == b 为 True",
+   "a is b 为 False，a == b 为 True",
+   "a is b 为 True，a == b 为 False",
+   "a is b 为 False，a == b 为 False"
+  ],
+  "answer": 1,
+  "explanation": "两个列表字面量是两个独立对象，is 比较身份为 False；内容相同所以 == 比较值相等为 True。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`s = 'abcdef'` 时，表达式 `s[-3:]` 的值是？",
+  "options": [
+   "'abc'",
+   "'cde'",
+   "'def'",
+   "'ef'"
+  ],
+  "answer": 2,
+  "explanation": "-3 指向倒数第 3 个字符 d，从它切到末尾得到 'def'；s[-3] 才是单个字符 'd'。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`s = 'abcdef'` 时，表达式 `s[::-2]` 的值是？",
+  "options": [
+   "'ace'",
+   "'bdf'",
+   "'fedcba'",
+   "'fdb'"
+  ],
+  "answer": 3,
+  "explanation": "步长 -2 表示从末尾往前每隔一个取，取到索引 5、3、1，即 'fdb'；s[::2] 才是 'ace'。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`lst = [1, 2, 3]` 时，表达式 `lst[1:10]` 的结果是？",
+  "options": [
+   "[2, 3]",
+   "[2, 3, None]",
+   "[2]",
+   "[3]"
+  ],
+  "answer": 0,
+  "explanation": "切片越界会自动截断到序列末尾，不会报错；只有单个下标 lst[10] 才会抛 IndexError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`lst = [1, 2, 3, 4]`，执行 `lst[1:3] = [9]` 后 lst 的值是？",
+  "options": [
+   "[1, 9, 3, 4]",
+   "[1, 2, 9, 3, 4]",
+   "[1, 9, 4]",
+   "[1, 2, 3, 9]"
+  ],
+  "answer": 2,
+  "explanation": "切片赋值把位置 1~2 的两个元素整体替换成一个 9，列表长度变短为 3；它和 lst[1] = [9] 的效果完全不同。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`lst = [1, 2, 3, 4]`，执行 `lst[::2] = [9, 8]` 后 lst 的值是？",
+  "options": [
+   "[9, 2, 3, 4]",
+   "抛出 ValueError：切片长度不匹配",
+   "[9, 2, 8, 3, 4]",
+   "[9, 2, 8, 4]"
+  ],
+  "answer": 3,
+  "explanation": "带步长的切片赋值要求右侧长度与切片长度相同，这里对应位置 0 和 2 被替换，得到 [9, 2, 8, 4]。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`lst = [1, 2, 3]`，执行 `lst[::0] = [9]` 会怎样？",
+  "options": [
+   "抛出 ValueError：步长不能为 0",
+   "抛出 IndexError：下标越界",
+   "正常执行，lst 变成 [9, 2, 3]",
+   "静默忽略，lst 保持不变"
+  ],
+  "answer": 0,
+  "explanation": "切片步长不能为 0，无论是读取还是赋值都会抛 ValueError；赋值长度不匹配是另一种 ValueError，不会退化成下标赋值。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`s = 'abc'; t = s.upper(); print(s)` 输出什么？",
+  "options": [
+   "ABC",
+   "abc",
+   "abcABC",
+   "Abc"
+  ],
+  "answer": 1,
+  "explanation": "str 不可变，upper() 返回新字符串，原变量 s 仍指向 'abc'；想变大写必须重新赋值 s = s.upper()。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'abab'.strip('ab')` 与 `'abab'.strip('a')` 的结果依次是？",
+  "options": [
+   "'' 和 ''",
+   "'ab' 和 'bab'",
+   "'' 和 'abab'",
+   "'' 和 'bab'"
+  ],
+  "answer": 3,
+  "explanation": "strip 的参数是字符集合，strip('ab') 会把两端所有 a、b 都去掉得空串；strip('a') 只去掉左端 a，末尾的 b 留下得 'bab'。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'-'.join(['a', 'b', 'c'])` 的值是？",
+  "options": [
+   "'a-b-c'",
+   "'-a-b-c-'",
+   "'abc'",
+   "'a - b - c'"
+  ],
+  "answer": 0,
+  "explanation": "join 用分隔符连接元素，只在元素之间插入，得到 'a-b-c'；首尾不会多出分隔符，且元素必须是 str。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`f'{3.14159:.2f}'` 的结果是？",
+  "options": [
+   "'3.1'",
+   "'3'",
+   "'3.14'",
+   "'3.15'"
+  ],
+  "answer": 2,
+  "explanation": ".2f 表示保留两位小数，结果 '3.14'；不带格式说明符才会得到 '3.14159'。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'{1}-{0}'.format('a', 'b')` 的值是？",
+  "options": [
+   "'a-b'",
+   "'b-a'",
+   "'b-b'",
+   "'a-a'"
+  ],
+  "answer": 1,
+  "explanation": "{1} 取第二个参数 'b'，{0} 取第一个参数 'a'，得 'b-a'；这里全是显式编号，没有混用自动编号。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'%s 今年 %d 岁' % ('小明', 18)` 的值是？",
+  "options": [
+   "'小明 今年 18 岁'",
+   "'18 今年 小明 岁'",
+   "抛出 TypeError：右侧必须是列表",
+   "小明 今年 18 岁，但整句类型是 str"
+  ],
+  "answer": 0,
+  "explanation": "% 按顺序把右侧元组的元素填进占位符，%s 接 str、%d 接 int，得到 '小明 今年 18 岁'；右侧若放列表会被当成单个参数。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`w = 5` 时，`f'{3.14159:>{w}.2f}'` 的结果是？",
+  "options": [
+   "'3.14'",
+   "'3.1400'",
+   "' 3.14'",
+   "'3.14 '"
+  ],
+  "answer": 2,
+  "explanation": "嵌套字段 {w} 取到宽度 5，> 表示右对齐，'3.14' 占 4 位，左侧补一个空格；精度说明符必须写在宽度之后。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "Python 查找变量名的 LEGB 顺序是？",
+  "options": [
+   "Builtin → Global → Enclosing → Local",
+   "Local → Enclosing → Global → Builtin",
+   "Global → Local → Enclosing → Builtin",
+   "Local → Global → Enclosing → Builtin"
+  ],
+  "answer": 1,
+  "explanation": "查找由近及远：先局部，再外层函数，再模块全局，最后内置命名空间；前面都找不到才用内置名字。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`x = 1` 之后，函数 f 里先 `print(x)`、下一行再写 `x = 2`，调用 f() 会怎样？",
+  "options": [
+   "输出 1",
+   "输出 2",
+   "先输出 1 再输出 2",
+   "抛出 UnboundLocalError"
+  ],
+  "answer": 3,
+  "explanation": "函数体内有对 x 的赋值，编译期就把 x 认定为局部变量；执行 print(x) 时局部 x 尚未绑定，于是抛 UnboundLocalError，要读全局 x 得先声明 global。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于 global 与 nonlocal，下列说法正确的是？",
+  "options": [
+   "global 能在嵌套函数里修改外层函数的局部变量",
+   "nonlocal 声明的名字必须已存在于外层函数作用域中",
+   "nonlocal 可以直接创建新的全局变量",
+   "global 声明之后同名局部变量仍然优先"
+  ],
+  "answer": 1,
+  "explanation": "nonlocal 只能绑定已存在的外层函数变量，否则是 SyntaxError；global 指的是模块级名字，改不了外层函数的局部变量。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`x = 10`，outer() 内局部 `x = 20`，内部函数 inner() 声明 `global x` 并执行 `x += 1`，inner() 调用后 outer 返回局部 x。`print(outer(), x)` 输出？",
+  "options": [
+   "21 21",
+   "20 21",
+   "21 20",
+   "20 11"
+  ],
+  "answer": 3,
+  "explanation": "inner 的 global x 指向模块级 x，加 1 后变成 11；outer 自己的局部 x 仍是 20，所以输出 20 11。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`a, b = [1, 2]` 之后 `a + b` 的值是？",
+  "options": [
+   "3",
+   "(1, 2)",
+   "12",
+   "[1, 2]"
+  ],
+  "answer": 0,
+  "explanation": "右侧长度为 2 的可迭代对象可以解包，a=1、b=2，所以和为 3；元素个数不匹配时才会抛 ValueError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`a, *b, c = [1, 2, 3, 4]` 之后 b 的值是？",
+  "options": [
+   "[1, 2]",
+   "[3, 4]",
+   "[2, 3]",
+   "[2, 3, 4]"
+  ],
+  "answer": 2,
+  "explanation": "星号变量收集中间剩余元素，a=1、c=4，所以 b 为 [2, 3]；星号收集的结果总是 list。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`a, b = 1, 2` 之后执行 `a, b = b, a`，a 和 b 依次是？",
+  "options": [
+   "1 和 2",
+   "2 和 2",
+   "2 和 1",
+   "抛出异常：Python 不支持这种交换"
+  ],
+  "answer": 2,
+  "explanation": "右侧先构造元组 (b, a) 再整体赋值，交换无需临时变量，结果 a=2、b=1。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `a, b = 1, 2, 3` 会怎样？",
+  "options": [
+   "抛出 ValueError：值太多无法全部解包",
+   "a=1、b=2，多余的 3 被丢弃",
+   "a=1、b=(2, 3)",
+   "抛出 TypeError：int 不可解包"
+  ],
+  "answer": 0,
+  "explanation": "普通解包要求两侧元素个数完全一致，3 个值给 2 个变量会抛 ValueError；需要收集剩余值时要写成 *b。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {'b': 1, 'a': 2}` 之后 `list(d)` 的结果是？",
+  "options": [
+   "['a', 'b']，按键自动排序",
+   "抛出 TypeError：dict 不可迭代",
+   "['b', 'a']，但每次运行顺序随机",
+   "['b', 'a']"
+  ],
+  "answer": 3,
+  "explanation": "CPython 3.7+ 的 dict 保持插入顺序，list(d) 得到键的插入序 ['b', 'a']；不会排序，也不是随机顺序。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`d = {'a': 1}` 时，`d.get('b')` 与 `d['b']` 的区别是？",
+  "options": [
+   "两者都返回 None",
+   "get 返回 None，下标访问抛 KeyError",
+   "get 抛 KeyError，下标访问返回 None",
+   "两者都抛 KeyError"
+  ],
+  "answer": 1,
+  "explanation": "get 在键不存在时返回 None 或指定默认值；d['b'] 则抛 KeyError，所以安全取值要用 get。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行 `t = (1, [2, 3]); t[1].append(4); print(t)` 输出什么？",
+  "options": [
+   "抛出 TypeError：tuple 中的元素不能被修改",
+   "(1, [2, 3])",
+   "(1, (2, 3))",
+   "(1, [2, 3, 4])"
+  ],
+  "answer": 3,
+  "explanation": "tuple 只保证元素引用不变，元素指向的 list 仍可原地修改，append 不改变引用，因此输出 (1, [2, 3, 4])；若写 t[1] = [] 才会报 TypeError。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`t = (5)` 和 `t = (5,)` 的类型分别是？",
+  "options": [
+   "都是 tuple",
+   "int 和 tuple",
+   "tuple 和 list",
+   "都是 int"
+  ],
+  "answer": 1,
+  "explanation": "只有括号没有逗号时 (5) 就是整数 5，单元素元组必须写 (5,)；逗号才是元组的标志。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 `lst.sort()` 与 `sorted(lst)`，说法正确的是？",
+  "options": [
+   "sort() 返回新列表，sorted() 原地排序",
+   "两者都返回 None",
+   "sort() 原地排序，sorted() 返回新列表",
+   "两者都原地排序并返回新列表"
+  ],
+  "answer": 2,
+  "explanation": "list.sort() 原地修改并返回 None，所以要写 lst.sort() 再使用 lst；sorted() 不改原对象，返回新的已排序 list。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`len('中文'.encode())` 与 `len('中文')` 的结果依次是？",
+  "options": [
+   "6 和 2",
+   "2 和 2",
+   "6 和 6",
+   "2 和 6"
+  ],
+  "answer": 0,
+  "explanation": "encode() 默认 UTF-8，每个汉字占 3 字节，所以字节长度是 6；str 按字符计数是 2。注意 bytes 字面量里不能直接写汉字。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'中'.encode()` 返回的类型是？",
+  "options": [
+   "bytes",
+   "str",
+   "bytearray",
+   "int"
+  ],
+  "answer": 0,
+  "explanation": "str.encode() 默认按 UTF-8 返回 bytes；反向操作 bytes.decode() 才还原成 str。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `b'abc'.decode('utf-8')` 的值是？",
+  "options": [
+   "b'abc'",
+   "'abc'",
+   "抛出 TypeError",
+   "[97, 98, 99]"
+  ],
+  "answer": 1,
+  "explanation": "bytes.decode() 按指定编码解码成 str，结果为 'abc'；只有编码与内容不匹配时才会抛 UnicodeDecodeError。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "下列对象中，可以直接作为 dict 键的是？",
+  "options": [
+   "[1, 2]",
+   "{'a': 1}",
+   "(1, 2)",
+   "{1, 2}"
+  ],
+  "answer": 2,
+  "explanation": "dict 键必须可哈希；list、dict、set 都不可哈希，只有不可变的 tuple 可以，且 tuple 里的元素也必须可哈希。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `list('ab')` 的值是？",
+  "options": [
+   "'ab'",
+   "['a', 'b']",
+   "('a', 'b')",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "list() 把任意可迭代对象转成列表，字符串逐字符展开，得到 ['a', 'b']；它不会把 'ab' 当成一个元素。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `int('3.9')` 会怎样？",
+  "options": [
+   "抛出 ValueError",
+   "返回 3",
+   "返回 4",
+   "返回 3.9"
+  ],
+  "answer": 0,
+  "explanation": "int() 只接受整数字符串，'3.9' 带小数点会抛 ValueError；要截断得先 float('3.9') 再 int()。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `-7 // 2` 的值是？",
+  "options": [
+   "-3",
+   "-3.5",
+   "3",
+   "-4"
+  ],
+  "answer": 3,
+  "explanation": "// 是向下取整（floor），-3.5 向下取整为 -4；对应的 -7 % 2 是 1，因为 -7 = -4 * 2 + 1。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行 `print('x', 1, sep='-')` 输出什么？",
+  "options": [
+   "x-1",
+   "x 1",
+   "x-1-",
+   "1-x"
+  ],
+  "answer": 0,
+  "explanation": "sep 指定多个打印值之间的分隔符，默认为空格，这里输出 x-1；end 才是控制结尾字符的参数。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'a b  c'.split()` 的值是？",
+  "options": [
+   "['a', ' b', '  c']",
+   "['a', 'b', '', 'c']",
+   "['a b  c']",
+   "['a', 'b', 'c']"
+  ],
+  "answer": 3,
+  "explanation": "不传分隔符时 split() 以任意连续空白为界并丢弃空串，得到 ['a', 'b', 'c']；传 ' ' 才会保留中间产生的空串。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {'a': 1}` 时，表达式 `'a' in d` 的值是？",
+  "options": [
+   "None",
+   "False",
+   "True",
+   "检查的是值，结果为 False"
+  ],
+  "answer": 2,
+  "explanation": "in 对 dict 检查的是键，'a' 是键所以为 True；要查值需要用 1 in d.values()。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `len({True, 1, 1.0})` 的值是？",
+  "options": [
+   "3",
+   "1",
+   "2",
+   "0"
+  ],
+  "answer": 1,
+  "explanation": "set 用哈希和相等性去重，True、1、1.0 的值相等且哈希相同，只保留一个元素，长度是 1。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "表达式 `f'{2 * 3:03d}'` 的值是？",
+  "options": [
+   "'6'",
+   "'060'",
+   "'0006'",
+   "'006'"
+  ],
+  "answer": 3,
+  "explanation": "先算出 2 * 3 = 6，再由 :03d 按十进制补零到 3 位，得到 '006'；03 是宽度补零，不是乘法。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'{a}{b}'.format(a=1, b=2)` 的值是？",
+  "options": [
+   "'11'",
+   "'{1}{2}'",
+   "'12'",
+   "'21'"
+  ],
+  "answer": 2,
+  "explanation": "关键字参数按名字填入 {a} 和 {b}，得到 '12'；位置参数和关键字参数可以混用，只是编号方式不同。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `d = {'a': 1, 'a': 2}` 后 d 的值是？",
+  "options": [
+   "{'a': 1}",
+   "{'a': 2}",
+   "{'a': 1, 'a': 2}",
+   "抛出 SyntaxError：字典键重复"
+  ],
+  "answer": 1,
+  "explanation": "字典字面量里重复的键后者覆盖前者，只保留 {'a': 2}，位置沿用第一次出现的位置。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `len(set([1, 1, 2]))` 的值是？",
+  "options": [
+   "2",
+   "3",
+   "1",
+   "0"
+  ],
+  "answer": 0,
+  "explanation": "set 会去重，[1, 1, 2] 变成 {1, 2}，长度为 2；set() 可以接受任意可迭代对象。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `round(0.5)`、`round(1.5)`、`round(2.5)` 的结果依次是？",
+  "options": [
+   "1、2、3",
+   "0、2、2",
+   "0、1、2",
+   "1、1、3"
+  ],
+  "answer": 1,
+  "explanation": "round 遇到 .5 采用银行家舍入（取最近的偶数），所以依次是 0、2、2；要常规四舍五入需换 decimal 或加 0.5 后取整。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "表达式 `0.1 + 0.2 == 0.3` 的值是？",
+  "options": [
+   "False",
+   "True",
+   "抛出 TypeError",
+   "True，但结果类型是 Decimal"
+  ],
+  "answer": 0,
+  "explanation": "0.1 和 0.2 的二进制浮点表示不精确，相加得 0.30000000000000004，与 0.3 不等，所以为 False；比较应使用容差。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `2 ** 100 > 10 ** 30` 的值是？",
+  "options": [
+   "False",
+   "抛出 OverflowError",
+   "取决于平台的字长",
+   "True"
+  ],
+  "answer": 3,
+  "explanation": "Python 的 int 是任意精度，2**100 约等于 1.27e30，确实大于 10**30，不会像 C 的整数那样溢出。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`a = 3` 时，表达式 `1 < a < 5` 等价于？",
+  "options": [
+   "`(1 < a) < 5`",
+   "`1 < a or a < 5`",
+   "`1 < a and a < 5`",
+   "`1 < a > 5`"
+  ],
+  "answer": 2,
+  "explanation": "链式比较等价于相邻比较用 and 连接，即 1 < a and a < 5；写成 (1 < a) < 5 会把 True 当 1 再比较，逻辑完全不同。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {'a': 1}` 时，表达式 `list(d.items())` 的值是？",
+  "options": [
+   "[('a', 1)]",
+   "['a', 1]",
+   "[('a',), (1,)]",
+   "{'a': 1}"
+  ],
+  "answer": 0,
+  "explanation": "items() 产生 (键, 值) 元组的视图，list() 后是 [('a', 1)]；只写 list(d) 才只得到键。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `float('1e3')` 的值是？",
+  "options": [
+   "100.0",
+   "1000.0",
+   "1000",
+   "'1e3'"
+  ],
+  "answer": 1,
+  "explanation": "float() 支持带科学计数法的字符串，结果是浮点 1000.0；像 '1,000' 这种带逗号的才会报 ValueError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `d = {'a': 1}; k = d.keys(); d['b'] = 2; list(k)` 的结果是？",
+  "options": [
+   "['a']",
+   "['b', 'a']",
+   "['a', 'b'] 的顺序不确定",
+   "['a', 'b']"
+  ],
+  "answer": 3,
+  "explanation": "keys() 返回动态视图而不是快照，之后新增的键也会出现，所以得到 ['a', 'b']；只有在遍历视图的同时修改才会报 RuntimeError。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "表达式 `'abc'.startswith(('x', 'a'))` 的值是？",
+  "options": [
+   "抛出 TypeError：只接受字符串",
+   "False，会把元组转成字符串比较",
+   "True",
+   "只有元组里恰好一个元素时才为 True"
+  ],
+  "answer": 2,
+  "explanation": "startswith 允许传元组作为前缀集合，只要任一前缀匹配就返回 True，所以结果为 True。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `str(1.0)` 的值是？",
+  "options": [
+   "'1.0'",
+   "'1'",
+   "'1.00'",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "str(1.0) 保留浮点形式 '1.0'；str(1) 才是 '1'，所以浮点数转成字符串后不能直接当整数文本用。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`lst = [1, 2, 3]; lst.append([4, 5])` 之后 `len(lst)` 的值是？",
+  "options": [
+   "5",
+   "4",
+   "6",
+   "3"
+  ],
+  "answer": 1,
+  "explanation": "append 把整个 [4, 5] 当成一个元素追加，长度变为 4；要展开合并得用 extend，长度才会变 5。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`lst = [1, 2, 3]; r = lst.pop(0)` 之后 r 与 lst 分别是？",
+  "options": [
+   "None 和 [2, 3]",
+   "1 和 [1, 2]",
+   "[2, 3] 和 [1]",
+   "1 和 [2, 3]"
+  ],
+  "answer": 3,
+  "explanation": "pop(0) 删除并返回下标 0 的元素 1，列表剩下 [2, 3]；pop() 不传参才删末尾元素。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `[1, 2] * 2` 的值是？",
+  "options": [
+   "[1, 2]",
+   "[2, 4]",
+   "[1, 2, 1, 2]",
+   "[1, 4]"
+  ],
+  "answer": 2,
+  "explanation": "* 对列表是重复拼接，得到 [1, 2, 1, 2]；[2, 4] 是误以为逐元素相乘，Python 的 list 没有这种运算。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `t = ([1],); t[0] += [2]` 会怎样？",
+  "options": [
+   "正常执行，t 变为 ([1, 2],)",
+   "抛出 TypeError，列表保持 [1]",
+   "抛出 ValueError：tuple 不可修改",
+   "先抛出 TypeError，但 t 里的列表已经变成 [1, 2]"
+  ],
+  "answer": 3,
+  "explanation": "+= 先对列表就地扩展，再回写 tuple 的元素，回写时抛 TypeError；所以异常发生了，但列表已经被改成 [1, 2]。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "用户输入 5 后，执行 `x = input(); print(x + 1)` 会怎样？",
+  "options": [
+   "抛出 TypeError",
+   "输出 6",
+   "输出 '51'",
+   "输出 5"
+  ],
+  "answer": 0,
+  "explanation": "input() 返回 str，x + 1 是字符串加整数会抛 TypeError；要计算必须写 int(input()) 或 int(x)。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `sorted('cba')` 的值是？",
+  "options": [
+   "['c', 'b', 'a']",
+   "'abc'",
+   "['a', 'b', 'c']",
+   "抛出 TypeError：str 不可排序"
+  ],
+  "answer": 2,
+  "explanation": "sorted() 接受任意可迭代对象并返回排序后的 list，对字符串得到字符列表 ['a', 'b', 'c']。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `{'a': 1} | {'b': 2}` 的值是？",
+  "options": [
+   "{'a': 1}",
+   "{'a': 1, 'b': 2}",
+   "['a', 'b']",
+   "(1, 2)"
+  ],
+  "answer": 1,
+  "explanation": "Python 3.9+ 用 | 合并字典，右侧的同名键会覆盖左侧，这里两个键不同，结果是 {'a': 1, 'b': 2}。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `1 < 2 == 2` 的值是？",
+  "options": [
+   "False",
+   "True",
+   "抛出 TypeError",
+   "按左结合算得 False"
+  ],
+  "answer": 1,
+  "explanation": "链式比较拆成 1 < 2 and 2 == 2，两部分都真，结果为 True；它不是先算 1 < 2 再把 True 与 2 比较。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `bytes([97, 98])` 的值是？",
+  "options": [
+   "抛出 ValueError：超出范围",
+   "'ab'",
+   "b'ab'",
+   "[97, 98]"
+  ],
+  "answer": 2,
+  "explanation": "bytes() 接受 0~255 的整数序列，生成 b'ab'；它是字节序列，和字符串 'ab' 不是同一类型。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'中'.encode('utf-8')[0]` 的值是？",
+  "options": [
+   "整数 228",
+   "长度为 1 的 bytes",
+   "字符串 '中'",
+   "整数 184"
+  ],
+  "answer": 0,
+  "explanation": "bytes 是不可变字节序列，索引返回 0~255 的 int，UTF-8 下 '中' 的首字节是 228；要得到 bytes 得用切片 encode()[0:1]。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "表达式 `int(True)` 的值是？",
+  "options": [
+   "1.0",
+   "'True'",
+   "0",
+   "1"
+  ],
+  "answer": 3,
+  "explanation": "bool 是 int 的子类，int(True) 得 1、int(False) 得 0；str(True) 才是字符串 'True'。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'{:>4}'.format('ab')` 的值是？",
+  "options": [
+   "'ab  '",
+   "'ab'",
+   "' ab '",
+   "'  ab'"
+  ],
+  "answer": 3,
+  "explanation": "> 表示右对齐，宽度 4 而 'ab' 只有 2 个字符，左侧补两个空格得到 '  ab'；< 才是左对齐。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `bool('False')` 的值是？",
+  "options": [
+   "False",
+   "True",
+   "抛出 ValueError",
+   "取决于字符串首字母大小写"
+  ],
+  "answer": 1,
+  "explanation": "非空字符串一律为真，与内容是不是 'False' 无关，所以 bool('False') 为 True；只有空串 '' 才是假。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'abc'.find('d')` 的值是？",
+  "options": [
+   "-1",
+   "None",
+   "抛出 ValueError",
+   "0"
+  ],
+  "answer": 0,
+  "explanation": "find 找不到子串时返回 -1；index 找不到才抛 ValueError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `'abc'.index('d')` 会怎样？",
+  "options": [
+   "返回 -1",
+   "返回 None",
+   "返回 0",
+   "抛出 ValueError"
+  ],
+  "answer": 3,
+  "explanation": "index 找不到子串时抛 ValueError；find 才是返回 -1 的那个。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'a,b,,c'.split(',')` 的值是？",
+  "options": [
+   "['a', 'b', 'c']",
+   "['a', 'b', ',c']",
+   "['a', 'b', '', 'c']",
+   "抛出 ValueError：分隔符重复"
+  ],
+  "answer": 2,
+  "explanation": "显式指定分隔符时中间的空段会保留为空串，得到 ['a', 'b', '', 'c']；不传参数的 split() 才会丢弃空串。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `[10, 20, 30][-1]` 的值是？",
+  "options": [
+   "10",
+   "20",
+   "30",
+   "40"
+  ],
+  "answer": 2,
+  "explanation": "负下标从末尾倒着数，-1 表示最后一个元素 30；-2 是 20，越界（如 -4）才会抛 IndexError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'a'.join('abc')` 的值是？",
+  "options": [
+   "'abc'",
+   "'a-a-a'",
+   "'aaabc'",
+   "'aabac'"
+  ],
+  "answer": 3,
+  "explanation": "join 把可迭代对象里的每个字符当元素，用 'a' 连接 'a'、'b'、'c'，得到 'aabac'；分隔符只在元素之间插入。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`lst = [1, 2, 3]; del lst[1]` 之后 lst 的值是？",
+  "options": [
+   "[1, 3]",
+   "[2, 3]",
+   "[1, 2]",
+   "[1, 2, 3]"
+  ],
+  "answer": 0,
+  "explanation": "del 按下标删除元素，删掉 2 后得到 [1, 3]；del 也能删变量名或切片。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`lst = [1, 2, 3]; lst.insert(1, 9)` 之后 lst 的值是？",
+  "options": [
+   "[1, 2, 9, 3]",
+   "[1, 9, 2, 3]",
+   "[9, 1, 2, 3]",
+   "[1, 2, 3, 9]"
+  ],
+  "answer": 1,
+  "explanation": "insert(1, 9) 把 9 插到下标 1 的位置，原来的 2、3 后移，得到 [1, 9, 2, 3]；append 才是加到末尾。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {True, 2}` 时，表达式 `1 in d` 的值是？",
+  "options": [
+   "True",
+   "False",
+   "抛出 TypeError",
+   "检查值，结果为 False"
+  ],
+  "answer": 0,
+  "explanation": "True == 1 且哈希相同，所以 1 in {True, 2} 为 True；要区分 True 和 1 就不能把它们混在同一个 set 里。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `bool()` 的值是？",
+  "options": [
+   "True",
+   "None",
+   "False",
+   "0"
+  ],
+  "answer": 2,
+  "explanation": "bool() 不带参数返回 False，等价于 bool(0)；打印出来是 False，不是 None 也不是 0。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `10 ** 100 + 1 - 10 ** 100 == 1` 的值是？",
+  "options": [
+   "False，浮点误差导致不相等",
+   "True",
+   "抛出 OverflowError",
+   "取决于解释器实现"
+  ],
+  "answer": 1,
+  "explanation": "Python 的 int 是任意精度且运算精确，加一减一后恰好回到 1；换成浮点运算才会因精度丢失而失败。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "表达式 `-7 % 2` 的值是？",
+  "options": [
+   "-1",
+   "0",
+   "-3",
+   "1"
+  ],
+  "answer": 3,
+  "explanation": "Python 的取模结果与除数同号，-7 % 2 为 1，因为 -7 = -4 * 2 + 1；C 语言里同样的式子会得到 -1。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `{'a': 1}.get('b', 0)` 的值是？",
+  "options": [
+   "None",
+   "抛出 KeyError",
+   "'b'",
+   "0"
+  ],
+  "answer": 3,
+  "explanation": "get 的第二个参数是键不存在时的默认值，这里返回 0；不传默认值才会返回 None。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "下列成员判断操作中，平均时间复杂度为 O(1) 的是？",
+  "options": [
+   "`x in [1, 2, 3]`",
+   "`x in {1, 2, 3}`",
+   "`x in (1, 2, 3)`",
+   "`x in '123'`"
+  ],
+  "answer": 1,
+  "explanation": "set 基于哈希表，成员判断平均 O(1)；list 和 tuple 要线性扫描是 O(n)，str 的 in 是子串匹配。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {'a': 1, 'b': 2}; r = d.pop('a')` 之后 r 与 d 分别是？",
+  "options": [
+   "None 和 {'b': 2}",
+   "{'a': 1} 和 {'b': 2}",
+   "1 和 {'b': 2}",
+   "抛出 TypeError：pop 只能按下标删除"
+  ],
+  "answer": 2,
+  "explanation": "dict.pop(键) 返回被删除的值 1 并从字典里移除该键；list.pop(下标) 才是按位置删除。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'ab' * 0` 的值是？",
+  "options": [
+   "''",
+   "'ab'",
+   "'0'",
+   "0"
+  ],
+  "answer": 0,
+  "explanation": "字符串乘 0（或负数）得到空串 ''，结果类型仍是 str，不会变成整数 0。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `f'{1/3:.3%}'` 的值是？",
+  "options": [
+   "'0.333%'",
+   "'33.300%'",
+   "'33.333%'",
+   "抛出 ValueError：% 不能用于数字"
+  ],
+  "answer": 2,
+  "explanation": "% 格式符先把数值乘 100 再加百分号，1/3 保留三位小数得到 '33.333%'；不是把 0.3333 直接接上 %。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`x = [1, 2]; y = x; y.append(3); print(x)` 输出什么？",
+  "options": [
+   "[1, 2, 3]",
+   "[1, 2]",
+   "[3]",
+   "抛出 RuntimeError"
+  ],
+  "answer": 0,
+  "explanation": "y = x 不复制列表，只是让 y 指向同一个对象，所以 y.append(3) 后 x 也变成 [1, 2, 3]；需要独立列表要重新构造。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "判断变量 x 是否为 None，最符合 Python 惯例的写法是？",
+  "options": [
+   "`x == None`",
+   "`x = None`",
+   "`not x`",
+   "`x is None`"
+  ],
+  "answer": 3,
+  "explanation": "None 是单例，用 is 比较身份最常规；x == None 会调用 __eq__，not x 还会把 0、'' 等假值误判成 None。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `all([])` 与 `any([])` 的值依次是？",
+  "options": [
+   "False 和 False",
+   "True 和 False",
+   "False 和 True",
+   "True 和 True"
+  ],
+  "answer": 1,
+  "explanation": "空序列的 all 没有反例所以返回 True，any 没有正例所以返回 False；这是容易凭直觉答错的地方。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `int('10', 2)` 的值是？",
+  "options": [
+   "10",
+   "2",
+   "16",
+   "8"
+  ],
+  "answer": 1,
+  "explanation": "第二个参数指定进制，'10' 按二进制解释就是十进制的 2；不传进制时 int('10') 才是 10。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于 set，下列说法正确的是？",
+  "options": [
+   "set 元素有固定顺序，可以用下标访问",
+   "set 可以包含 list 元素",
+   "set 的 in 判断需要线性扫描，复杂度 O(n)",
+   "set 自动去重，成员判断平均 O(1)"
+  ],
+  "answer": 3,
+  "explanation": "set 基于哈希，去重且成员判断平均 O(1)；它不保证顺序、不支持下标，元素必须可哈希，不能放 list。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `a, *b, c = 'abcdef'` 后 b 的值是？",
+  "options": [
+   "'bcde'",
+   "('b', 'c', 'd', 'e')",
+   "['b', 'c', 'd', 'e']",
+   "'bcdef'"
+  ],
+  "answer": 2,
+  "explanation": "星号解包适用于任意可迭代对象，收集到的结果一律是 list，所以 b 为 ['b', 'c', 'd', 'e']。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行 `(a, b), c = (1, 2), 3` 后表达式 `a + b + c` 的值是？",
+  "options": [
+   "6",
+   "抛出 ValueError",
+   "5",
+   "3"
+  ],
+  "answer": 0,
+  "explanation": "左侧嵌套结构逐层对应，a=1、b=2、c=3，和为 6；解包允许嵌套，但两边结构必须匹配。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'%d' % 3.9` 的值是？",
+  "options": [
+   "'3'",
+   "'3.9'",
+   "'4'",
+   "'3.0'"
+  ],
+  "answer": 0,
+  "explanation": "%d 把浮点数截断成整数输出 '3'，不是四舍五入成 4；保留小数要用 %f 或 f-string 的格式说明符。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'{} {1}'.format('a', 'b')` 会怎样？",
+  "options": [
+   "返回 'a b'",
+   "抛出 ValueError",
+   "返回 'a a'",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "format 不允许自动编号 {} 与手动编号 {1} 混用，会抛 ValueError；统一写 {} 或统一写 {0} {1} 才行。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`x = 3` 时，表达式 `f'{x=}'` 的值是？",
+  "options": [
+   "'x'",
+   "'3'",
+   "'x=3'",
+   "'x==3'"
+  ],
+  "answer": 2,
+  "explanation": "f-string 里的 {x=} 是 3.8 起的调试写法，输出 'x=3'，即变量名、等号和值的表示形式。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `'2' + '3'` 的值是？",
+  "options": [
+   "5",
+   "抛出 TypeError",
+   "'23'，但类型是 int",
+   "'23'"
+  ],
+  "answer": 3,
+  "explanation": "两个 str 相加是字符串拼接，得到 '23'；要数值相加必须写成 int('2') + int('3')，而 '2' + 3 会抛 TypeError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `sorted(['b', 'A', 'a'])` 的值是？",
+  "options": [
+   "['a', 'A', 'b']",
+   "抛出 TypeError：大小写不能比较",
+   "['b', 'a', 'A']",
+   "['A', 'a', 'b']"
+  ],
+  "answer": 3,
+  "explanation": "字符串按字符的 Unicode 码位比较，大写字母码位小于小写字母，排序结果是 ['A', 'a', 'b']；忽略大小写要传 key=str.lower。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行 `d = {1: 'a', True: 'b'}` 后 `len(d)` 的值是？",
+  "options": [
+   "2",
+   "抛出 TypeError",
+   "1",
+   "可能为 1 也可能为 2"
+  ],
+  "answer": 2,
+  "explanation": "True == 1 且哈希相同，后插入的 True 覆盖了原值，只保留一个键，长度为 1。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `(1, 2) < (1, 3)` 的值是？",
+  "options": [
+   "False",
+   "True",
+   "抛出 TypeError",
+   "先比较长度，结果为 False"
+  ],
+  "answer": 1,
+  "explanation": "元组按元素从左往右逐个比较，第一项相同就比第二项，2 < 3 所以为 True；元组比较不是先看长度。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "表达式 `'10' < '9'` 的值是？",
+  "options": [
+   "True",
+   "False，10 小于 9",
+   "抛出 TypeError",
+   "取决于编码环境"
+  ],
+  "answer": 0,
+  "explanation": "字符串按字符码位逐位比较，'1' < '9' 所以 '10' < '9' 为 True；这也是把数字存成字符串后排序会出错的原因。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "表达式 `bool(-1)` 的值是？",
+  "options": [
+   "False，负数视为假",
+   "抛出 ValueError",
+   "True",
+   "True，但只在交互式环境下"
+  ],
+  "answer": 2,
+  "explanation": "只有 0、0.0、空容器、None 等为假，非零整数包括负数都为真，所以 bool(-1) 是 True。",
+  "difficulty": "easy"
+ }
+]

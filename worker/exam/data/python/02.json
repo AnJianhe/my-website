@@ -1,0 +1,1202 @@
+[
+ {
+  "q": "调用一个没有 return 语句的函数，得到的返回值是什么？",
+  "options": [
+   "None",
+   "函数对象本身",
+   "0",
+   "最后一个表达式的值"
+  ],
+  "answer": 0,
+  "explanation": "Python 函数没有 return 时默认返回 None；最后一个表达式的值不会被自动返回，这正是它与某些脚本语言的差异。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "定义 `def add(a, b): return a + b` 后，调用 `add(b=2, a=3)` 的结果是什么？",
+  "options": [
+   "3",
+   "5",
+   "抛出 TypeError，关键字参数顺序必须与形参一致",
+   "23"
+  ],
+  "answer": 1,
+  "explanation": "关键字参数按名字匹配，与书写顺序无关，a=3、b=2 相加得 5，顺序写反并不会报错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "函数执行 `return a, b` 时，返回对象的实际类型是什么？",
+  "options": [
+   "list",
+   "tuple",
+   "两个独立的返回值，类型不可知",
+   "dict"
+  ],
+  "answer": 2,
+  "explanation": "`return a, b` 返回的是一个元组，是单个对象；它不会拆成两个返回值，也不是 list。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "定义 `def f(a, b): return a + b` 后，执行 `f(1)` 会发生什么？",
+  "options": [
+   "返回 1，缺少的 b 自动取 None",
+   "返回 0",
+   "b 自动取 0，返回 1",
+   "抛出 TypeError，缺少必需参数 b"
+  ],
+  "answer": 3,
+  "explanation": "没有默认值的形参必须传参，f(1) 会抛 TypeError；Python 不会自动把缺省值补成 None 或 0。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在函数内部，`*args` 得到的是什么类型的对象？",
+  "options": [
+   "tuple",
+   "list",
+   "dict",
+   "生成器"
+  ],
+  "answer": 0,
+  "explanation": "`*args` 把多余的位置参数收集成元组；它不是列表，也不是字典，字典需要 `**kwargs`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在函数内部，`**kwargs` 得到的是什么类型的对象？",
+  "options": [
+   "tuple",
+   "dict",
+   "list",
+   "OrderedDict"
+  ],
+  "answer": 1,
+  "explanation": "`**kwargs` 把多余的关键字参数收集成一个普通 dict；它不是 tuple，在 Python 3.7+ 里也不是专门的 OrderedDict。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "已知 `a = [1, 2, 3]`，调用 `f(*a)` 的含义是什么？",
+  "options": [
+   "把列表 a 作为一个位置参数传入",
+   "先复制列表 a，再作为一个参数传入",
+   "把 a 的三个元素分别作为位置参数传入",
+   "把 a 转成元组后作为一个参数传入"
+  ],
+  "answer": 2,
+  "explanation": "调用处的 `*` 是解包，f(*a) 等价于 f(1, 2, 3)；它不会把整个列表当作一个参数。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "只写函数名、不加括号地执行 `print(abs)`，输出的是什么？",
+  "options": [
+   "报错，函数必须先调用",
+   "数字 0",
+   "函数调用后的结果",
+   "函数的对象表示（如 `<built-in function abs>`）"
+  ],
+  "answer": 3,
+  "explanation": "不加括号时函数名求值为函数对象本身，print 输出它的 repr，并不会执行函数。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `f = lambda x: x + 1` 后，`f(2)` 的值是多少？",
+  "options": [
+   "3",
+   "2",
+   "抛出 TypeError",
+   "None"
+  ],
+  "answer": 0,
+  "explanation": "lambda 返回其表达式 `x + 1` 的值，f(2) 就是 3；它不是返回参数的默认值或 None。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`sorted([3, 1, 2], reverse=True)` 的结果是什么？",
+  "options": [
+   "[1, 2, 3]",
+   "[3, 2, 1]",
+   "[2, 1, 3]",
+   "抛出 TypeError，sorted 不支持 reverse"
+  ],
+  "answer": 1,
+  "explanation": "reverse=True 表示降序，结果为 [3, 2, 1]；sorted 支持该参数，不会报错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "集合推导式 `{x for x in 'aab'}` 的结果是什么？",
+  "options": [
+   "{'a', 'a', 'b'}",
+   "['a', 'b']",
+   "{'a', 'b'}",
+   "{'ab'}"
+  ],
+  "answer": 2,
+  "explanation": "集合自动去重，重复的 'a' 只保留一次，结果是 {'a', 'b'}；它不是列表，也不是把字符串合并成 'ab'。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `def f(*args): return sum(args)` 后，`f(1, 2, 3)` 的返回值是多少？",
+  "options": [
+   "1",
+   "(1, 2, 3)",
+   "抛出 TypeError",
+   "6"
+  ],
+  "answer": 3,
+  "explanation": "三个位置参数都被收集成元组 (1, 2, 3)，sum 求和得 6；args 是元组，不会返回元组本身。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(x * x for x in range(3))` 的结果是什么？",
+  "options": [
+   "[0, 1, 4]",
+   "[1, 4, 9]",
+   "[0, 1, 2]",
+   "[0, 4, 9]"
+  ],
+  "answer": 0,
+  "explanation": "range(3) 产生 0、1、2，平方后为 [0, 1, 4]；它从 0 开始而不是从 1 开始。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(enumerate(['a', 'b'], start=1))` 的结果是什么？",
+  "options": [
+   "[(0, 'a'), (1, 'b')]",
+   "[(1, 'a'), (2, 'b')]",
+   "[(1, 'a'), (1, 'b')]",
+   "['a', 'b']"
+  ],
+  "answer": 1,
+  "explanation": "start=1 让计数从 1 开始，得到 [(1, 'a'), (2, 'b')]；默认 start=0 时才是从 0 开始。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`n = 1`\n`def f(x=n):`\n`    return x`\n`n = 2`\n`print(f())`",
+  "options": [
+   "2",
+   "抛出 NameError",
+   "1",
+   "None"
+  ],
+  "answer": 2,
+  "explanation": "默认值在 def 执行时求值一次并保存为 1，之后改 n 不再影响它，所以输出 1 而不是 2。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def outer():`\n`    x = 10`\n`    def inner():`\n`        return x`\n`    return inner`\n`print(outer()())`",
+  "options": [
+   "抛出 NameError",
+   "None",
+   "0",
+   "10"
+  ],
+  "answer": 3,
+  "explanation": "inner 捕获外层函数的变量 x，outer 返回后该变量随闭包继续存活，因此输出 10，而不是 None 或报错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`x = 5`\n`[x for x in range(3)]`\n`print(x)`",
+  "options": [
+   "5",
+   "2",
+   "0",
+   "抛出 NameError"
+  ],
+  "answer": 0,
+  "explanation": "Python 3 的列表推导式有自己的作用域，内部的 x 不会覆盖外层的 x，因此打印 5 而不是 2。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`sorted(['bb', 'a', 'ccc'], key=len)` 的结果是什么？",
+  "options": [
+   "['bb', 'a', 'ccc']",
+   "['a', 'bb', 'ccc']",
+   "['a', 'ccc', 'bb']",
+   "['ccc', 'bb', 'a']"
+  ],
+  "answer": 1,
+  "explanation": "key=len 按长度升序排列，得 ['a', 'bb', 'ccc']；它既不是按字母序，也不是降序。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`list(zip([1, 2, 3], 'ab'))` 的结果是什么？",
+  "options": [
+   "[(1, 'a')]",
+   "[(1, 'a'), (2, 'b'), (3, None)]",
+   "[(1, 'a'), (2, 'b')]",
+   "抛出 ValueError，长度不一致"
+  ],
+  "answer": 2,
+  "explanation": "zip 以最短的可迭代对象为准，长度不同时直接截断，既不补 None 也不报错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`m = map(str, [1, 2])`\n`print(list(m))`\n`print(list(m))`",
+  "options": [
+   "['1', '2'] 和 ['1', '2']",
+   "['1', '2'] 和 报错",
+   "[1, 2] 和 []",
+   "['1', '2'] 和 []"
+  ],
+  "answer": 3,
+  "explanation": "map 返回的是一次性迭代器，第一次 list 已把它耗尽，第二次只能得到空列表。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`list(filter(None, [0, 1, 2, '', 3]))` 的结果是什么？",
+  "options": [
+   "[1, 2, 3]",
+   "[0, 1, 2, 3]",
+   "['', 0]",
+   "抛出 TypeError，第一个参数不能是 None"
+  ],
+  "answer": 0,
+  "explanation": "filter(None, ...) 保留真值元素、丢弃假值元素，0 和空字符串被过滤掉，因此得到 [1, 2, 3]。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def f(a, *, b):`\n`    return a + b`\n`f(1, 2)`",
+  "options": [
+   "2 被当作 b 的值，返回 3",
+   "抛出 TypeError，b 只能按关键字传入",
+   "返回 1，b 缺省视为 0",
+   "返回 12"
+  ],
+  "answer": 1,
+  "explanation": "`*` 之后的 b 是仅关键字参数，f(1, 2) 会因多出一个位置参数而抛 TypeError，必须写成 f(1, b=2)。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def f(a, /, b):`\n`    return a - b`\n`print(f(a=5, b=3))`",
+  "options": [
+   "2",
+   "-2",
+   "抛出 TypeError，a 只能按位置传入",
+   "8"
+  ],
+  "answer": 2,
+  "explanation": "`/` 之前的 a 是仅位置参数，用 a=5 按关键字传入会抛 TypeError；改成 f(5, b=3) 才能得到 2。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`from functools import partial`\n`p = partial(pow, 2)`\n`print(p(3))`",
+  "options": [
+   "9",
+   "6",
+   "抛出 TypeError，partial 不能预绑定位置参数",
+   "8"
+  ],
+  "answer": 3,
+  "explanation": "partial 把 2 固定为 pow 的第一个参数，p(3) 等价于 pow(2, 3)，结果是 8 而不是 9。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "把装饰器 `@deco` 加在函数 `f` 上，等价于下面哪句赋值？",
+  "options": [
+   "f = deco(f)",
+   "f = f(deco)",
+   "deco = f(deco)",
+   "f = deco()(f)"
+  ],
+  "answer": 0,
+  "explanation": "装饰器语法只是把被装饰函数作为参数传给 deco 并重新绑定同名变量，即 f = deco(f)；其它写法顺序都不对。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`functools.lru_cache` 的主要作用是什么？",
+  "options": [
+   "把函数改成生成器",
+   "缓存参数相同的调用结果，避免重复计算",
+   "让函数在后台线程中执行",
+   "把函数参数自动转成字符串"
+  ],
+  "answer": 1,
+  "explanation": "lru_cache 按参数缓存返回值，重复调用直接命中缓存；它不会改变函数的执行方式或参数类型。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`e = enumerate('ab')`\n`print(list(e))`\n`print(list(e))`",
+  "options": [
+   "[(0, 'a'), (1, 'b')] 和 [(0, 'a'), (1, 'b')]",
+   "[(0, 'a'), (1, 'b')] 和 报错",
+   "[(0, 'a'), (1, 'b')] 和 []",
+   "[] 和 [(0, 'a'), (1, 'b')]"
+  ],
+  "answer": 2,
+  "explanation": "enumerate 返回的是一次性迭代器，第二次 list 时它已被耗尽，只会得到空列表。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def g():`\n`    yield 1`\n`x = g()`\n`print(type(x).__name__)`",
+  "options": [
+   "'function'",
+   "'int'",
+   "'NoneType'",
+   "'generator'"
+  ],
+  "answer": 3,
+  "explanation": "含 yield 的函数是生成器函数，调用它不会执行函数体，而是返回一个 generator 对象。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行 `it = iter([]); print(next(it, 'done'))` 的输出是什么？",
+  "options": [
+   "done",
+   "抛出 StopIteration",
+   "None",
+   "[]"
+  ],
+  "answer": 0,
+  "explanation": "next 的第二个参数是默认值，迭代器耗尽时返回该默认值而不是抛 StopIteration。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`{x: x * 2 for x in range(4) if x % 2}` 的结果是什么？",
+  "options": [
+   "{0: 0, 1: 2, 2: 4, 3: 6}",
+   "{1: 2, 3: 6}",
+   "{1: 1, 3: 3}",
+   "{0: 0, 2: 4}"
+  ],
+  "answer": 1,
+  "explanation": "条件 x % 2 只保留奇数，字典推导式得到 {1: 2, 3: 6}；它不会包含偶数项，值也没有算错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`fns = [lambda: i for i in range(3)]`\n`print([f() for f in fns])`",
+  "options": [
+   "[0, 1, 2]",
+   "[0, 0, 0]",
+   "[2, 2, 2]",
+   "抛出 NameError"
+  ],
+  "answer": 2,
+  "explanation": "lambda 在调用时才读取闭包变量 i，循环结束后 i 已是 2，三个函数都返回 2。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def a(f):`\n`    def w(): return 'a' + f()`\n`    return w`\n`def b(f):`\n`    def w(): return 'b' + f()`\n`    return w`\n`@a`\n`@b`\n`def f(): return 'x'`\n`print(f())`",
+  "options": [
+   "bax",
+   "xab",
+   "xba",
+   "abx"
+  ],
+  "answer": 3,
+  "explanation": "靠近函数的 @b 先应用，等价于 a(b(f))，执行顺序是 a 的 wrapper → b 的 wrapper → 原函数，输出 'abx'。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def tag(t):`\n`    def deco(f):`\n`        def w(): return t + f()`\n`        return w`\n`    return deco`\n`@tag('hi')`\n`def f(): return '!'`\n`print(f())`",
+  "options": [
+   "hi!",
+   "!hi",
+   "hi",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "@tag('hi') 先得到 deco，再装饰 f，wrapper 返回 t + f()，即 'hi' + '!' = 'hi!'。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行 `def f(a, b=a): return b` 这条定义语句时会发生什么？",
+  "options": [
+   "定义成功，调用 f(1) 返回 1",
+   "定义时就抛出 NameError，因为默认值在定义时求值且看不到形参 a",
+   "定义成功，但调用 f(1) 时抛出 TypeError",
+   "定义成功，b 默认取 None"
+  ],
+  "answer": 1,
+  "explanation": "默认值表达式在 def 执行时就在外层作用域求值，此时 a 尚不存在，因此立刻抛 NameError，函数根本不会被创建。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f():`\n`    return`\n`print(f())`",
+  "options": [
+   "0",
+   "空字符串",
+   "抛出 SyntaxError",
+   "None"
+  ],
+  "answer": 3,
+  "explanation": "不带返回值的 return 等价于 return None；它不会返回 0 或空字符串，也不会报语法错误。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "定义 `def f(a, b): pass` 后，执行 `f(1, 2, 3)` 会发生什么？",
+  "options": [
+   "正常执行，多出的参数被自动忽略",
+   "抛出 TypeError，位置参数过多",
+   "多出的 3 被收入 *args",
+   "返回 None，3 被丢弃"
+  ],
+  "answer": 1,
+  "explanation": "函数没有 *args，多传位置参数会抛 TypeError；它不会静默忽略多余参数，因为函数没有收集它们的形参。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(a, *args):`\n`    return args`\n`print(f(1, 2, 3))`",
+  "options": [
+   "(1, 2, 3)",
+   "(1, 2)",
+   "(2, 3)",
+   "[2, 3]"
+  ],
+  "answer": 2,
+  "explanation": "a 取第一个位置参数 1，其余 2、3 被 *args 收集成元组 (2, 3)；它不会包含 a，也不是列表。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(**kw):`\n`    return kw`\n`print(f(a=1, b=2))`",
+  "options": [
+   "'a=1, b=2'",
+   "抛出 TypeError，**kw 必须传字典",
+   "(1, 2)",
+   "{'a': 1, 'b': 2}"
+  ],
+  "answer": 3,
+  "explanation": "**kw 把关键字参数收集成字典并以字典形式返回；它不是把键值拼成字符串，也不需要调用方直接传字典。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "下列哪项最能说明「函数是一等对象」？",
+  "options": [
+   "函数可以赋值给变量，也可以作为参数传给其它函数",
+   "函数只能在模块顶层定义",
+   "函数只有被调用时才存在",
+   "函数名不能出现在列表或字典中"
+  ],
+  "answer": 0,
+  "explanation": "一等对象指能被赋值、传参、返回、放进容器，函数在 Python 中全部支持；它并不受定义位置或调用时机的限制。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(filter(lambda x: x > 1, [1, 2, 3]))` 的结果是什么？",
+  "options": [
+   "[1]",
+   "[2, 3]",
+   "[1, 2, 3]",
+   "[True, True]"
+  ],
+  "answer": 1,
+  "explanation": "filter 只保留使函数返回真的元素，1 不满足 x > 1，因此结果是 [2, 3]。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def fact(n):`\n`    return 1 if n <= 1 else n * fact(n - 1)`\n`print(fact(4))`",
+  "options": [
+   "4",
+   "12",
+   "24",
+   "120"
+  ],
+  "answer": 2,
+  "explanation": "fact(4) = 4×3×2×1 = 24；120 是 fact(5) 的结果，说明递归多乘了一层。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(reversed([1, 2, 3]))` 的结果是什么？",
+  "options": [
+   "[1, 2, 3]",
+   "[1, 3, 2]",
+   "抛出 TypeError",
+   "[3, 2, 1]"
+  ],
+  "answer": 3,
+  "explanation": "reversed 返回逆序迭代器，list 化后为 [3, 2, 1]；它不会保持原顺序，对列表也不会报错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`sum(x for x in range(4))` 的结果是什么？",
+  "options": [
+   "6",
+   "10",
+   "4",
+   "抛出 TypeError，sum 不接受生成器"
+  ],
+  "answer": 0,
+  "explanation": "0+1+2+3 = 6；sum 完全接受生成器表达式，10 是 range(5) 的和。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`{x % 2 for x in range(4)}` 的结果是什么？",
+  "options": [
+   "{0, 1, 2, 3}",
+   "{0, 1}",
+   "{1}",
+   "{0}"
+  ],
+  "answer": 1,
+  "explanation": "range(4) 对 2 取模得到 0、1、0、1，集合去重后为 {0, 1}；它不是原数字集合。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`min([3, -7, 2], key=abs)` 的结果是什么？",
+  "options": [
+   "-7",
+   "3",
+   "2",
+   "7"
+  ],
+  "answer": 2,
+  "explanation": "key=abs 按绝对值比较，|2| 最小，所以返回原元素 2；-7 和 7 在数值上都不是最小的。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "定义 `def f(a, b): return a - b` 后，`f(b=1, a=5)` 的返回值是多少？",
+  "options": [
+   "-4",
+   "6",
+   "抛出 TypeError，关键字参数顺序写反了",
+   "4"
+  ],
+  "answer": 3,
+  "explanation": "关键字参数按名字绑定，a=5、b=1，结果是 4；顺序颠倒不会报错，也不影响绑定。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行 `print(type(lambda: 0).__name__)` 的输出是什么？",
+  "options": [
+   "'function'",
+   "'lambda'",
+   "'callable'",
+   "抛出 SyntaxError"
+  ],
+  "answer": 0,
+  "explanation": "lambda 创建的就是普通 function 对象，类型名是 'function'；'lambda' 并不是类型名，写成无参 lambda 也不报语法错误。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def counter():`\n`    n = 0`\n`    def add():`\n`        nonlocal n`\n`        n += 1`\n`        return n`\n`    return add`\n`c = counter()`\n`print(c(), c())`",
+  "options": [
+   "1 2",
+   "0 1",
+   "1 1",
+   "抛出 NameError"
+  ],
+  "answer": 0,
+  "explanation": "nonlocal 让 add 修改并保留外层函数的 n，两次调用依次返回 1 和 2；不加 nonlocal 才会出错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def outer():`\n`    n = 0`\n`    def inner():`\n`        n += 1`\n`        return n`\n`    return inner()`\n`outer()`",
+  "options": [
+   "返回 1",
+   "抛出 UnboundLocalError",
+   "返回 0",
+   "返回 None"
+  ],
+  "answer": 1,
+  "explanation": "inner 中对 n 赋值使 n 成为局部变量，读取未初始化的局部变量会抛 UnboundLocalError；要改外层变量需加 nonlocal。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def deco(f):`\n`    def wrapper():`\n`        return 'x'`\n`    return wrapper`\n`@deco`\n`def g(): return 'g'`\n`print(g())`",
+  "options": [
+   "g",
+   "报错",
+   "x",
+   "None"
+  ],
+  "answer": 2,
+  "explanation": "装饰后 g 实际指向 wrapper，调用返回 'x'，原函数 g 的结果 'g' 没有被使用。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在装饰器的 wrapper 上使用 `functools.wraps(f)` 的主要目的是什么？",
+  "options": [
+   "让 wrapper 执行得更快",
+   "自动把 wrapper 变成生成器",
+   "让原函数被调用两次",
+   "保留原函数的 __name__、__doc__ 等元信息"
+  ],
+  "answer": 3,
+  "explanation": "wraps 把原函数的元信息复制到 wrapper 上，便于调试和文档展示；它不影响执行速度、调用次数或函数类型。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def g():`\n`    print('start')`\n`    yield 1`\n`gen = g()`",
+  "options": [
+   "什么都不输出",
+   "输出 start",
+   "输出 1",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "调用生成器函数只创建生成器对象，函数体要等到 next 或迭代时才开始执行，所以此时什么都不输出。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def g():`\n`    yield from [1, 2]`\n`print(list(g()))`",
+  "options": [
+   "[1]",
+   "[1, 2]",
+   "[[1, 2]]",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "yield from 把可迭代对象逐个产出，list 化后是 [1, 2]；它不会把整个列表当成一个元素产出。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`[(i, j) for i in range(2) for j in range(2)]` 的结果是什么？",
+  "options": [
+   "[(0, 0), (1, 0), (0, 1), (1, 1)]",
+   "[(0, 0), (1, 1)]",
+   "[(0, 0), (0, 1), (1, 0), (1, 1)]",
+   "[(0, 0), (1, 0), (1, 1), (0, 1)]"
+  ],
+  "answer": 2,
+  "explanation": "嵌套 for 从左到右嵌套执行，外层 i 固定时内层 j 跑完，结果为 [(0, 0), (0, 1), (1, 0), (1, 1)]。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`{k: v for k, v in zip('ab', [1, 2])}` 的结果是什么？",
+  "options": [
+   "{'a': 1}",
+   "{'a': 2, 'b': 1}",
+   "[('a', 1), ('b', 2)]",
+   "{'a': 1, 'b': 2}"
+  ],
+  "answer": 3,
+  "explanation": "zip 按顺序配对，解包后作为键值对写入字典，结果为 {'a': 1, 'b': 2}；它是字典而不是元组列表。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`sorted([('b', 1), ('a', 1), ('c', 0)], key=lambda t: t[1])` 的结果是什么？",
+  "options": [
+   "[('c', 0), ('b', 1), ('a', 1)]",
+   "[('a', 1), ('b', 1), ('c', 0)]",
+   "[('c', 0), ('a', 1), ('b', 1)]",
+   "[('b', 1), ('a', 1), ('c', 0)]"
+  ],
+  "answer": 0,
+  "explanation": "按第二项升序排，0 排前；sorted 是稳定排序，键相同的 ('b', 1) 与 ('a', 1) 保持原有先后，因此 'b' 仍在 'a' 前。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`m = [(1, 2), (3, 4)]`\n`print(list(zip(*m)))`",
+  "options": [
+   "[(1, 2), (3, 4)]",
+   "[(1, 3), (2, 4)]",
+   "[(1, 4), (2, 3)]",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "*m 把两个元组解包成两个参数，zip 逐项配对实现转置，得到 [(1, 3), (2, 4)]。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "下列哪个对象是可迭代对象但本身不是迭代器？",
+  "options": [
+   "带有 __next__ 方法的对象",
+   "list_iterator 对象",
+   "列表 list",
+   "生成器对象"
+  ],
+  "answer": 2,
+  "explanation": "列表可被 iter() 迭代，但它自身没有 __next__，所以是可迭代对象而非迭代器；其余三项都是迭代器。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`from functools import partial`\n`def f(a, b=2): return a * b`\n`p = partial(f, b=3)`\n`print(p(2))`",
+  "options": [
+   "4",
+   "2",
+   "抛出 TypeError",
+   "6"
+  ],
+  "answer": 3,
+  "explanation": "partial 预先绑定了关键字参数 b=3，p(2) 等价于 f(2, b=3)，结果是 6；原来的默认值 2 已被覆盖。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`from functools import lru_cache`\n`@lru_cache(maxsize=None)`\n`def f(x): return x`\n`f([1, 2])`",
+  "options": [
+   "抛出 TypeError，因为列表不可哈希",
+   "正常返回 [1, 2]",
+   "自动把列表转成元组后缓存",
+   "返回 None"
+  ],
+  "answer": 0,
+  "explanation": "lru_cache 用参数做字典键，列表不可哈希会抛 TypeError；它不会自动转换参数类型，也不是直接返回入参。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f():`\n`    for i in range(5):`\n`        if i == 2:`\n`            return i`\n`print(f())`",
+  "options": [
+   "None",
+   "2",
+   "5",
+   "0"
+  ],
+  "answer": 1,
+  "explanation": "return 会立刻结束整个函数，在 i 等于 2 时返回 2；它不会继续循环到 5，也不会因为没有最终 return 而变成 None。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(a, b): return a + b`\n`d = {'a': 1, 'b': 2}`\n`print(f(**d))`",
+  "options": [
+   "12",
+   "抛出 TypeError",
+   "1",
+   "3"
+  ],
+  "answer": 3,
+  "explanation": "**d 把字典按键名解包成关键字参数 a=1、b=2，返回 3；它不会把整个字典当成一个位置参数。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`g = (x for x in range(3))`\n`print(list(g), list(g))`",
+  "options": [
+   "[0, 1, 2] [0, 1, 2]",
+   "[0, 1, 2] 报错",
+   "[0, 1, 2] []",
+   "[] []"
+  ],
+  "answer": 2,
+  "explanation": "生成器表达式只能迭代一次，第一次 list 已耗尽它，第二次得到空列表且不会报错。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def deco(f):`\n`    def wrapper(*a, **k):`\n`        return f(*a, **k)`\n`    return wrapper`\n`@deco`\n`def hello(): pass`\n`print(hello.__name__)`",
+  "options": [
+   "'deco'",
+   "'hello'",
+   "'f'",
+   "'wrapper'"
+  ],
+  "answer": 3,
+  "explanation": "没加 functools.wraps 时，装饰后 hello 指向 wrapper 函数，其 __name__ 是 'wrapper'，所以输出 'wrapper'。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码（没有调用 f），输出是什么？\n`def deco(fn):`\n`    print('deco')`\n`    return fn`\n`@deco`\n`def f():`\n`    print('call')`",
+  "options": [
+   "deco",
+   "call",
+   "deco 然后 call",
+   "什么都不输出"
+  ],
+  "answer": 0,
+  "explanation": "装饰器在 def 执行时就立即调用，因此先输出 deco；'call' 只有真正调用 f() 时才会输出。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`fns = [lambda i=i: i for i in range(3)]`\n`print([f() for f in fns])`",
+  "options": [
+   "[2, 2, 2]",
+   "[0, 1, 2]",
+   "[0, 0, 0]",
+   "抛出 NameError"
+  ],
+  "answer": 1,
+  "explanation": "把 i 写成默认参数后，每个 lambda 在创建时就固定了当前的 i，因此得到 [0, 1, 2]，不再有延迟绑定问题。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def f(n):`\n`    return f(n + 1)`\n`f(0)`",
+  "options": [
+   "返回 0",
+   "返回 None",
+   "抛出 RecursionError",
+   "无限运行直到手动中断，不报错"
+  ],
+  "answer": 2,
+  "explanation": "函数没有基线条件，递归会不断加深，达到 CPython 的递归深度上限后抛出 RecursionError；它不会返回 None。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`a = [3, 1, 2]`\n`b = sorted(a)`\n`print(a)`",
+  "options": [
+   "[3, 1, 2]",
+   "[1, 2, 3]",
+   "None",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "sorted 返回新列表而不修改原列表，因此 a 仍是 [3, 1, 2]；只有 a.sort() 才会就地改变 a。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`any([0, '', None, 3])` 的结果是什么？",
+  "options": [
+   "False",
+   "True",
+   "抛出 TypeError",
+   "3"
+  ],
+  "answer": 1,
+  "explanation": "只要有一个元素为真 any 就返回 True，3 是真值，所以结果是 True 而不是 3 本身。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(zip([1, 2], [3, 4], [5, 6]))` 的结果是什么？",
+  "options": [
+   "[1, 2, 3, 4, 5, 6]",
+   "[(1, 3, 5), (2, 4, 5)]",
+   "[(1, 3, 5), (2, 4, 6)]",
+   "[[1, 3, 5], [2, 4, 6]]"
+  ],
+  "answer": 2,
+  "explanation": "zip 对每个位置把三个可迭代对象的元素组成元组，结果为 [(1, 3, 5), (2, 4, 6)]；它不是转置成列表的列表。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`[x if x % 2 else -x for x in range(4)]` 的结果是什么？",
+  "options": [
+   "[0, 1, 2, 3]",
+   "[0, -1, 2, -3]",
+   "[-1, 1, -2, 3]",
+   "[0, 1, -2, 3]"
+  ],
+  "answer": 3,
+  "explanation": "条件表达式对奇数保留原值、对偶数取负，0 取负仍是 0，结果为 [0, 1, -2, 3]。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "下列哪项不能直接写在 lambda 的表达式部分？",
+  "options": [
+   "赋值语句（如 x = 1）",
+   "条件表达式（如 a if c else b）",
+   "函数调用",
+   "算术运算"
+  ],
+  "answer": 0,
+  "explanation": "lambda 体只能是单个表达式，赋值语句会触发语法错误；条件表达式、函数调用和运算都可以写在里面。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`max(['aa', 'b', 'ccc'], key=len)` 的结果是什么？",
+  "options": [
+   "'aa'",
+   "'ccc'",
+   "'b'",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "key=len 按长度比较，最长的是 'ccc'；它返回的是原元素而不是长度值 3。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def greet(name='world'):`\n`    return 'hi ' + name`\n`print(greet())`",
+  "options": [
+   "hi",
+   "hi None",
+   "hi world",
+   "抛出 TypeError，缺少参数"
+  ],
+  "answer": 2,
+  "explanation": "name 有默认值 'world'，不传参时使用它，输出 'hi world'；函数不会因为缺参而报错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "写递归函数时，必不可少的是哪一项？",
+  "options": [
+   "至少两个参数",
+   "用 global 声明计数器",
+   "yield 语句",
+   "能够终止递归的基线条件"
+  ],
+  "answer": 3,
+  "explanation": "递归必须有基线条件让某条路径不再自我调用，否则会无限递归直到 RecursionError；参数个数和 global 都不是必需的。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(x): return x + 1`\n`g = f`\n`print(g(1))`",
+  "options": [
+   "2",
+   "1",
+   "抛出 TypeError",
+   "None"
+  ],
+  "answer": 0,
+  "explanation": "g 和 f 指向同一个函数对象，调用 g(1) 等价于 f(1)，返回 2；赋值不会创建函数的副本或改变行为。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def apply(fn, x):`\n`    return fn(x)`\n`print(apply(lambda n: n * 10, 4))`",
+  "options": [
+   "4",
+   "40",
+   "10",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "lambda 作为参数传入并作用在 4 上，返回 4×10=40；函数可以像普通对象一样被传递和调用。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`all([1, 2, 0])` 的结果是什么？",
+  "options": [
+   "True",
+   "报错",
+   "False",
+   "3"
+  ],
+  "answer": 2,
+  "explanation": "all 要求所有元素都为真，0 是假值，因此返回 False；它返回的是布尔值而不是元素本身。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(*, x=1):`\n`    return x`\n`print(f())`",
+  "options": [
+   "抛出 TypeError，x 必须传入",
+   "None",
+   "0",
+   "1"
+  ],
+  "answer": 3,
+  "explanation": "`*` 之后是仅关键字参数，但有默认值时可以不传，f() 返回 1；它只有在没有默认值时才必须传 x。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`''.join(reversed('abc'))` 的结果是什么？",
+  "options": [
+   "'cba'",
+   "'abc'",
+   "['c', 'b', 'a']",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "reversed 对字符串返回逆序迭代器，join 拼接后得到 'cba'；它把字符拼成字符串而不是列表。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def make(n):`\n`    def f(): return n`\n`    return f`\n`a = make(1)`\n`b = make(2)`\n`print(a(), b())`",
+  "options": [
+   "1 2",
+   "2 2",
+   "1 1",
+   "抛出 NameError"
+  ],
+  "answer": 0,
+  "explanation": "每次调用 make 都创建独立的外层作用域，a 和 b 的闭包各自记住自己的 n，因此输出 1 2。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def f(x=print('eval')):`\n`    return x`\n`f()`",
+  "options": [
+   "调用 f() 时才输出 eval",
+   "定义 f 时就输出 eval，调用 f() 时不再输出",
+   "定义和调用时各输出一次 eval",
+   "什么也不输出"
+  ],
+  "answer": 1,
+  "explanation": "默认值表达式在 def 执行时求值，因此定义时打印一次 eval；调用 f() 只是使用已算好的默认值，不会再求值。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在嵌套函数中要修改外层函数的局部变量，应使用哪个关键字？",
+  "options": [
+   "global",
+   "self",
+   "nonlocal",
+   "static"
+  ],
+  "answer": 2,
+  "explanation": "nonlocal 声明变量来自外层函数作用域，从而可以赋值修改；global 指向模块全局，self 和 static 与这个场景无关。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "写带参数的装饰器 `@repeat(3)` 时，最外层函数 `repeat(3)` 应该返回什么？",
+  "options": [
+   "最终被装饰函数的结果",
+   "None",
+   "被装饰函数本身",
+   "一个接收函数并返回新函数的装饰器函数"
+  ],
+  "answer": 3,
+  "explanation": "带参装饰器要多一层：repeat(3) 返回 deco，deco 再接收函数并返回 wrapper；直接返回结果或原函数都不是装饰器结构。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`list(map(pow, [2, 3], [2, 2]))` 的结果是什么？",
+  "options": [
+   "[4, 9]",
+   "[8, 9]",
+   "[4, 6]",
+   "抛出 TypeError，map 只能接受一个可迭代对象"
+  ],
+  "answer": 0,
+  "explanation": "map 可以接收多个可迭代对象，并按位置把元素传给 pow：pow(2,2)=4、pow(3,2)=9，结果是 [4, 9]。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "生成器函数执行到 yield 语句时会发生什么？",
+  "options": [
+   "函数结束并把值作为普通返回值",
+   "函数暂停并产出一个值，下次 next 时从暂停处继续",
+   "yield 后面的代码被丢弃",
+   "直接抛出 StopIteration"
+  ],
+  "answer": 1,
+  "explanation": "yield 让函数暂停并交出一个值，之后从暂停处恢复；它不像 return 那样结束函数，也不会马上抛 StopIteration。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`it = iter([1])`\n`next(it)`\n`next(it)`",
+  "options": [
+   "第二次 next 返回 None",
+   "第二次 next 返回 1",
+   "第二次 next 抛出 StopIteration",
+   "第二次 next 抛出 IndexError"
+  ],
+  "answer": 2,
+  "explanation": "迭代器耗尽后 next 会抛 StopIteration，for 循环正是据此结束；它不会返回 None 或 IndexError。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`for x in obj:` 能正常遍历 obj，最根本的原因是什么？",
+  "options": [
+   "obj 必须是列表或元组",
+   "obj 必须实现 __len__",
+   "for 会先把 obj 转成 tuple",
+   "`iter(obj)` 能返回一个带 __next__ 的迭代器"
+  ],
+  "answer": 3,
+  "explanation": "for 先调用 iter(obj) 得到迭代器，再不断调用其 __next__ 直到 StopIteration；obj 本身不必是列表，也不需要 __len__。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`gen = (x for x in range(3))`\n`print(sum(gen) + sum(gen))`",
+  "options": [
+   "3",
+   "6",
+   "0",
+   "抛出 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "第一次 sum 把生成器耗尽得 3，第二次 sum 只能得到 0，结果是 3；它不会把生成器重置为 6。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`sorted(['bb', 'a', 'cc'], key=lambda s: (len(s), s))` 的结果是什么？",
+  "options": [
+   "['cc', 'bb', 'a']",
+   "['a', 'bb', 'cc']",
+   "['a', 'cc', 'bb']",
+   "抛出 TypeError"
+  ],
+  "answer": 1,
+  "explanation": "key 返回 (长度, 字符串) 元组，先按长度再按字典序比较，结果为 ['a', 'bb', 'cc']；元组 key 是合法的。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(a, b, c=0): return a + b + c`\n`args = [1, 2]`\n`print(f(*args, 3))`",
+  "options": [
+   "抛出 TypeError，*args 解包后不能再跟位置参数",
+   "3",
+   "6",
+   "5"
+  ],
+  "answer": 2,
+  "explanation": "Python 3.5+ 允许解包后继续跟位置参数，f(*args, 3) 等价于 f(1, 2, 3)，返回 6；并不会因此报错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`d = {'a': 2, 'b': 1}`\n`print(min(d, key=d.get))`",
+  "options": [
+   "'a'",
+   "2",
+   "1",
+   "'b'"
+  ],
+  "answer": 3,
+  "explanation": "min 遍历字典的键，key=d.get 按值比较，值最小的是 'b' 对应的 1，因此返回键 'b'；它返回的是键而不是值。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在 Python 3.10 中执行 `list(map(None, [1, 2]))` 会发生什么？",
+  "options": [
+   "抛出 TypeError，因为 None 不可调用",
+   "返回 [1, 2]",
+   "返回 [None, None]",
+   "返回 None"
+  ],
+  "answer": 0,
+  "explanation": "Python 3 的 map 要求第一个参数可调用，传入 None 会抛 TypeError；它不会像 Python 2 那样把 None 当作恒等函数。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`x = 10`\n`def f():`\n`    return x + 1`\n`x = 20`\n`print(f())`",
+  "options": [
+   "11",
+   "21",
+   "抛出 NameError",
+   "10"
+  ],
+  "answer": 1,
+  "explanation": "函数体在调用时才读取全局 x，此时 x 已是 20，所以返回 21；它不会在定义时把 x 的旧值固化下来。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def f(a, *args, b=0):`\n`    return a + len(args) + b`\n`print(f(1, 2, 3, b=4))`",
+  "options": [
+   "10",
+   "6",
+   "7",
+   "抛出 TypeError"
+  ],
+  "answer": 2,
+  "explanation": "a=1，args=(2, 3) 长度为 2，b=4，合计 7；b 位于 `*args` 之后是仅关键字参数，按关键字传入是合法的。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def g():`\n`    x = yield 1`\n`    yield x`\n`gen = g()`\n`print(next(gen), gen.send(10))`",
+  "options": [
+   "1 1",
+   "10 1",
+   "1 10",
+   "抛出 TypeError"
+  ],
+  "answer": 2,
+  "explanation": "next(gen) 执行到第一个 yield 返回 1；send(10) 把 10 赋给 x 并从暂停处继续，第二个 yield 产出 10，因此输出 1 10。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def g():`\n`    yield 1`\n`    return 2`\n`it = g()`\n`next(it)`\n`print(next(it))`",
+  "options": [
+   "输出 2",
+   "输出 None",
+   "输出 1",
+   "抛出 StopIteration"
+  ],
+  "answer": 3,
+  "explanation": "生成器中的 return 不会作为正常值返回，而是结束迭代并让 next 抛 StopIteration（2 只是挂在异常上的返回值）。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码会发生什么？\n`def deco(fn):`\n`    def wrapper():`\n`        return 'w'`\n`@deco`\n`def f():`\n`    return 'f'`\n`print(f())`",
+  "options": [
+   "输出 w",
+   "输出 f",
+   "抛出 TypeError，f 变成了 None",
+   "输出 None"
+  ],
+  "answer": 2,
+  "explanation": "deco 没有 return wrapper，装饰后 f 被重新绑定为 None，调用 f() 会抛 TypeError 而不是输出内容。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "执行以下代码，输出是什么？\n`def check(x):`\n`    print(x, end='')`\n`    return x > 2`\n`any(check(x) for x in [1, 2, 3, 4])`",
+  "options": [
+   "1234",
+   "123",
+   "1234 后抛出 TypeError",
+   "1"
+  ],
+  "answer": 1,
+  "explanation": "any 遇到第一个真值就短路，check(3) 返回 True 后不再处理 4，因此只打印 123；它不会把 4 也求值。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "已知 `def f(a, /, b, *, c): return a + b + c`，下列哪个调用是合法的？",
+  "options": [
+   "f(1, 2, 3)",
+   "f(a=1, b=2, c=3)",
+   "f(1, 2, b=3)",
+   "f(1, b=2, c=3)"
+  ],
+  "answer": 3,
+  "explanation": "a 是仅位置参数、c 是仅关键字参数，f(1, b=2, c=3) 合法；f(1, 2, 3) 和 f(a=1, ...) 分别违反 c 与 a 的传参限制，f(1, 2, b=3) 则重复给 b 传值。",
+  "difficulty": "hard"
+ }
+]

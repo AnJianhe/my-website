@@ -1,0 +1,1202 @@
+[
+ {
+  "q": "CPython 中 GIL 的核心含义是什么？",
+  "options": [
+   "同一时刻只有一个线程执行 Python 字节码",
+   "同一时刻只有一个进程可以运行",
+   "所有线程共享同一个局部变量",
+   "必须先加锁才能创建线程"
+  ],
+  "answer": 0,
+  "explanation": "GIL 是全局解释器锁，保证同一时刻只有一个线程执行字节码；它并不保证你写的操作是线程安全的，也不限制创建线程。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "有 GIL 的情况下，多个线程对同一变量执行 `x += 1` 仍可能出错，原因是什么？",
+  "options": [
+   "GIL 只保护函数调用，不保护赋值",
+   "`x += 1` 由读取、相加、写回多条字节码组成，线程可能在中间被切换",
+   "GIL 只在单核机器上生效",
+   "整数不可变，所以不能自增"
+  ],
+  "answer": 1,
+  "explanation": "GIL 只保证字节码级别的互斥，`x += 1` 不是原子操作，线程切换可能发生在读与写之间，因此仍需 `Lock` 保护。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 CPython 的 GIL，下列哪个说法正确？",
+  "options": [
+   "线程一旦拿到 GIL 就会一直持有到程序结束",
+   "GIL 只能通过 `sys.exit()` 释放",
+   "线程执行阻塞式 IO 时通常会释放 GIL，让其它线程运行",
+   "每个线程各自持有一把 GIL"
+  ],
+  "answer": 2,
+  "explanation": "阻塞式 IO 和 `time.sleep` 等待期间线程会释放 GIL，其它线程因此得以运行；GIL 并非每个线程各有一把，也不是拿到就永不释放。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`t = threading.Thread(target=worker); t.start(); t.join()` 中 `join()` 的作用是什么？",
+  "options": [
+   "启动线程",
+   "把线程设为守护线程",
+   "强制终止线程执行",
+   "等待该线程执行结束"
+  ],
+  "answer": 3,
+  "explanation": "`join()` 让当前线程等待目标线程结束；它不会启动线程，也不能强制终止线程。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "创建 `threading.Thread(target=f, daemon=True)` 后，主线程结束时该守护线程会怎样？",
+  "options": [
+   "随主线程结束而退出，不阻止程序退出",
+   "继续运行到函数自然结束",
+   "自动变成普通前台线程",
+   "抛出 `RuntimeError`"
+  ],
+  "answer": 0,
+  "explanation": "守护线程不会阻止解释器退出，主线程结束时它们会被直接结束；普通非守护线程才会一直拖住程序。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "多线程之间传递数据，下列哪种方式本身是线程安全的？",
+  "options": [
+   "共享普通 `list`，自己用 `if` 判断非空再 `pop`",
+   "使用 `queue.Queue` 的 `put`/`get`",
+   "共享全局变量并用 `+=` 累加",
+   "让多个线程写同一个文件"
+  ],
+  "answer": 1,
+  "explanation": "`queue.Queue` 内部自带锁，`put`/`get` 是线程安全的；先判断再 `pop` 这类复合操作存在竞态窗口。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 `multiprocessing` 创建的子进程中修改一个全局列表，父进程能看到这些修改吗？",
+  "options": [
+   "能看到，父子进程共享同一块内存",
+   "只有子进程是 daemon 时才看得到",
+   "看不到，进程之间的内存相互隔离",
+   "能看到，但必须先调用 `join()`"
+  ],
+  "answer": 2,
+  "explanation": "进程有各自独立的内存空间，子进程的修改不会回传父进程；需要通信时应使用 `Queue`、`Pipe` 等 IPC 方式。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`ThreadPoolExecutor` 的 `submit` 方法返回的是什么？",
+  "options": [
+   "一个线程对象",
+   "一个可迭代的生成器",
+   "任务函数的直接返回值",
+   "一个 `Future` 对象，可用 `result()` 取结果"
+  ],
+  "answer": 3,
+  "explanation": "`submit` 立即返回 `Future`，任务在后台执行，需要结果时再调用 `result()`；它不会直接返回函数结果。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "运行一个 `async def main()` 协程最直接的入口写法是？",
+  "options": [
+   "`asyncio.run(main())`",
+   "`main()`",
+   "`asyncio.create_task(main())`",
+   "`await main()`"
+  ],
+  "answer": 0,
+  "explanation": "`asyncio.run` 会创建事件循环并运行协程；直接调用 `main()` 只会得到一个协程对象，不会执行其中代码。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在协程里想暂停 1 秒又不阻塞事件循环，应该使用哪种写法？",
+  "options": [
+   "`time.sleep(1)`",
+   "`await asyncio.sleep(1)`",
+   "`threading.Event().wait(1)`",
+   "`input()` 等待输入"
+  ],
+  "answer": 1,
+  "explanation": "`asyncio.sleep` 会挂起当前协程并把控制权交还事件循环；`time.sleep` 会阻塞整个事件循环线程。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`def f(x=[]): x.append(1); return x` 连续调用 `f()`、`f()` 的结果分别是什么？",
+  "options": [
+   "`[1]` 和 `[1]`",
+   "`[]` 和 `[1]`",
+   "`[1]` 和 `[1, 1]`",
+   "两次都抛出 `TypeError`"
+  ],
+  "answer": 2,
+  "explanation": "默认参数只在函数定义时求值一次，两次调用共享同一个列表，所以第二次得到 `[1, 1]`；换用 `x=None` 再在函数内新建列表即可避免。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`a = [1, 2, 3]; b = a[:]` 之后，`b` 与 `a` 是什么关系？",
+  "options": [
+   "`b is a` 为 `True`",
+   "`b` 是 `a` 的深拷贝",
+   "修改 `b` 会同步影响 `a`",
+   "`b` 是新列表，元素与 `a` 相同，属于浅拷贝"
+  ],
+  "answer": 3,
+  "explanation": "切片会创建新的外层列表，但只复制元素引用，所以是浅拷贝；`b is a` 为 `False`，修改 `b` 的元素不会直接改动 `a`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在循环里拼接大量短字符串，性能最好的写法是？",
+  "options": [
+   "先把片段放进列表，最后用 `''.join(parts)`",
+   "每次循环执行 `s = s + part`",
+   "每次循环执行 `s += part` 并配合 `str()` 转换",
+   "每拼接一次就把结果写一次文件"
+  ],
+  "answer": 0,
+  "explanation": "`str.join` 只分配一次结果内存，适合大量拼接；循环里反复 `+` 会不断创建新字符串，整体代价接近 O(n²)。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "判断某个值是否在容器中，数据量大时下列哪种写法通常最快？",
+  "options": [
+   "在 `list` 上用 `in`",
+   "在 `set` 上用 `in`",
+   "在 `list` 上用 `index()`",
+   "先对 `list` 排序再用 `in`"
+  ],
+  "answer": 1,
+  "explanation": "`set` 基于哈希表，成员判断平均 O(1)；`list` 上的 `in` 和 `index()` 都要逐个比较，是 O(n)。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "多个线程对同一计数器做 `+= 1`，要保证最终结果正确，最直接的做法是什么？",
+  "options": [
+   "把读改写操作放进 `with lock:` 里执行",
+   "把线程数改成 1",
+   "启动前调用 `threading.active_count()`",
+   "在函数里给计数器加 `global` 声明"
+  ],
+  "answer": 0,
+  "explanation": "读改写不是原子操作，需要锁保护；`global` 只改变名字查找作用域，并不能防止线程切换。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "同一线程在已经持有 `threading.Lock` 的情况下再次对它调用 `acquire()`，会发生什么？",
+  "options": [
+   "返回 `True`，锁计数加一",
+   "永久阻塞，因为普通 `Lock` 不可重入",
+   "抛出 `RuntimeError`",
+   "自动释放锁再重新获取"
+  ],
+  "answer": 1,
+  "explanation": "普通 `Lock` 不可重入，同一线程再次获取会把自己卡死；需要重入时应改用 `threading.RLock`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于线程与主线程的关系，下列哪个说法正确？",
+  "options": [
+   "`join()` 必须在 `start()` 之前调用",
+   "守护线程无法被 `join()` 等待",
+   "非守护线程会阻止解释器退出，直到它运行结束",
+   "线程一旦 `start()` 就不能再被 `join()`"
+  ],
+  "answer": 2,
+  "explanation": "非守护线程会拖住进程退出；守护线程同样可以被 `join()`，而 `join()` 必须在 `start()` 之后调用才有效。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "Python 3.8 及以后，`ThreadPoolExecutor()` 不传 `max_workers` 时，默认线程数大约是多少？",
+  "options": [
+   "固定 1 个",
+   "等于 CPU 核心数",
+   "固定 10 个",
+   "`min(32, os.cpu_count() + 4)`"
+  ],
+  "answer": 3,
+  "explanation": "3.8 起默认值是 `min(32, (os.cpu_count() or 1) + 4)`；它不等于 GIL 数量，也不固定为 1 或 10。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`a = [[1, 2], [3, 4]]; b = a[:]`，执行 `b[0].append(9)` 之后 `a[0]` 是什么？",
+  "options": [
+   "`[1, 2, 9]`，切片只复制外层，内层列表仍被共享",
+   "`[1, 2]`，切片会连内层列表一起复制",
+   "报 `IndexError`",
+   "`[9]`，append 会替换整个内层列表"
+  ],
+  "answer": 0,
+  "explanation": "切片是浅拷贝，`b[0]` 与 `a[0]` 指向同一个内层列表，所以对它的修改会同时出现在两处。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`lock.acquire(blocking=False)` 在锁已被其它线程持有时返回什么？",
+  "options": [
+   "阻塞直到拿到锁",
+   "立即返回 `False`",
+   "抛出 `RuntimeError`",
+   "返回锁对象本身"
+  ],
+  "answer": 1,
+  "explanation": "`blocking=False` 表示不等待，拿不到锁就直接返回 `False`；它不会阻塞，也不会抛异常。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`multiprocessing.Process(target=f, args=(lambda q: q,))` 在 Windows 上启动时最可能遇到什么？",
+  "options": [
+   "正常运行，lambda 会被自动序列化",
+   "只是启动速度变慢",
+   "`PicklingError` 或 `AttributeError`，因为 lambda 无法被 pickle",
+   "子进程返回 `None` 但不报错"
+  ],
+  "answer": 2,
+  "explanation": "传给子进程的参数必须可 pickle；lambda 和局部函数不可 pickle，因此会直接报序列化错误。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在 Windows 上使用 `multiprocessing`，把创建进程的代码写在模块顶层且没有 `if __name__ == '__main__':` 守卫，可能出现什么现象？",
+  "options": [
+   "子进程会继承父进程的所有线程",
+   "进程池会自动改为线程池",
+   "`Pool.map` 总是返回空列表",
+   "子进程重新导入模块时再次创建进程，导致无限递归或报错"
+  ],
+  "answer": 3,
+  "explanation": "Windows 默认用 spawn 启动子进程，子进程会重新导入主模块；没有守卫时顶层代码在子进程中再次执行，于是不断创建新进程。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`multiprocessing.Pool(4).map(f, data)` 的返回值是什么？",
+  "options": [
+   "按 `data` 顺序排列的结果列表",
+   "一个边算边产出结果的迭代器",
+   "一个 `Future` 对象",
+   "`None`，结果只能写文件再读取"
+  ],
+  "answer": 0,
+  "explanation": "`Pool.map` 会阻塞并返回与输入顺序一致的完整列表；想边算边取应使用 `imap`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`await asyncio.gather(coro1(), coro2())` 的作用是什么？",
+  "options": [
+   "依次串行执行两个协程，前一个结束才开始下一个",
+   "并发调度两个协程，等两者都完成后按输入顺序返回结果列表",
+   "只执行第一个协程，忽略第二个",
+   "把两个协程放到新线程里执行"
+  ],
+  "answer": 1,
+  "explanation": "`gather` 把多个可等待对象并发调度，全部完成后返回结果列表；它不是串行执行，也不会新开线程。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`task = asyncio.create_task(work())` 中 `create_task` 的作用是什么？",
+  "options": [
+   "同步执行协程直到拿到返回值",
+   "把协程包装成一个线程",
+   "把协程注册到事件循环，稍后并发调度执行",
+   "只能在事件循环之外调用"
+  ],
+  "answer": 2,
+  "explanation": "`create_task` 把协程包装成 `Task` 并交给事件循环调度；它必须在已有运行中事件循环的上下文中调用。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在协程中必须调用一个阻塞的同步函数，避免卡住事件循环的常见做法是什么？",
+  "options": [
+   "直接调用，事件循环会自动切换走",
+   "用 `async with` 包住该函数",
+   "用 `asyncio.gather` 把它和其它协程一起等待",
+   "用 `loop.run_in_executor(None, func)` 或 `asyncio.to_thread(func)` 交给线程执行"
+  ],
+  "answer": 3,
+  "explanation": "阻塞调用必须移到工作线程中执行，事件循环才能继续调度其它协程；`async with` 或 `gather` 都无法解除阻塞。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "逐行处理一个很大的文件时，用生成器按需读取相比一次性 `readlines()` 的主要优势是什么？",
+  "options": [
+   "内存占用更低，数据按需产生",
+   "读取速度一定更快",
+   "可以自动多线程并行",
+   "不需要关闭文件"
+  ],
+  "answer": 0,
+  "explanation": "`readlines()` 会把所有行一次读入内存，而生成器逐行产出，内存占用低；它并不会让 IO 变快，也不能替代关闭文件。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "想可靠地比较两小段代码的执行时间，下列哪种做法最合适？",
+  "options": [
+   "用 `time.time()` 在代码前后各取一次时间差",
+   "用 `timeit.timeit()` 多次重复执行后取平均",
+   "凭肉眼观察运行快慢",
+   "看任务管理器里的 CPU 占用率"
+  ],
+  "answer": 1,
+  "explanation": "`timeit` 会重复执行并尽量排除一次性开销，适合微基准测试；单次 `time.time()` 的测量噪声很大。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在函数里把频繁使用的全局变量先赋给一个局部变量通常能提速，原因是什么？",
+  "options": [
+   "局部变量占用的内存更小",
+   "全局变量会被 GIL 锁住",
+   "局部变量使用 `LOAD_FAST`，比全局查找的 `LOAD_GLOBAL` 更快",
+   "赋值操作会自动触发并行执行"
+  ],
+  "answer": 2,
+  "explanation": "CPython 中局部变量通过数组下标快速访问（`LOAD_FAST`），而全局变量每次都要查字典；GIL 与单次变量查找快慢无关。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "下列哪种写法最能减少循环体中的重复计算？",
+  "options": [
+   "把 `len(data)` 放在 `while` 条件里每次重新求值",
+   "每次循环重新创建一个字典",
+   "每次循环都调用一次 `sorted(data)`",
+   "循环前把 `len(data)` 或其它固定结果保存到变量"
+  ],
+  "answer": 3,
+  "explanation": "把循环内不变的表达式提到循环外只算一次，能直接减少开销；每次循环重新 `sorted` 或新建字典反而增加大量重复工作。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "4 核机器上把 4 个纯 CPU 计算任务分别交给 4 个线程和 4 个进程执行，最可能的结果是什么？",
+  "options": [
+   "多进程明显更快，多线程受 GIL 限制基本没有加速",
+   "多线程明显更快，因为线程切换开销小",
+   "两者耗时完全相同",
+   "多线程会直接报错，不能同时运行 4 个线程"
+  ],
+  "answer": 0,
+  "explanation": "纯 CPU 计算时同一时刻只有一个线程能执行字节码，所以多线程无法利用多核；多进程各自有解释器，可以真正并行。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "一个线程执行 `time.sleep(1)` 时，其它 Python 线程在做什么？",
+  "options": [
+   "全部被挂起，等该线程恢复后才能运行",
+   "可以继续运行 Python 代码，因为 `time.sleep` 期间线程会释放 GIL",
+   "只能运行 C 扩展代码，不能运行 Python 代码",
+   "GIL 会被销毁后重新创建"
+  ],
+  "answer": 1,
+  "explanation": "`time.sleep` 属于阻塞调用，等待期间释放 GIL，其它线程可正常执行字节码；这正是 IO 密集多线程仍有价值的原因。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`a = []; a.append(a); b = copy.deepcopy(a)` 之后的结果是什么？",
+  "options": [
+   "无限递归，抛出 `RecursionError`",
+   "`b` 是空列表",
+   "`b` 是新的自引用列表，`b[0] is b` 为 `True` 且 `b is not a`",
+   "`b is a` 为 `True`，两者是同一个对象"
+  ],
+  "answer": 2,
+  "explanation": "`deepcopy` 用 memo 记录已经复制过的对象，能正确处理循环引用而不会无限递归，得到结构与原对象相同的新自引用列表。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "两个协程用 `asyncio.gather` 并发运行，其中一个在第一个 `await` 之前调用了 `time.sleep(1)`，现象是什么？",
+  "options": [
+   "另一个协程可以毫秒级完成",
+   "两个协程总耗时接近 0 秒",
+   "程序直接抛出 `RuntimeError`",
+   "`time.sleep` 阻塞整个事件循环，另一个协程也被拖慢约 1 秒"
+  ],
+  "answer": 3,
+  "explanation": "`time.sleep` 会阻塞事件循环线程，协程根本没有机会切换；应改成 `await asyncio.sleep(1)` 才能并发。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`threading.Thread(target=worker, args=(1, 2))` 中 `args` 的作用是什么？",
+  "options": [
+   "把 `1`、`2` 作为两个位置参数传给 `worker`",
+   "把元组 `(1, 2)` 作为单个参数传给 `worker`",
+   "设置线程的优先级",
+   "指定线程的名称"
+  ],
+  "answer": 0,
+  "explanation": "`args` 是位置参数元组，会被展开后传给目标函数；若想传一个元组本身，需要写成 `args=((1, 2),)`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "只创建 `t = threading.Thread(target=worker)` 而不调用 `t.start()`，会发生什么？",
+  "options": [
+   "线程会自动开始执行",
+   "`worker` 不会被执行",
+   "解释器立即报错",
+   "`worker` 会在主线程里执行"
+  ],
+  "answer": 1,
+  "explanation": "`Thread` 对象创建后处于未启动状态，只有调用 `start()` 才会在新线程中执行；不调用就不会运行。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`p = multiprocessing.Process(target=f); p.start(); p.join()` 之后，父进程继续执行前保证了什么？",
+  "options": [
+   "子进程被强制终止",
+   "子进程占用的内存被清空",
+   "子进程已经运行结束",
+   "子进程继承了父进程的锁"
+  ],
+  "answer": 2,
+  "explanation": "`join()` 让父进程等待子进程结束；它不会终止子进程，也不会清空它的内存。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "两个独立进程之间要传递数据，下列哪种做法可行？",
+  "options": [
+   "直接共享同一个普通 Python 变量",
+   "依赖 GIL 完成同步",
+   "在父进程里用 `global` 修改子进程的变量",
+   "使用 `multiprocessing.Queue` 或 `Pipe`"
+  ],
+  "answer": 3,
+  "explanation": "进程内存隔离，必须通过 `Queue`、`Pipe` 等进程间通信结构传递数据；共享普通变量和 `global` 都不会跨进程生效。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`with ThreadPoolExecutor(max_workers=2) as ex: ex.submit(f)` 退出 `with` 块时会发生什么？",
+  "options": [
+   "等待已提交任务完成后关闭线程池",
+   "立即取消所有尚未开始的任务",
+   "线程池自动转换成进程池",
+   "不做任何处理，任务继续在后台运行"
+  ],
+  "answer": 0,
+  "explanation": "`ThreadPoolExecutor` 的上下文管理器退出时会调用 `shutdown(wait=True)`，等待已提交任务结束再关闭。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`concurrent.futures.as_completed(fs)` 返回的迭代器按什么顺序产出结果？",
+  "options": [
+   "按任务提交的顺序",
+   "按任务完成的先后顺序",
+   "按结果值从小到大",
+   "严格随机，无法预测"
+  ],
+  "answer": 1,
+  "explanation": "`as_completed` 谁先完成就先产出谁；想保持提交顺序应改用 `Executor.map`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "任务函数在 `ThreadPoolExecutor` 中抛出未捕获异常，异常会在哪里表现出来？",
+  "options": [
+   "提交任务时立即在主线程抛出",
+   "被静默忽略，只留下日志",
+   "调用对应 `Future.result()` 时重新抛出",
+   "线程池会自动重试直到成功"
+  ],
+  "answer": 2,
+  "explanation": "异常被保存在 `Future` 里，取结果时由 `result()` 重新抛出；它不会让 `submit` 当场报错，也不会被自动忽略。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "调用 `async def f(): ...` 定义的函数 `f()` 得到的是什么？",
+  "options": [
+   "函数立刻执行后的返回值",
+   "一个 `Future` 对象",
+   "一个新线程对象",
+   "一个协程对象，需要 `await` 或交给事件循环才会执行"
+  ],
+  "answer": 3,
+  "explanation": "调用 `async def` 函数只创建协程对象，函数体要等被 `await` 或在事件循环中调度时才执行。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`async def gen(): yield 1` 定义的是什么？",
+  "options": [
+   "异步生成器函数，需要用 `async for` 迭代",
+   "普通生成器函数，可以直接用 `for` 迭代",
+   "普通协程，只能 `await` 一次",
+   "一个线程函数"
+  ],
+  "answer": 0,
+  "explanation": "函数体里同时有 `async def` 和 `yield` 时得到异步生成器函数，迭代时必须用 `async for`；直接 `await` 它并不会得到结果。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 Python 3 中，`round(2.5)` 的结果是什么？",
+  "options": [
+   "`3`",
+   "`2`",
+   "`2.5`",
+   "抛出 `TypeError`"
+  ],
+  "answer": 1,
+  "explanation": "Python 3 的 `round` 使用银行家舍入，恰好为 .5 时舍入到最近的偶数，所以 `round(2.5)` 是 `2`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 Python 中，`0.1 + 0.2 == 0.3` 的结果是什么？",
+  "options": [
+   "`True`",
+   "抛出 `TypeError`",
+   "`False`，因为浮点数存在二进制精度误差",
+   "`True`，Python 会自动修正误差"
+  ],
+  "answer": 2,
+  "explanation": "`0.1` 和 `0.2` 无法用二进制精确表示，相加后是 `0.30000000000000004`，因此不等于 `0.3`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "对不可变的内置对象（如 `int`、`str`、只含不可变元素的 `tuple`），`copy.copy` 通常返回什么？",
+  "options": [
+   "返回一个全新的独立对象",
+   "抛出 `TypeError`",
+   "返回同类型但内容为空的新容器",
+   "往往直接返回原对象本身，因为是同一个对象"
+  ],
+  "answer": 3,
+  "explanation": "不可变对象无法原地修改，复制没有意义，`copy.copy` 通常返回原对象；这与可变容器的浅拷贝不同。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "用 `key in d` 判断键是否在字典中，平均时间复杂度是多少？",
+  "options": [
+   "O(1)",
+   "O(n)",
+   "O(log n)",
+   "O(n²)"
+  ],
+  "answer": 0,
+  "explanation": "字典基于哈希表，按键查找平均是 O(1)；逐个比较才意味着 O(n)，字典不需要线性扫描。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "IO 密集任务想用线程池、CPU 密集任务想用进程池，主要依据是什么？",
+  "options": [
+   "线程池的线程数必须大于进程数",
+   "GIL 让 CPU 密集的多线程无法并行计算，而每个进程有独立的解释器",
+   "进程池的启动速度一定比线程池快",
+   "线程池不支持获取任务返回值"
+  ],
+  "answer": 1,
+  "explanation": "CPU 密集时多线程受 GIL 限制无法用满多核，多进程则可以真正并行；线程池同样支持返回值，进程启动反而更慢。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "调用 `lock.acquire()` 之后忘记 `release()`，最可能的后果是什么？",
+  "options": [
+   "锁会自动超时释放",
+   "进程立即退出",
+   "等待该锁的其它线程永久阻塞",
+   "锁自动变成无锁状态"
+  ],
+  "answer": 2,
+  "explanation": "普通 `Lock` 没有超时自动释放机制，忘记释放会让其它线程一直等下去；推荐用 `with lock:` 确保释放。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "两个线程都执行 `if not data: data.append(x)`，可能出问题的主要原因是什么？",
+  "options": [
+   "列表是不可变对象",
+   "GIL 保证线程之间不会切换",
+   "`append` 的时间复杂度是 O(n)",
+   "检查和修改之间存在竞态窗口，这段复合操作不是原子的"
+  ],
+  "answer": 3,
+  "explanation": "`if` 判断和 `append` 之间线程可能被切换，两个线程会同时看到空列表；这属于竞态条件，需要加锁保护整个判断与修改。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Process(target=f)` 中的 `f` 有 `return` 值，父进程怎样拿到这个结果？",
+  "options": [
+   "拿不到，需要让 `f` 把结果写入 `Queue` 等 IPC 结构",
+   "`p.returncode` 就是返回值",
+   "`p.join()` 会返回 `f` 的返回值",
+   "`p.result()` 可以直接取"
+  ],
+  "answer": 0,
+  "explanation": "`Process` 没有返回值通道，`return` 的结果会被丢弃；跨进程传结果必须借助 `Queue`、`Pipe` 等。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Pool.map` 中某个任务函数抛出异常，通常会出现什么情况？",
+  "options": [
+   "静默跳过该任务，其它结果照常返回",
+   "异常在父进程中被重新抛出，`map` 调用失败",
+   "该位置的结果变成 `None`",
+   "子进程崩溃而父进程永远挂起"
+  ],
+  "answer": 1,
+  "explanation": "`Pool.map` 会等待全部任务，任何任务抛异常都会在父进程重新抛出；它不会悄悄跳过，也不会让父进程挂起。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于 `multiprocessing.Pool`，下列哪个说法正确？",
+  "options": [
+   "池中的任务共享父进程内存，可以直接修改全局变量",
+   "一个 `Pool` 只能创建一个子进程",
+   "`Pool` 维护一组工作进程，`map` 把任务分发下去并收集结果",
+   "`Pool` 是基于线程实现的"
+  ],
+  "answer": 2,
+  "explanation": "`Pool` 管理多个工作进程，通过任务分发和结果收集完成并行计算；它与父进程内存隔离，也不是线程实现。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`with Pool(4) as p: p.map(f, data)` 退出 `with` 块之后，池的状态是什么？",
+  "options": [
+   "池仍然可用，可以继续提交任务",
+   "池会自动扩容到 8 个进程",
+   "工作进程被转换成守护线程",
+   "池被终止，不再接受新任务"
+  ],
+  "answer": 3,
+  "explanation": "`multiprocessing.Pool` 的上下文退出会调用 `terminate()`，池随即失效；想保留应先手动 `close()` 而不是依赖 `with`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "提交给 `ProcessPoolExecutor` 的任务，其参数和返回值必须满足什么条件？",
+  "options": [
+   "必须能被 pickle 序列化",
+   "必须是字符串",
+   "总大小必须小于 1 MB",
+   "函数必须定义在 `__main__` 模块里"
+  ],
+  "answer": 0,
+  "explanation": "进程之间靠序列化传参和回传结果，所以参数、返回值以及函数本身都必须可 pickle；大小没有固定上限，函数也可以来自可导入的模块。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`ThreadPoolExecutor.map(f, items)` 返回的迭代器，结果顺序是怎样的？",
+  "options": [
+   "按任务完成先后顺序",
+   "与输入 `items` 的顺序一致",
+   "完全随机",
+   "按结果值从小到大排序"
+  ],
+  "answer": 1,
+  "explanation": "`Executor.map` 保持输入顺序，即使后面的任务先完成也会按顺序产出；想按完成顺序取结果应使用 `as_completed`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`asyncio.run(main())` 内部实际做了什么？",
+  "options": [
+   "只创建协程对象，不执行任何代码",
+   "启动一个新线程来运行协程",
+   "创建新事件循环，运行 `main` 直到结束，最后关闭循环",
+   "把协程转换成多进程任务"
+  ],
+  "answer": 2,
+  "explanation": "`asyncio.run` 负责新建事件循环、运行顶层协程并在结束后关闭循环；它不会新开线程，也不只是创建协程对象。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于 `await` 的语义，下列哪个说法正确？",
+  "options": [
+   "`await` 会新开一个线程执行被等待对象",
+   "`await` 可以写在普通函数里",
+   "`await` 会让整个程序暂停",
+   "`await` 把控制权交回事件循环，等被等待对象就绪后继续执行"
+  ],
+  "answer": 3,
+  "explanation": "`await` 用于挂起当前协程并让事件循环调度其它任务，就绪后再恢复；它不会新开线程，也不能出现在普通函数中。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`asyncio.gather(c1(), c2(), return_exceptions=True)` 中若某个协程抛出异常，结果列表对应位置是什么？",
+  "options": [
+   "异常对象本身，而不是把异常抛出",
+   "`None`",
+   "整个 `gather` 立即抛出该异常",
+   "该位置被跳过，结果列表变短"
+  ],
+  "answer": 0,
+  "explanation": "`return_exceptions=True` 会把异常当作结果返回，由调用方自己检查；默认情况下才会上抛异常，而结果列表长度始终与输入一致。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "与列表推导式 `[x*x for x in range(10**6)]` 相比，生成器表达式 `(x*x for x in range(10**6))` 的主要特点是什么？",
+  "options": [
+   "结果可以重复遍历多次",
+   "惰性求值、内存占用低，但只能遍历一次",
+   "完全不占内存",
+   "会自动用多线程并行计算"
+  ],
+  "answer": 1,
+  "explanation": "生成器表达式按需产出元素，内存占用低但迭代器只能消费一次；列表推导式则一次性生成全部结果，可以反复遍历。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`a = [1, 2]; b = a; b.append(3)` 之后 `a` 是什么？",
+  "options": [
+   "`[1, 2]`",
+   "`[3]`",
+   "`[1, 2, 3]`，`b = a` 让两个名字指向同一个列表",
+   "抛出 `AttributeError`"
+  ],
+  "answer": 2,
+  "explanation": "直接赋值不会复制列表，`a` 和 `b` 是同一个对象的两个名字，通过 `b` 修改就是修改 `a`；需要副本应使用 `a.copy()` 或 `a[:]`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "对一个已经运行结束的 `Thread` 对象再次调用 `start()`，会发生什么？",
+  "options": [
+   "线程重新运行一次",
+   "静默忽略，不报错",
+   "自动创建新的线程对象",
+   "抛出 `RuntimeError`，线程只能启动一次"
+  ],
+  "answer": 3,
+  "explanation": "`Thread.start()` 每个对象只能成功调用一次，第二次会抛 `RuntimeError`；需要重跑应新建一个 `Thread` 对象。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`def f(x=[]): return x` 定义好之后，`f.__defaults__[0] is f()` 的结果是什么？",
+  "options": [
+   "`True`，默认参数对象在定义时创建并被反复复用",
+   "`False`，每次调用都会新建默认列表",
+   "`AttributeError`，函数没有 `__defaults__`",
+   "抛出 `TypeError`，列表不能参与比较"
+  ],
+  "answer": 0,
+  "explanation": "默认值在函数定义时求值并保存在 `__defaults__` 中，每次调用用的都是同一个对象，所以两次取到的列表是同一个。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "Windows 上 `multiprocessing` 使用 spawn，为什么把启动代码放在 `if __name__ == '__main__':` 里能避免递归创建进程？",
+  "options": [
+   "因为该判断会让子进程跳过模块导入",
+   "因为 spawn 的子进程以 `__mp_main__` 重新导入主模块，`__name__` 不是 `'__main__'`，顶层启动代码不会重跑",
+   "因为该判断会关闭 GIL",
+   "因为子进程中的 `__name__` 恒为 `None`"
+  ],
+  "answer": 1,
+  "explanation": "spawn 的子进程会重新导入主模块，此时 `__name__` 是 `__mp_main__` 而不是 `__main__`，所以守卫内的启动代码只在父进程执行，从而打断递归。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "在协程中写 `asyncio.create_task(work())` 却不保存返回的 `Task` 引用，官方文档提醒的风险是什么？",
+  "options": [
+   "任务一定会被立即执行完",
+   "任务会自动变成线程",
+   "事件循环只持有弱引用，任务可能在执行完成前被垃圾回收",
+   "`create_task` 会直接抛出 `RuntimeError`"
+  ],
+  "answer": 2,
+  "explanation": "事件循环对任务只保留弱引用，如果没有别的强引用，任务可能中途被回收消失；应把任务存入变量或集合中保持引用。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`asyncio.create_task(work())` 创建的任务抛出异常且没有任何人取结果，可能看到什么现象？",
+  "options": [
+   "程序完全没有任何提示",
+   "解释器报 `SyntaxError`",
+   "事件循环立即退出",
+   "事件循环打印“Task exception was never retrieved”警告"
+  ],
+  "answer": 3,
+  "explanation": "任务异常没有被 `await` 或 `result()` 取走时，任务销毁阶段事件循环会打印“Task exception was never retrieved”警告。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "在 Windows 上用 `python -c` 或交互式环境直接运行 `multiprocessing.Pool` 相关代码，常见的错误是什么？",
+  "options": [
+   "GIL 相关的 `RuntimeError`",
+   "`Queue` 被自动关闭",
+   "进程池自动降级为线程池",
+   "主模块无法被重新导入，出现 `AttributeError` 或 `FileNotFoundError` 一类的失败"
+  ],
+  "answer": 3,
+  "explanation": "spawn 需要按路径重新导入主模块，而 `python -c`、交互式解释器里的 `__main__` 不是真实文件，因此子进程无法导入，创建进程池会失败。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "调用线程对象 `t.run()` 而不是 `t.start()` 会发生什么？",
+  "options": [
+   "在当前线程中同步执行 `run` 里的代码，不会创建新线程",
+   "照常启动一个新线程",
+   "抛出 `RuntimeError`",
+   "创建一个守护线程"
+  ],
+  "answer": 0,
+  "explanation": "`start()` 才会创建新线程，而 `run()` 只是普通方法调用；直接调用它会让目标函数在当前线程里同步执行。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "对一个已经执行完毕的线程 `t` 调用 `t.is_alive()`，返回值是什么？",
+  "options": [
+   "`True`",
+   "`False`",
+   "`None`",
+   "抛出 `RuntimeError`"
+  ],
+  "answer": 1,
+  "explanation": "线程结束后 `is_alive()` 返回 `False`；它返回布尔值，不会返回 `None`，也不会因为线程已结束而报错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "决定 `ProcessPoolExecutor` 使用多少个工作进程时，最常参考哪个值？",
+  "options": [
+   "待处理文件的数量",
+   "GIL 的数量",
+   "`os.cpu_count()` 得到的 CPU 核心数",
+   "线程池大小的两倍"
+  ],
+  "answer": 2,
+  "explanation": "进程数一般围绕 CPU 核心数设置，超过核心数通常不会再提升计算吞吐；GIL 并没有“数量”这一说。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在协程中执行 `await asyncio.sleep(0)` 的主要作用是什么？",
+  "options": [
+   "真正休眠 0 秒，没有任何其它效果",
+   "立即终止当前协程",
+   "阻塞事件循环",
+   "主动让出控制权，给事件循环调度其它任务的机会"
+  ],
+  "answer": 3,
+  "explanation": "`sleep(0)` 会触发一次协程挂起与恢复，让事件循环有机会运行其它就绪任务；它不会阻塞循环，也不会终止协程。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`''.join([1, 2, 3])` 的结果是什么？",
+  "options": [
+   "抛出 `TypeError`，因为列表元素不是字符串",
+   "返回 `'123'`",
+   "返回 `'1 2 3'`",
+   "返回 `'[1, 2, 3]'`"
+  ],
+  "answer": 0,
+  "explanation": "`str.join` 要求可迭代对象中的元素都是字符串，整数需要先 `map(str, ...)` 转换，否则抛 `TypeError`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "访问字典中可能不存在的键，哪种写法不会抛出 `KeyError`？",
+  "options": [
+   "`d[key]`",
+   "`d.get(key)`",
+   "`d.pop(key)`",
+   "`d[key] += 1`"
+  ],
+  "answer": 1,
+  "explanation": "`d.get(key)` 在键不存在时返回 `None` 而不报错；`d[key]`、`d.pop(key)` 在键缺失时都会抛 `KeyError`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "用 `len(set(data)) < len(data)` 可以判断什么？",
+  "options": [
+   "列表是否按顺序排列",
+   "列表是否为空",
+   "列表中是否存在重复元素",
+   "列表元素是否全为数字"
+  ],
+  "answer": 2,
+  "explanation": "`set` 会去掉重复元素，长度变短说明原数据里有重复；这个表达式与顺序、是否为空无关。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 `timeit` 模块，下列哪个说法正确？",
+  "options": [
+   "它只能测量函数调用的耗时",
+   "它统计的是 CPU 占用率",
+   "它会自动多线程执行被测代码",
+   "它会多次重复执行代码片段，以减少单次计时的误差"
+  ],
+  "answer": 3,
+  "explanation": "`timeit` 通过重复执行并统计总时间再平均，降低偶发噪声影响；它测量的仍是执行时间，不是 CPU 占用率。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 CPython 中执行 `a = 5; b = 5`，`a is b` 的结果通常是什么？",
+  "options": [
+   "`True`，小整数被缓存复用",
+   "`False`，每个变量都指向新对象",
+   "抛出 `TypeError`",
+   "`True`，但只对字符串成立"
+  ],
+  "answer": 0,
+  "explanation": "CPython 缓存了 -5 到 256 的小整数，`a` 和 `b` 指向同一个对象，所以 `is` 为 `True`；这不是字符串专有行为。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`multiprocessing` 子进程 `p` 正常结束后，`p.exitcode` 的值是多少？",
+  "options": [
+   "`1`",
+   "`0`",
+   "`None`",
+   "`-1`"
+  ],
+  "answer": 1,
+  "explanation": "正常退出时 `exitcode` 为 `0`；`None` 表示进程尚未结束，非 0 表示异常退出。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在普通函数（没有 `async def`）里写 `await something` 会怎样？",
+  "options": [
+   "正常运行，和协程里一样",
+   "自动把函数变成协程函数",
+   "直接语法错误 `SyntaxError`",
+   "在运行时阻塞等待结果"
+  ],
+  "answer": 2,
+  "explanation": "`await` 只能出现在 `async def` 中，否则解释器在编译阶段就报 `SyntaxError`，运行时根本不会执行到那里。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在循环中反复执行 `s = s + part` 拼接 n 段字符串，整体时间复杂度通常是多少？",
+  "options": [
+   "O(1)",
+   "O(log n)",
+   "O(n)",
+   "O(n²)"
+  ],
+  "answer": 3,
+  "explanation": "每次 `+` 都要复制已有内容，n 次拼接的复制量随 n 线性增长，总量是 O(n²)；用列表收集后 `''.join` 只需要 O(n)。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "比较两个浮点数是否“相等”，更稳妥的做法是什么？",
+  "options": [
+   "用 `math.isclose(a, b)`，或比较两者差值绝对值是否小于容差",
+   "直接用 `==` 比较",
+   "把两个数都转成字符串再比较",
+   "用 `round(a - b, 2) == 0` 判断就一定可靠"
+  ],
+  "answer": 0,
+  "explanation": "浮点数有表示误差，应按容差比较；直接用 `==` 会因为末位误差得出错误结论，转字符串也同样不可靠。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`ThreadPoolExecutor` 中某个任务抛出未捕获异常，线程池本身会怎样？",
+  "options": [
+   "整个线程池崩溃并关闭",
+   "异常被保存在该任务的 `Future` 里，池继续处理其它任务",
+   "所有排队中的任务被取消",
+   "主线程立即退出"
+  ],
+  "answer": 1,
+  "explanation": "单个任务的异常只影响该 `Future`，取结果时重新抛出；线程池会继续复用工作线程处理其它任务。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`ThreadPoolExecutor.map` 与 `submit` 的主要区别是什么？",
+  "options": [
+   "`map` 只能用于进程池",
+   "`submit` 会立即阻塞等待结果",
+   "`map` 对可迭代对象批量提交并按输入顺序收集结果，`submit` 返回单个 `Future` 需自己取结果",
+   "两者完全等价，只是名字不同"
+  ],
+  "answer": 2,
+  "explanation": "`map` 适合批量同函数处理并保持顺序，`submit` 更灵活、返回单个 `Future`；`submit` 并不会立即阻塞。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`asyncio.to_thread(func)` 与 `loop.run_in_executor(None, func)` 的关系是什么？",
+  "options": [
+   "`to_thread` 会阻塞事件循环",
+   "`run_in_executor` 只能执行协程",
+   "`to_thread` 会创建新进程",
+   "两者都把函数放到默认线程池执行，`to_thread` 是更简洁的封装，还支持关键字参数"
+  ],
+  "answer": 3,
+  "explanation": "`to_thread` 内部同样使用默认线程池，只是接口更友好并支持关键字参数；两者都不会把函数变成协程，也不创建进程。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`multiprocessing.Queue` 和 `queue.Queue` 的主要区别是什么？",
+  "options": [
+   "前者可跨进程传数据（底层用管道加序列化），后者只在同进程的线程间使用",
+   "两者完全一样，可以互换",
+   "前者只能存放字符串",
+   "后者可以跨进程使用"
+  ],
+  "answer": 0,
+  "explanation": "`multiprocessing.Queue` 为跨进程通信设计，数据要经过管道与序列化；`queue.Queue` 只在线程间共享内存。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Pool.map` 与 `Pool.imap` 的区别是什么？",
+  "options": [
+   "`map` 返回迭代器",
+   "`map` 返回完整的按输入顺序排列的结果列表，`imap` 返回按顺序产出结果的迭代器",
+   "`imap` 不需要传入函数",
+   "两者都返回 `Future` 对象"
+  ],
+  "answer": 1,
+  "explanation": "`map` 会阻塞到全部算完并返回列表，`imap` 边算边按顺序产出结果；两者都需要传入函数。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`with ProcessPoolExecutor() as ex: ex.submit(f)` 退出 `with` 后的行为，与 `with Pool() as p` 有什么不同？",
+  "options": [
+   "两者都会立即终止子进程",
+   "两者都会等所有任务完成后才关闭",
+   "`ProcessPoolExecutor` 默认等待已提交任务完成再关闭，`multiprocessing.Pool` 的上下文退出会直接终止工作进程",
+   "`ProcessPoolExecutor` 不能作为上下文管理器使用"
+  ],
+  "answer": 2,
+  "explanation": "执行器退出时调用 `shutdown(wait=True)`，会等待任务结束；而 `Pool` 的 `__exit__` 调用 `terminate()`，未完成的任务会被直接中止。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "用 `queue.Queue` 实现生产者-消费者，生产结束后想通知消费者退出，常见做法是什么？",
+  "options": [
+   "直接强杀消费者线程",
+   "让消费者忙轮询检查队列长度",
+   "让消费者在循环里直接读一个全局变量",
+   "放入一个约定的哨兵值（如 `None`），消费者收到后 `break`"
+  ],
+  "answer": 3,
+  "explanation": "哨兵值是线程间约定的结束信号，简单且线程安全；忙轮询浪费 CPU，强杀线程也可能让共享状态处于不一致状态。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "线程池执行 `shutdown()` 之后再次调用 `submit()`，会发生什么？",
+  "options": [
+   "抛出 `RuntimeError`，池不再接受新任务",
+   "正常提交并在后台执行",
+   "返回 `None` 且任务被丢弃",
+   "自动重新启动线程池"
+  ],
+  "answer": 0,
+  "explanation": "`shutdown()` 后池进入关闭状态，新提交会抛 `RuntimeError`；需要新任务只能新建执行器。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在协程中写 `await 42` 会发生什么？",
+  "options": [
+   "返回 `42`",
+   "抛出 `TypeError`，因为 `int` 不是可等待对象",
+   "阻塞 42 秒后返回",
+   "返回 `None`"
+  ],
+  "answer": 1,
+  "explanation": "`await` 后面必须是可等待对象（协程、`Task`、`Future` 等），整数会触发 `TypeError`；它不会把数字当成等待时间。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`future.result(timeout=1)` 在任务 1 秒内没有完成时会怎样？",
+  "options": [
+   "返回 `None`",
+   "自动取消任务并返回 `False`",
+   "抛出 `TimeoutError`，任务本身继续运行",
+   "永久阻塞直到任务结束"
+  ],
+  "answer": 2,
+  "explanation": "超时会抛 `TimeoutError`，但不会取消任务；需要取消得另外调用 `future.cancel()`，且已在执行的任务也无法取消。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在 `multiprocessing` 中把子进程设为守护进程（`daemon=True`）后有什么限制？",
+  "options": [
+   "不能再调用 `join()`",
+   "不能向它传递参数",
+   "必须比父进程先结束，否则运行时报错",
+   "不能创建自己的子进程"
+  ],
+  "answer": 3,
+  "explanation": "守护进程不允许再创建子进程，否则会直接报错；它仍然可以 `join()`，也可以正常接收参数。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "对同一个 `multiprocessing.Process` 对象第二次调用 `start()`，会发生什么？",
+  "options": [
+   "抛出异常（`AssertionError`），提示一个进程对象不能启动两次",
+   "启动第二个子进程",
+   "静默返回，什么也不做",
+   "先结束旧进程再启动新的"
+  ],
+  "answer": 0,
+  "explanation": "`Process.start()` 内部断言该对象尚未启动，第二次调用会失败；要再起进程必须新建 `Process` 对象。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "4 核机器上给 CPU 密集任务设置 `ProcessPoolExecutor(max_workers=32)`，通常结果是什么？",
+  "options": [
+   "性能线性提升 8 倍",
+   "不会显著提速，过多进程还会增加切换和内存开销",
+   "直接抛出 `ValueError`",
+   "工作进程数被自动截断为 4"
+  ],
+  "answer": 1,
+  "explanation": "进程数超过核心数后无法获得更多并行度，反而增加调度开销；不会报错，也不会自动截断。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "在 CPython 中，`round(2.675, 2)` 的结果是什么？",
+  "options": [
+   "`2.68`",
+   "`2.675`",
+   "`2.67`",
+   "抛出 `TypeError`"
+  ],
+  "answer": 2,
+  "explanation": "`2.675` 在二进制浮点中实际略小于 2.675，因此保留两位时舍入为 `2.67`；这是浮点表示误差与 `round` 共同作用的结果。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "循环里反复执行 `if x in data:`（`data` 是很大的列表）时，最有效的优化是什么？",
+  "options": [
+   "把 `data` 转成元组再判断",
+   "打开 GIL 的并行模式",
+   "改用 `while` 循环代替 `for`",
+   "在循环开始前把 `data` 转成 `set`，再判断 `x in data_set`"
+  ],
+  "answer": 3,
+  "explanation": "列表成员判断是 O(n)，集合是 O(1)，把转换提到循环外可显著减少总比较次数；换成元组或 `while` 都不会改变复杂度。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`a = [1]; b = [a, a]; c = copy.deepcopy(b)` 之后，`c[0] is c[1]` 与 `c[0] is a` 分别是什么？",
+  "options": [
+   "`True`、`False`（内部共享关系保留，但对象是新复制出来的）",
+   "`False`、`False`",
+   "`True`、`True`",
+   "`False`、`True`"
+  ],
+  "answer": 0,
+  "explanation": "`deepcopy` 用 memo 保证同一个源对象只复制一次，所以 `c[0]` 与 `c[1]` 仍是同一个新列表；但它不是原来的 `a`，所以第二个判断是 `False`。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "在一个正在运行的协程内部直接调用 `asyncio.run(...)`，会发生什么？",
+  "options": [
+   "正常再启动一个事件循环并返回结果",
+   "抛出 `RuntimeError`，因为不能在有运行中事件循环的线程里再运行一个循环",
+   "阻塞当前事件循环直到新循环结束",
+   "自动在新线程中运行"
+  ],
+  "answer": 1,
+  "explanation": "同一线程不能同时运行两个事件循环，`asyncio.run` 检测到已有运行中的循环就会抛 `RuntimeError`；应改用 `await` 或 `create_task`。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "关于 CPython 的 GIL 与线程切换，下列哪个说法正确？",
+  "options": [
+   "GIL 保证任意 Python 表达式都原子执行",
+   "线程只在 `time.sleep` 时才会释放 GIL",
+   "持有 GIL 的线程按切换间隔或遇到阻塞调用时释放，其它线程才有机会运行；切换间隔可用 `sys.setswitchinterval` 调整",
+   "GIL 是 Python 语言标准强制要求所有实现都必须有的"
+  ],
+  "answer": 2,
+  "explanation": "GIL 按解释器切换间隔轮换或在线程阻塞时释放，间隔可用 `sys.setswitchinterval` 设置；它只是 CPython 的实现细节，并非语言标准要求。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "Windows 上 spawn 方式启动的子进程里修改模块级全局变量，父进程能看到吗？",
+  "options": [
+   "能看到，模块对象在所有进程间共享",
+   "能看到，只要父进程调用 `join()`",
+   "看不到，因为子进程默认是守护进程",
+   "看不到，子进程重新导入模块，拥有自己的模块全局变量副本"
+  ],
+  "answer": 3,
+  "explanation": "spawn 子进程是全新解释器，会重新导入模块，全局变量是各自的副本；跨进程传值必须用 `Queue`、`Pipe` 等 IPC。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`t = ([1], 2)`，则 `copy.copy(t) is t` 与 `copy.deepcopy(t)[0] is t[0]` 分别是？",
+  "options": [
+   "`True`、`True`",
+   "`False`、`False`",
+   "`True`、`False`",
+   "`False`、`True`"
+  ],
+  "answer": 2,
+  "explanation": "`copy.copy` 对元组直接返回原对象，所以 `is t` 为 `True`；而 `deepcopy` 会递归复制内层列表，`[0]` 是新列表，故第二个判断为 `False`，`False`、`False` 的说法不对。",
+  "difficulty": "hard"
+ }
+]
