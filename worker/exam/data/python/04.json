@@ -1,1202 +1,1202 @@
 [
-  {
-    "q": "在 Windows 上，`os.path.join('data', 'a.csv')` 的返回值是什么？",
-    "options": [
-      "data\\a.csv",
-      "data/a.csv",
-      "data//a.csv",
-      "报错：路径分隔符不合法"
-    ],
-    "answer": 0,
-    "explanation": "`os.path.join` 用当前平台的分隔符拼接，Windows 上得到反斜杠路径；正斜杠是 POSIX 平台的结果。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`os.makedirs('logs', exist_ok=True)` 在目录 logs 已存在时会怎样？",
-    "options": [
-      "抛出 `FileExistsError`",
-      "直接返回，不抛异常",
-      "删除原目录后重新创建",
-      "返回 False 表示目录已存在"
-    ],
-    "answer": 1,
-    "explanation": "`exist_ok=True` 会忽略目录已存在的情况；不加这个参数时才会抛 `FileExistsError`。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "关于 `os.listdir('data')` 的返回值，正确的说法是？",
-    "options": [
-      "返回每个条目的绝对路径",
-      "返回按文件名排序后的条目名",
-      "返回条目名，顺序由文件系统决定",
-      "只返回普通文件，忽略子目录"
-    ],
-    "answer": 2,
-    "explanation": "`os.listdir` 只返回条目名且顺序不保证，子目录也会列出；绝对路径需要自己用 `os.path.join` 拼接。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "读取可能不存在的环境变量 `HOME` 时，哪种写法不会抛异常？",
-    "options": [
-      "`os.environ['HOME']`",
-      "`os.environ.pop('HOME')`",
-      "`os.environ.fetch('HOME')`",
-      "`os.environ.get('HOME')`"
-    ],
-    "answer": 3,
-    "explanation": "`get` 对缺失键返回 None；下标访问与 `pop` 在键不存在时都会抛 `KeyError`，`fetch` 方法并不存在。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "已 `from pathlib import Path`，`Path('data') / 'raw' / 'a.csv'` 的结果是什么？",
-    "options": [
-      "`Path('data/raw/a.csv')`",
-      "字符串 `'data/raw/a.csv'`",
-      "`Path('data')`，后两段被忽略",
-      "报错，`/` 不能连续使用"
-    ],
-    "answer": 0,
-    "explanation": "`/` 会逐段拼接并返回新的 Path 对象，不是字符串，也支持链式调用。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Path('report.tar.gz').name`、`.stem`、`.suffix` 依次是什么？",
-    "options": [
-      "'report.tar.gz'、'report'、'.gz'",
-      "'report.tar.gz'、'report.tar'、'.gz'",
-      "'report.tar'、'report'、'.gz'",
-      "'report.tar.gz'、'report.tar.gz'、'.tar.gz'"
-    ],
-    "answer": 1,
-    "explanation": "`name` 是完整文件名，`stem` 去掉最后一个后缀，`suffix` 只含最后的 `.gz`；要拿全部后缀得用 `suffixes`。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Path('a.txt').read_text()` 未传 encoding 时使用的编码是？",
-    "options": [
-      "固定为 UTF-8",
-      "固定为 ASCII",
-      "由运行环境的 locale 首选编码决定",
-      "由文件开头的 BOM 决定"
-    ],
-    "answer": 2,
-    "explanation": "不传编码时使用 `locale.getpreferredencoding(False)`，不同机器可能不同；工程上应显式写 `encoding='utf-8'`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "对 `p = Path('/a/b/c.txt')`，`p.parent` 与 `p.parents[0]` 的关系是？",
-    "options": [
-      "`p.parent` 是字符串，`p.parents[0]` 是 Path",
-      "`p.parents[0]` 是 `/a`，比 `p.parent` 高一层",
-      "两者都返回包含目录的列表",
-      "两者都指向 `/a/b`，返回同一个目录"
-    ],
-    "answer": 3,
-    "explanation": "`parents[0]` 就是紧邻的父目录，与 `parent` 等价；`parents[1]` 才再上一层。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.dumps({'name': '张三'}, ensure_ascii=False)` 与默认参数相比，区别是？",
-    "options": [
-      "中文原样输出，不被转义",
-      "中文被转义成 Unicode 转义序列",
-      "报错，中文必须额外指定编码",
-      "中文被转换成拼音"
-    ],
-    "answer": 0,
-    "explanation": "`ensure_ascii=False` 保留非 ASCII 字符原样输出；默认 True 才会转成 Unicode 转义序列。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "要把 Python 对象写入已打开的文件对象 `f`，应使用哪个函数？",
-    "options": [
-      "`json.dumps(obj)`",
-      "`json.dump(obj, f)`",
-      "`json.loads(obj)`",
-      "`json.load(f)`"
-    ],
-    "answer": 1,
-    "explanation": "`json.dump` 直接写文件对象，`dumps` 只返回字符串；`load` 与 `loads` 是反序列化方向。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.dumps({'tags': {'a', 'b'}})` 会怎样？",
-    "options": [
-      "序列化成元素为 a、b 的数组",
-      "序列化成字符串 'ab'",
-      "抛出 TypeError，因为 set 不可序列化",
-      "先排序再序列化成数组"
-    ],
-    "answer": 2,
-    "explanation": "json 只支持 dict、list、str、数值、bool 和 None，set 会抛 TypeError；需要先转成 list 或 sorted 后的列表。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "直接执行 `json.dumps(datetime.now())` 会怎样？",
-    "options": [
-      "输出 ISO 8601 字符串",
-      "输出 Unix 时间戳数字",
-      "输出 null",
-      "抛出 TypeError，datetime 不可序列化"
-    ],
-    "answer": 3,
-    "explanation": "datetime 不是 JSON 原生类型，会抛 TypeError；常见做法是传 `default=str` 或先调用 `isoformat()`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`datetime.now()`（未传时区参数）返回的是什么？",
-    "options": [
-      "不带 tzinfo 的 naive 本地时间",
-      "带 UTC 时区信息的 aware 时间",
-      "带本地时区信息的 aware 时间",
-      "UTC 时间但 tzinfo 为 None"
-    ],
-    "answer": 0,
-    "explanation": "`datetime.now()` 返回 naive 对象，表示本地时间但不带时区；要 aware 应写成 `datetime.now(timezone.utc)`。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime.now() - datetime.now(timezone.utc)` 会怎样？",
-    "options": [
-      "返回本地与 UTC 的时差",
-      "抛出 TypeError，aware 与 naive 不能相减",
-      "把左边当作 UTC 后返回时差",
-      "返回 NotImplemented"
-    ],
-    "answer": 1,
-    "explanation": "aware 与 naive 不能直接相减，会抛 TypeError；需先统一时区再运算。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`datetime(2024, 3, 5, 14, 7).strftime('%Y-%m-%d %H:%M')` 输出什么？",
-    "options": [
-      "2024-3-5 14:7",
-      "2024-03-05 2:07 PM",
-      "2024-03-05 14:07",
-      "24-03-05 14:07"
-    ],
-    "answer": 2,
-    "explanation": "`%Y` 是四位年，`%m`、`%d`、`%H`、`%M` 都补零到两位；`%y` 才是两位年。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime.strptime('2024-03-05 14:07', '%Y-%m-%d %H:%M')` 返回什么？",
-    "options": [
-      "原样返回输入字符串",
-      "`date(2024, 3, 5)` 对象",
-      "Unix 时间戳数字",
-      "对应的 naive datetime 对象"
-    ],
-    "answer": 3,
-    "explanation": "`strptime` 按格式解析成 datetime，且默认返回 naive 对象；格式不匹配会抛 ValueError，而不是返回原字符串。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime(2024, 1, 1).timestamp()` 的行为是？",
-    "options": [
-      "按本地时区解释该 naive 时间再换算成时间戳",
-      "总是按 UTC 解释该 naive 时间",
-      "按 Python 安装时的固定时区解释，与 TZ 环境变量无关",
-      "传入 naive 对象会抛 TypeError"
-    ],
-    "answer": 0,
-    "explanation": "naive datetime 的 `timestamp()` 依赖本地时区（包括 TZ 环境变量），换机器结果可能不同；要确定语义应使用 aware 对象。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`datetime(2024, 1, 31) + timedelta(days=1)` 的结果是？",
-    "options": [
-      "2024-01-32",
-      "2024-02-01 00:00:00",
-      "报错，1 月 31 日不能加一天",
-      "2024-01-31 00:00:01"
-    ],
-    "answer": 1,
-    "explanation": "timedelta 与 datetime 相加会做真实日期进位，1 月 31 日加一天是 2 月 1 日。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "关于 `datetime.date` 与 `datetime.time`，正确的说法是？",
-    "options": [
-      "date 带时分秒，time 带年月日",
-      "两者都带完整的年月日时分秒",
-      "date 只含年月日，time 只含时分秒，两者不能直接相减",
-      "date 是 datetime 的别名，两者完全等价"
-    ],
-    "answer": 2,
-    "explanation": "date 与 time 分别只含日期和时间部分，二者不能直接相减；需要时可用 `datetime.combine` 组合。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`d = defaultdict(int); d['x'] += 1` 执行后 d 的内容是？",
-    "options": [
-      "抛出 `KeyError`",
-      "`{'x': None}`",
-      "`{'x': 0}`",
-      "`{'x': 1}`"
-    ],
-    "answer": 3,
-    "explanation": "`defaultdict(int)` 在键缺失时先插入默认值 0，再执行 `+= 1`；普通 dict 同样写法才会抛 KeyError。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Counter('abracadabra').most_common(1)` 返回什么？",
-    "options": [
-      "`[('a', 5)]`",
-      "`('a', 5)`",
-      "`['a']`",
-      "`{'a': 5}`"
-    ],
-    "answer": 0,
-    "explanation": "`most_common(n)` 返回按次数降序的元组列表，n=1 时仍是列表；a 在 abracadabra 中出现 5 次。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`c = Counter('ab'); c['z']` 的返回值和副作用是？",
-    "options": [
-      "抛出 KeyError",
-      "返回 0，且不会把 z 加入计数器",
-      "返回 0，并把 z 加入计数器",
-      "返回 None，并把 z 加入计数器"
-    ],
-    "answer": 1,
-    "explanation": "`Counter.__missing__` 对缺失键返回 0 且不写入，这与 `defaultdict(int)` 会插入键不同。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`d = deque([1, 2, 3], maxlen=3); d.appendleft(0)` 之后 d 是？",
-    "options": [
-      "`deque([1, 2, 3, 0])`",
-      "`deque([0, 1, 2, 3])`",
-      "`deque([0, 1, 2])`",
-      "`deque([2, 3, 0])`"
-    ],
-    "answer": 2,
-    "explanation": "deque 满员时 `appendleft` 从右端挤掉元素，所以 3 被丢弃；`append` 才是从左端丢弃。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.dumps({'a': [1, 2]}, indent=2)` 的输出格式是？",
-    "options": [
-      "单行紧凑 JSON，无空格",
-      "多行 JSON，每层缩进两个制表符",
-      "多行 JSON，末尾自动补换行符",
-      "多行 JSON，每层缩进两个空格，末尾无换行符"
-    ],
-    "answer": 3,
-    "explanation": "indent 指定后输出会换行缩进且不加末尾换行；要紧凑输出可用 `separators=(',', ':')`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`OrderedDict([('a', 1), ('b', 2)]) == OrderedDict([('b', 2), ('a', 1)])` 的结果是？",
-    "options": [
-      "False，OrderedDict 比较时考虑顺序",
-      "True，只要键值相同就相等",
-      "抛出 TypeError，两者不可比较",
-      "True，比较前会自动按键排序"
-    ],
-    "answer": 0,
-    "explanation": "两个 OrderedDict 之间的 == 是顺序敏感的；但它与普通 dict 比较时只看键值，顺序不影响。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`list(itertools.chain([1, 2], [3]))` 的结果是？",
-    "options": [
-      "`[[1, 2], [3]]`",
-      "`[1, 2, 3]`",
-      "`[(1, 3), (2, 3)]`",
-      "`[1, 2, [3]]`"
-    ],
-    "answer": 1,
-    "explanation": "`chain` 把多个可迭代对象串联展开成一维序列，不会保留子列表结构。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`list(itertools.islice(range(10), 2, 5))` 的结果是？",
-    "options": [
-      "`[0, 1, 2]`",
-      "`[2, 3, 4, 5]`",
-      "`[2, 3, 4]`",
-      "`[3, 4]`"
-    ],
-    "answer": 2,
-    "explanation": "`islice(iterable, start, stop)` 的 stop 是排他的，取下标 2、3、4；它也不接受负数下标。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`[(k, list(g)) for k, g in itertools.groupby([1, 1, 2, 1])]` 的结果是？",
-    "options": [
-      "`[(1, [1, 1, 1]), (2, [2])]`",
-      "`[(1, [1, 1]), (2, [2, 1])]`",
-      "抛出 ValueError，要求输入有序",
-      "`[(1, [1, 1]), (2, [2]), (1, [1])]`"
-    ],
-    "answer": 3,
-    "explanation": "`groupby` 只合并相邻的相同键，不会全局聚合；要得到 `[(1, [1, 1, 1]), (2, [2])]` 必须先 sorted。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`list(itertools.product('ab', repeat=2))` 有几项？",
-    "options": [
-      "4 项",
-      "2 项",
-      "3 项",
-      "无限多，product 是无限迭代器"
-    ],
-    "answer": 0,
-    "explanation": "`product` 是有限笛卡尔积，两个位置各 2 种选择得 4 项；`count` 与 `cycle` 才是无限迭代器。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "关于 `itertools.tee(it, 2)`，正确的说法是？",
-    "options": [
-      "把 it 复制成两个互相独立的有限列表",
-      "返回两个独立迭代器，内部缓存已消费元素",
-      "要求 it 已被 list 化，否则报错",
-      "返回的两个迭代器共享同一个游标"
-    ],
-    "answer": 1,
-    "explanation": "`tee` 返回 n 个独立迭代器，并缓存已消费元素以便各自读取；之后不应再使用原迭代器。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`list(itertools.zip_longest([1, 2], 'ab'))` 的结果是？",
-    "options": [
-      "`[(1, 'a')]`",
-      "`[(1, 'a'), (2, None)]`",
-      "`[(1, 'a'), (2, 'b')]`",
-      "抛出异常，要求两个可迭代对象长度相同"
-    ],
-    "answer": 2,
-    "explanation": "长度相同时 `zip_longest` 与 `zip` 结果一致，只有长度不同才用 `fillvalue`（默认 None）补齐。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "未做任何配置时，Python 日志的默认输出级别阈值是？",
-    "options": [
-      "DEBUG",
-      "INFO",
-      "ERROR",
-      "WARNING"
-    ],
-    "answer": 3,
-    "explanation": "根 logger 默认级别是 WARNING，因此默认情况下 INFO 与 DEBUG 记录不会输出。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "不传 force 时连续两次调用 `logging.basicConfig(level=logging.DEBUG)`，第二次会怎样？",
-    "options": [
-      "不生效，因为根 logger 已有 handler",
-      "覆盖第一次配置",
-      "抛出 RuntimeError",
-      "追加一个 StreamHandler 导致日志重复"
-    ],
-    "answer": 0,
-    "explanation": "`basicConfig` 只在根 logger 没有 handler 时生效，第二次调用直接返回；要重新配置需传 force=True。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "把某个 logger 的 `propagate` 设为 False 的效果是？",
-    "options": [
-      "该 logger 不再输出任何日志",
-      "消息不再向父 logger 的 handler 传递",
-      "消息只输出到文件 handler",
-      "自动把级别提升为 WARNING"
-    ],
-    "answer": 1,
-    "explanation": "`propagate=False` 只阻止记录向祖先 logger 传播，自己的 handler 照样输出，并不是关闭日志的开关。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`os.path.splitext('archive.tar.gz')` 返回什么？",
-    "options": [
-      "`('archive.tar', '.gz')`",
-      "`('archive', '.tar.gz')`",
-      "`('archive.tar', 'gz')`",
-      "`('archive', '.tar')`"
-    ],
-    "answer": 0,
-    "explanation": "`splitext` 只在最后一个点处切分，扩展名带点；要拆出全部后缀可用 `Path.suffixes` 或多次调用。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`os.path.basename('/a/b/c.txt')` 与 `os.path.dirname('/a/b/c.txt')` 分别是？",
-    "options": [
-      "'/a/b' 与 'c.txt'",
-      "'c.txt' 与 '/a/b'",
-      "'c.txt' 与 '/a/b/'",
-      "'/a/b/c.txt' 与 '/a'"
-    ],
-    "answer": 1,
-    "explanation": "`basename` 取最后一段，`dirname` 取前面的目录部分，两者都不检查路径是否真实存在。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "在 POSIX 系统上，`os.path.join('data', '/etc/passwd')` 返回什么？",
-    "options": [
-      "data/etc/passwd",
-      "报错，不允许拼接绝对路径",
-      "/etc/passwd",
-      "data//etc/passwd"
-    ],
-    "answer": 2,
-    "explanation": "`os.path.join` 遇到绝对路径段会丢弃前面的段；想让 /etc/passwd 作为子路径，需要先去掉开头的斜杠。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`os.path.exists('link')` 对指向不存在目标的符号链接返回什么？",
-    "options": [
-      "返回 True",
-      "抛出 OSError",
-      "返回 None",
-      "返回 False，因为 exists 会跟随链接检查目标"
-    ],
-    "answer": 3,
-    "explanation": "`exists` 会跟随符号链接看目标是否存在，悬空链接返回 False；判断链接自身要用 `lexists`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`os.path.abspath` 与 `os.path.realpath` 的区别是？",
-    "options": [
-      "abspath 只做绝对化与规范化，realpath 还会解析符号链接",
-      "abspath 会解析符号链接，realpath 不会",
-      "两者完全等价，realpath 只是更慢的别名",
-      "realpath 只接受已存在的路径"
-    ],
-    "answer": 0,
-    "explanation": "`abspath` 基于 cwd 拼接并规范化 ..，不跟随符号链接；`realpath` 会解析链接目标。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Path('data') / '/etc'` 得到什么？",
-    "options": [
-      "`Path('data/etc')`",
-      "`Path('/etc')`，右侧绝对路径会替换左边",
-      "报错，右侧不能是绝对路径",
-      "`Path('data//etc')`"
-    ],
-    "answer": 1,
-    "explanation": "pathlib 的 `/` 与 `os.path.join` 一致，右侧绝对路径会替换左边；想拼成子路径要先去掉右侧开头的斜杠。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`Path('report.txt').with_suffix('.md')` 返回什么？",
-    "options": [
-      "`Path('report.txt.md')`",
-      "`Path('report.txt')`，with_suffix 只对已存在的文件生效",
-      "`Path('report.md')`",
-      "报错，因为 with_suffix 要求文件已存在"
-    ],
-    "answer": 2,
-    "explanation": "`with_suffix` 替换最后一个后缀并返回新 Path，不要求文件存在；要追加后缀可用 `with_name`。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`p.glob('*.py')` 与 `p.rglob('*.py')` 的区别是？",
-    "options": [
-      "glob 返回列表，rglob 返回生成器",
-      "rglob 只匹配目录，glob 只匹配文件",
-      "两者等价，rglob 是旧版别名",
-      "glob 只匹配当前层，rglob 递归匹配所有子目录"
-    ],
-    "answer": 3,
-    "explanation": "`rglob` 等价于递归 glob，两者都返回惰性生成器；`glob` 不会进入子目录。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Path('a/b/c').mkdir(parents=True, exist_ok=True)` 的作用是？",
-    "options": [
-      "逐级创建缺失的父目录，已存在时也不报错",
-      "只创建最后一级 c，父目录必须已存在",
-      "等价于 touch，还会创建空文件",
-      "删除路径后重建目录树"
-    ],
-    "answer": 0,
-    "explanation": "`parents=True` 补齐父目录，`exist_ok=True` 容忍已存在；少任何一个都可能在边界场景抛错。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Path('out.txt').write_text('hello')` 的返回值是？",
-    "options": [
-      "None",
-      "写入的字符数 5",
-      "写入的字节数 5",
-      "目标 Path 对象"
-    ],
-    "answer": 1,
-    "explanation": "`write_text` 返回写入的字符数，不是字节数；它默认使用 locale 编码，写中文建议显式 utf-8。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`Path('a/../b').resolve()` 返回什么？",
-    "options": [
-      "原样返回 `Path('a/../b')`",
-      "只删掉 .. 但保留相对路径",
-      "绝对路径，并规范化 ..、解析符号链接",
-      "绝对路径，但不解析符号链接"
-    ],
-    "answer": 2,
-    "explanation": "`resolve()` 转成绝对路径并解析 .. 与符号链接（默认允许路径不存在）；只做字符串规范化可用 normpath。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.loads(json.dumps((1, 2)))` 返回什么？",
-    "options": [
-      "元组 (1, 2)",
-      "字符串 '(1, 2)'",
-      "报错，元组不可序列化",
-      "列表 [1, 2]"
-    ],
-    "answer": 3,
-    "explanation": "序列化时元组被写成 JSON 数组，反序列化得到 list，类型无法往返保持。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.dumps({'b': 1, 'a': 2}, sort_keys=True)` 输出的键顺序是？",
-    "options": [
-      "a 在前，b 在后",
-      "b 在前，a 在后",
-      "按键值大小排序",
-      "报错，dict 键不可排序"
-    ],
-    "answer": 0,
-    "explanation": "`sort_keys=True` 按键名升序输出，与插入顺序无关；不加时按 dict 插入顺序。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "用 `json.loads` 解析一段同一键出现两次的 JSON 对象（a 先为 1、后为 2），结果是？",
-    "options": [
-      "保留第一个值 1",
-      "保留后一个值 2，重复键被覆盖",
-      "合并成数组 [1, 2]",
-      "抛出 JSONDecodeError，不允许重复键"
-    ],
-    "answer": 1,
-    "explanation": "标准 json 解析遇到重复键时后值覆盖前值且不报错，键唯一性得靠生成方保证。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.loads(s, object_hook=fn)` 中 fn 会在什么时候被调用？",
-    "options": [
-      "只在顶层对象解析完成时调用一次",
-      "只在遇到数组时调用",
-      "每个 JSON 对象解码成 dict 时都会被调用，返回值替换该 dict",
-      "解析失败时作为兜底回调"
-    ],
-    "answer": 2,
-    "explanation": "`object_hook` 对每个解析出的 JSON 对象调用，返回值替换该 dict；子对象的结果会先进入父 dict。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`json.dumps(float('nan'))` 的输出是？",
-    "options": [
-      "抛出 ValueError",
-      "null",
-      "`0.0`",
-      "NaN，因为默认 allow_nan=True"
-    ],
-    "answer": 3,
-    "explanation": "默认 allow_nan=True 会输出 NaN，但这不是合法 JSON；严格场景应传 allow_nan=False，此时抛 ValueError。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`json.loads('42')` 返回的对象类型是？",
-    "options": [
-      "`int`",
-      "`str`",
-      "`float`",
-      "抛出 JSONDecodeError"
-    ],
-    "answer": 0,
-    "explanation": "JSON 顶层允许标量，`loads('42')` 把无引号数字解析成 int；带引号的 '42' 才会得到 str。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`json.dumps(obj, default=str)` 中 default 的作用是？",
-    "options": [
-      "为缺失的键提供默认值",
-      "遇到不可序列化对象时调用它得到可序列化值",
-      "指定反序列化时的默认编码",
-      "设置所有值的默认类型"
-    ],
-    "answer": 1,
-    "explanation": "`default` 只在遇到 json 不认识的类型时调用，比如把 datetime 转成字符串；它不影响反序列化方向。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`datetime.utcnow()` 返回对象的 tzinfo 是？",
-    "options": [
-      "timezone.utc",
-      "本地时区对象",
-      "None，表示 naive 的 UTC 时间",
-      "报错，3.10 已移除该函数"
-    ],
-    "answer": 2,
-    "explanation": "`utcnow()` 返回 naive 对象，时间值是 UTC 但 tzinfo 为 None，容易与本地时间混用；推荐 `datetime.now(timezone.utc)`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`datetime.now(timezone.utc).tzinfo` 的值是？",
-    "options": [
-      "None",
-      "本地时区的 timezone 对象",
-      "字符串 'UTC'",
-      "timezone.utc"
-    ],
-    "answer": 3,
-    "explanation": "传 `timezone.utc` 得到 aware 对象，tzinfo 属性就是 `timezone.utc`，偏移量为 0。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime(2024, 3, 5).replace(year=2025)` 返回什么？",
-    "options": [
-      "2025-03-05 00:00:00 的新对象",
-      "原地把原对象改成 2025 年",
-      "date(2025, 3, 5)",
-      "报错，replace 只能用于字符串"
-    ],
-    "answer": 0,
-    "explanation": "datetime 不可变，`replace` 返回修改了指定字段的新对象，原对象保持不变。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime.time(14, 7).hour` 的值是？",
-    "options": [
-      "`14.0`",
-      "`14`",
-      "`7`",
-      "属性不存在，time 对象没有 hour"
-    ],
-    "answer": 1,
-    "explanation": "`time` 对象有 hour、minute 等属性，hour 是整数 14；7 是 minute 的值。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime.fromtimestamp(0)` 在 UTC+8 的机器上返回什么？",
-    "options": [
-      "1970-01-01 00:00:00 的 naive UTC 时间",
-      "1970-01-01 08:00:00 且带 UTC 时区",
-      "1970-01-01 08:00:00 的 naive 本地时间",
-      "报错，时间戳必须大于 0"
-    ],
-    "answer": 2,
-    "explanation": "`fromtimestamp` 按本地时区解释时间戳并返回 naive 本地时间；要 UTC 应再传 `timezone.utc`。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`datetime.strptime('2024/03/05', '%Y-%m-%d')` 会怎样？",
-    "options": [
-      "自动识别斜杠并返回日期",
-      "返回 None",
-      "返回 2024-03-05，但忽略分隔符差异",
-      "抛出 ValueError，格式与输入不匹配"
-    ],
-    "answer": 3,
-    "explanation": "`strptime` 要求格式串与输入严格匹配，斜杠与短横线不一致会抛 ValueError。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`datetime(2024, 1, 1, tzinfo=timezone.utc).timestamp()` 相比同一时刻的 naive 本地时间 `.timestamp()` 有何不同？",
-    "options": [
-      "aware 版本按自身 utcoffset 计算，与机器时区无关",
-      "两者结果在任何机器上都完全相同",
-      "aware 版本会抛 TypeError",
-      "aware 版本按本地时区计算"
-    ],
-    "answer": 0,
-    "explanation": "aware datetime 的 timestamp 用自身 utcoffset 计算，naive 才依赖本地时区；两者只在 UTC 机器上碰巧相等。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`timedelta(hours=1.5).total_seconds()` 的值是？",
-    "options": [
-      "`90.0`",
-      "`5400.0`",
-      "`5400000.0`",
-      "`1.5`"
-    ],
-    "answer": 1,
-    "explanation": "`total_seconds()` 把天、秒、微秒折算成总秒数，1.5×3600=5400；它不是只返回 seconds 字段。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`datetime(2024, 1, 1).strftime('%Y-%m-%d %H:%M:%S%z')` 中 %z 的输出是？",
-    "options": [
-      "+0800，即本地时区偏移",
-      "报错，naive datetime 不能用 %z",
-      "空字符串",
-      "字符 Z，表示 UTC"
-    ],
-    "answer": 2,
-    "explanation": "naive 对象没有 tzinfo，`%z` 输出空字符串；要输出偏移需使用 aware datetime。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`P = namedtuple('P', 'x y'); P(1, 2)._replace(x=10)` 返回什么？",
-    "options": [
-      "原地把 x 改成 10，返回 None",
-      "元组 (10, 2)",
-      "报错，namedtuple 不支持修改",
-      "新的 P(x=10, y=2) 对象"
-    ],
-    "answer": 3,
-    "explanation": "`_replace` 返回替换字段后的新实例，原对象不变；namedtuple 本身不可变。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`os.path.split('/a/b/c.txt')` 返回什么？",
-    "options": [
-      "('/a/b', 'c.txt')",
-      "('/a', 'b/c.txt')",
-      "('c.txt', '/a/b')",
-      "('/a/b/c', '.txt')"
-    ],
-    "answer": 0,
-    "explanation": "`split` 按最后一个分隔符拆成目录部分与末段；拆扩展名要用 `splitext`。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`od = OrderedDict(a=1, b=2, c=3); od.move_to_end('a')` 之后 `list(od)` 是？",
-    "options": [
-      "['a', 'b', 'c']",
-      "['b', 'c', 'a']",
-      "['b', 'a', 'c']",
-      "['c', 'b', 'a']"
-    ],
-    "answer": 1,
-    "explanation": "`move_to_end` 默认把键移到末尾，last=False 才移到开头，它原地修改并返回 None。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "频繁从头部弹出元素时，为什么常选 `collections.deque` 而不是 list？",
-    "options": [
-      "deque 会自动对元素排序",
-      "deque 的 pop() 比 list 快",
-      "deque.popleft() 是 O(1)，list 的 pop(0) 是 O(n)",
-      "list 的 pop(0) 已被移除"
-    ],
-    "answer": 2,
-    "explanation": "list 在头部删除要移动后面所有元素，是 O(n)；deque 两端操作都是 O(1)，但随机下标访问较慢。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`P = namedtuple('P', 'x y'); P(1, 2)._asdict()` 返回什么？",
-    "options": [
-      "P(x=1, y=2)",
-      "(1, 2)",
-      "[('x', 1), ('y', 2)]",
-      "{'x': 1, 'y': 2}"
-    ],
-    "answer": 3,
-    "explanation": "`_asdict()` 返回字段名到值的普通 dict（3.8 起），方便直接序列化。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`d = {}; d.setdefault('k', []).append(1)` 之后 d 的内容是？",
-    "options": [
-      "抛出 KeyError",
-      "{'k': []}，append 作用在临时列表上",
-      "{'k': [1]}，但下次访问会覆盖",
-      "{'k': [1]}"
-    ],
-    "answer": 3,
-    "explanation": "`setdefault` 在键缺失时插入默认值并返回它，随后 append 修改的就是 dict 里的列表；用 `d['k']` 取缺失键才会 KeyError。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`list(itertools.chain.from_iterable(['ab', 'cd']))` 的结果是？",
-    "options": [
-      "`['a', 'b', 'c', 'd']`",
-      "`['ab', 'cd']`",
-      "`[('a', 'b'), ('c', 'd')]`",
-      "`['abcd']`"
-    ],
-    "answer": 0,
-    "explanation": "`from_iterable` 等价于 `chain(*seq)`，把每个子可迭代对象展开；要保留字符串本身用普通 list 转换。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`itertools.cycle('ab')` 产生的序列是？",
-    "options": [
-      "元素 a 与 b 各出现一次后停止",
-      "元素 a、b 交替出现且无限循环",
-      "元素 a、a、b、b 依次出现后停止",
-      "字符串 ab 的无限重复副本"
-    ],
-    "answer": 1,
-    "explanation": "`cycle` 会缓存元素后无限重复，必须配 islice 或 break 才能停。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`list(itertools.islice(itertools.count(10, 5), 3))` 的结果是？",
-    "options": [
-      "`[10, 11, 12]`",
-      "`[5, 10, 15]`",
-      "`[10, 15, 20]`",
-      "`[10, 5, 0]`"
-    ],
-    "answer": 2,
-    "explanation": "`count(start, step)` 从 10 开始每次加 5，取 3 个得 10、15、20。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`{k: list(g) for k, g in itertools.groupby(['b', 'a', 'b'])}` 的结果是？",
-    "options": [
-      "`{'b': ['b', 'b'], 'a': ['a']}`",
-      "`{'b': ['b'], 'a': ['a'], 'b': ['b']}`（重复键都保留）",
-      "抛出异常，groupby 要求输入有序",
-      "`{'b': ['b'], 'a': ['a']}`"
-    ],
-    "answer": 3,
-    "explanation": "`groupby` 只合并相邻相同键，最后的 b 单独成组并在 dict 推导中覆盖前面的 b；先 sorted 才能全局聚合。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "在 logger 名称层级中，`logging.getLogger('app.db.conn')` 的直接上级是？",
-    "options": [
-      "`logging.getLogger('app.db')`",
-      "根 logger，因为层级只有一层",
-      "`logging.getLogger('conn')`",
-      "没有上级，必须手动指定父 logger"
-    ],
-    "answer": 0,
-    "explanation": "logger 名称用点分层，`app.db.conn` 的上级是 `app.db`，再往上是 `app` 与 root。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "父 logger 级别为 WARNING，子 logger 从未设置级别，子 logger 的 `info()` 会输出吗？",
-    "options": [
-      "会，子 logger 默认没有级别限制",
-      "不会，有效级别继承自父级的 WARNING",
-      "会，只有根 logger 的级别才影响输出",
-      "抛出异常，子 logger 必须先 setLevel"
-    ],
-    "answer": 1,
-    "explanation": "未设置级别（NOTSET）的 logger 会向上继承有效级别，父级 WARNING 会过滤掉 INFO。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "在 except 块里执行 `logger.error('失败', exc_info=True)` 的作用是？",
-    "options": [
-      "只输出字符串 失败，异常被吞掉",
-      "把异常重新抛出到上层",
-      "在日志记录中附上当前异常的 traceback",
-      "把异常对象转成 JSON 写入日志"
-    ],
-    "answer": 2,
-    "explanation": "`exc_info=True` 把当前异常的 traceback 附到日志记录，formatter 含异常信息时才会显示，异常流本身不变。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "要让日志同时输出到控制台和文件，正确做法是？",
-    "options": [
-      "调用两次 `logging.basicConfig(filename=...)`",
-      "把两个文件名传给 `basicConfig(filename=...)`",
-      "设置 `logger.propagate = True`",
-      "创建两个 Handler，各自 setFormatter，再 addHandler"
-    ],
-    "answer": 3,
-    "explanation": "一个 logger 可挂多个 handler，格式由各自 Formatter 决定；basicConfig 只在首次调用时生效，不会追加第二个 handler。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`logger.debug('x=%s', big_obj)` 相比 `logger.debug(f'x={big_obj}')` 的优势是？",
-    "options": [
-      "只有级别开启时才格式化，避免无谓开销",
-      "前者一定会写入文件",
-      "后者会抛异常，f-string 不能用于日志",
-      "前者会自动转义百分号"
-    ],
-    "answer": 0,
-    "explanation": "logging 的 %s 参数延迟到真正输出时才格式化；f-string 在调用前就拼好，日志被过滤时也付出了代价。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "模块里写 `logger = logging.getLogger(__name__)` 的主要好处是？",
-    "options": [
-      "日志会自动写入当前目录下的文件",
-      "logger 名与模块路径一致，便于按模块配置和过滤",
-      "可以绕过日志级别限制",
-      "保证日志不会被重复输出"
-    ],
-    "answer": 1,
-    "explanation": "`__name__` 让 logger 名与模块路径对应，便于按模块配置和继承；它不改变输出目的地。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`Optional[int]` 等价于？",
-    "options": [
-      "`int` 本身",
-      "`Union[None]`",
-      "`Union[int, None]`",
-      "一个可选的 int 关键字参数"
-    ],
-    "answer": 2,
-    "explanation": "`Optional[int]` 就是 `Union[int, None]`，表示可为 int 或 None，不是“可以不传”的意思。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`def f(xs: List[int]) -> None:` 在运行时接收到 `List[str]` 实参会怎样？",
-    "options": [
-      "自动把字符串转成整数",
-      "抛出 TypeError",
-      "抛出 ValueError",
-      "不会检查，类型注解只用于静态检查工具"
-    ],
-    "answer": 3,
-    "explanation": "类型注解运行时不做校验，函数照常执行；mypy 等静态工具才会报错。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`typing.Any` 的含义是？",
-    "options": [
-      "与任意类型都兼容，静态检查器不做约束",
-      "等价于 object，只能调用 object 的方法",
-      "表示空值 None",
-      "只能在函数返回值上使用"
-    ],
-    "answer": 0,
-    "explanation": "`Any` 关闭类型检查，可与任意类型互赋；`object` 只允许通用操作。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`T = TypeVar('T')` 的作用是？",
-    "options": [
-      "创建一个运行时可变的全局变量",
-      "声明类型变量，让泛型函数在各调用处绑定具体类型",
-      "把变量 T 声明为 int 与 str 的联合",
-      "定义一个新的子类"
-    ],
-    "answer": 1,
-    "explanation": "`TypeVar` 用于表达泛型关系，例如 `def first(xs: List[T]) -> T`，只在类型层面生效。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`typing.Protocol` 的主要用途是？",
-    "options": [
-      "定义只能被继承一次的抽象基类",
-      "在运行时强制检查对象实现了哪些方法",
-      "支持结构化子类型：方法签名匹配即视为符合协议",
-      "替代 @dataclass 自动生成 __init__"
-    ],
-    "answer": 2,
-    "explanation": "`Protocol` 按结构判断兼容性，不要求显式继承；默认也不做运行时校验。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "`Union[int, str]` 与 `Union[str, int]` 的关系是？",
-    "options": [
-      "前者是后者的子类型",
-      "两者在运行时无法比较",
-      "后者是非法写法，顺序必须按声明",
-      "两者相等，参数顺序不影响含义"
-    ],
-    "answer": 3,
-    "explanation": "Union 是无序集合语义，参数顺序不影响相等性，重复参数会去重。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`Vector = List[float]` 之后，Vector 是什么？",
-    "options": [
-      "可继续用于注解的类型别名，等价于 `List[float]`",
-      "运行时校验元素为 float 的 list 子类",
-      "一个需要实例化的类",
-      "语法错误，不能用赋值定义类型"
-    ],
-    "answer": 0,
-    "explanation": "这只是类型别名，方便注解复用，运行时既不校验元素类型也不能实例化。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "默认情况下 `@pytest.fixture` 定义的 fixture 作用域是？",
-    "options": [
-      "整个测试会话",
-      "每个测试函数一次",
-      "每个测试模块一次",
-      "只在第一个使用它的测试里执行"
-    ],
-    "answer": 1,
-    "explanation": "fixture 默认 scope 是 function，每个用例重建；要共享可改 module、session 等。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`@pytest.mark.parametrize('x, y', [(1, 2), (3, 4)])` 会让测试函数运行几次？",
-    "options": [
-      "1 次，参数是一个列表",
-      "4 次",
-      "2 次，每次一组参数",
-      "0 次，需要显式调用"
-    ],
-    "answer": 2,
-    "explanation": "每个参数组合生成一个独立用例，这里两组参数跑 2 次，失败会分别报告。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "要断言 `int('abc')` 会抛 ValueError，pytest 中正确的写法是？",
-    "options": [
-      "`assert raises(ValueError, int, 'abc')`",
-      "`with pytest.raises(int('abc')):` 再 assert ValueError",
-      "`pytest.raises(ValueError, int('abc'))`",
-      "`with pytest.raises(ValueError): int('abc')`"
-    ],
-    "answer": 3,
-    "explanation": "`pytest.raises` 作上下文管理器时异常必须在 with 块内抛出；直接把 `int('abc')` 当参数传入会提前抛错。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "关于 conftest.py，正确的说法是？",
-    "options": [
-      "pytest 自动发现其中的 fixture 和钩子，测试文件无需 import 它",
-      "必须被测试模块 import 后其中的 fixture 才可用",
-      "只能放在项目根目录，子目录中的会被忽略",
-      "其中的 fixture 只能在同一个文件里使用"
-    ],
-    "answer": 0,
-    "explanation": "conftest.py 按目录层级自动加载，fixture 对同目录及子目录测试可见，不需要 import。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "测试中想临时替换 `os.getcwd` 的返回值，推荐使用哪个 fixture？",
-    "options": [
-      "tmp_path",
-      "monkeypatch",
-      "capsys",
-      "request"
-    ],
-    "answer": 1,
-    "explanation": "`monkeypatch.setattr(os, 'getcwd', ...)` 会在测试结束后自动还原；tmp_path 只提供临时目录。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "pytest 的 assert 重写带来的好处是？",
-    "options": [
-      "让 assert 在运行时被禁用",
-      "把 assert 变成异常捕获",
-      "失败时展示表达式中各子表达式的实际值",
-      "自动重试失败的断言"
-    ],
-    "answer": 2,
-    "explanation": "pytest 重写测试模块中的 assert，失败时补充中间值，不改变断言语义。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "比较浮点结果 `0.1 + 0.2` 与 0.3，pytest 推荐的断言写法是？",
-    "options": [
-      "`assert abs(0.1 + 0.2 - 0.3) == 0`",
-      "`assert 0.1 + 0.2 == 0.3`",
-      "`assert int(0.1 + 0.2) == int(0.3)`",
-      "`assert 0.1 + 0.2 == pytest.approx(0.3)`"
-    ],
-    "answer": 3,
-    "explanation": "浮点误差让直接 == 失败，`pytest.approx` 用容差比较；abs(...) == 0 同样会被误差坑到。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "`@pytest.fixture(scope='module')` 的效果是？",
-    "options": [
-      "同一模块内所有用例共享同一个 fixture 实例",
-      "整个测试会话共享一个实例",
-      "每个测试函数重新创建",
-      "只对模块里第一个用例生效，之后不可用"
-    ],
-    "answer": 0,
-    "explanation": "scope='module' 在一个模块内只执行一次；session 才是整个会话级共享。",
-    "difficulty": "medium"
-  },
-  {
-    "q": "pytest 默认会收集哪些测试文件？",
-    "options": [
-      "任意 .py 文件",
-      "test_*.py 或 *_test.py 形式的文件",
-      "只有 tests.py",
-      "只有以 _test 结尾的目录"
-    ],
-    "answer": 1,
-    "explanation": "默认收集 test_*.py 与 *_test.py，不是任意 .py 文件。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "`if __name__ == '__main__':` 包住的代码在模块被 import 时？",
-    "options": [
-      "照样执行",
-      "抛出异常",
-      "不执行，只有直接运行该文件时才执行",
-      "只执行第一行"
-    ],
-    "answer": 2,
-    "explanation": "直接运行时 `__name__` 是 '__main__'，被 import 时是模块名，所以这段代码只在直接运行时执行。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "运行 `python app.py a b` 时，`sys.argv` 是？",
-    "options": [
-      "`['a', 'b']`",
-      "`['python', 'app.py', 'a', 'b']`",
-      "`('app.py', 'a', 'b')`",
-      "`['app.py', 'a', 'b']`"
-    ],
-    "answer": 3,
-    "explanation": "`sys.argv[0]` 是脚本路径，其后才是参数，类型是 list。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "运行 `python script.py` 时，`sys.path[0]` 通常是？",
-    "options": [
-      "脚本所在目录",
-      "当前工作目录",
-      "site-packages 目录",
-      "Python 安装目录下的 Lib"
-    ],
-    "answer": 0,
-    "explanation": "脚本方式运行时 `sys.path[0]` 是脚本所在目录而非 cwd；`python -m` 或 `-c` 时才是 cwd。",
-    "difficulty": "hard"
-  },
-  {
-    "q": "生成可复现的依赖清单，常用哪个命令？",
-    "options": [
-      "`pip list > requirements.txt`",
-      "`pip freeze > requirements.txt`",
-      "`pip install > requirements.txt`",
-      "`pip show > requirements.txt`"
-    ],
-    "answer": 1,
-    "explanation": "`pip freeze` 输出包名加版本号的格式，可被 `pip install -r` 复现；`pip list` 默认表格格式不便直接安装。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "关于包的 `__init__.py`，正确的说法是？",
-    "options": [
-      "每个模块文件都必须有它",
-      "它必须是空文件，不能写代码",
-      "它在导入包时执行，可用于初始化包级变量",
-      "只有 Python 2 才需要它"
-    ],
-    "answer": 2,
-    "explanation": "`__init__.py` 在包被导入时执行一次，可放初始化逻辑；3.3+ 的命名空间包可以省略它。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "创建并启用虚拟环境的常见做法是？",
-    "options": [
-      "`pip install venv` 后直接运行 python",
-      "`python -m venv` 之后无需激活，项目会自动使用",
-      "`virtualenv --global` 切换全局环境",
-      "`python -m venv .venv` 后激活 .venv/Scripts/activate（Windows）"
-    ],
-    "answer": 3,
-    "explanation": "`venv` 是标准库模块，创建后需激活或直接调用其解释器；它把依赖隔离在项目目录。",
-    "difficulty": "easy"
-  },
-  {
-    "q": "在 `pyproject.toml` 中声明运行时依赖，应写在哪一项？",
-    "options": [
-      "`[project.optional-dependencies]` 的 dev 组",
-      "`[build-system]` 的 requires",
-      "`[project]` 的 dependencies 数组",
-      "`[tool.pytest.ini_options]` 的 addopts"
-    ],
-    "answer": 2,
-    "explanation": "运行时依赖写在 `[project]` 的 dependencies；optional-dependencies 是 extras，build-system.requires 只用于构建工具。",
-    "difficulty": "hard"
-  }
+ {
+  "q": "在 Windows 上，`os.path.join('data', 'a.csv')` 的返回值是什么？",
+  "options": [
+   "data\\a.csv",
+   "data/a.csv",
+   "data//a.csv",
+   "报错：路径分隔符不合法"
+  ],
+  "answer": 0,
+  "explanation": "`os.path.join` 用当前平台的分隔符拼接，Windows 上得到反斜杠路径；正斜杠是 POSIX 平台的结果。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`os.makedirs('logs', exist_ok=True)` 在目录 logs 已存在时会怎样？",
+  "options": [
+   "抛出 FileExistsError",
+   "直接返回，不抛异常也不删目录",
+   "先删除原目录再重建",
+   "返回 False 表示已存在"
+  ],
+  "answer": 1,
+  "explanation": "`exist_ok=True` 会忽略目录已存在的情况；不加这个参数时才会抛 `FileExistsError`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 `os.listdir('data')` 的返回值，正确的说法是？",
+  "options": [
+   "返回每个条目的绝对路径",
+   "返回按文件名排序后的条目名",
+   "返回条目名，顺序由文件系统决定",
+   "只返回普通文件，忽略子目录"
+  ],
+  "answer": 2,
+  "explanation": "`os.listdir` 只返回条目名且顺序不保证，子目录也会列出；绝对路径需要自己用 `os.path.join` 拼接。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "读取可能不存在的环境变量 `HOME` 时，哪种写法不会抛异常？",
+  "options": [
+   "`os.environ['HOME']`",
+   "`os.environ.pop('HOME')`",
+   "`os.environ.fetch('HOME')`",
+   "`os.environ.get('HOME')`"
+  ],
+  "answer": 3,
+  "explanation": "`get` 对缺失键返回 None；下标访问与 `pop` 在键不存在时都会抛 `KeyError`，`fetch` 方法并不存在。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "已 `from pathlib import Path`，`Path('data') / 'raw' / 'a.csv'` 的结果是什么？",
+  "options": [
+   "`Path('data/raw/a.csv')`",
+   "字符串 `'data/raw/a.csv'`",
+   "`Path('data')`，后两段被静默忽略",
+   "报错，因为 `/` 不能连续使用多次"
+  ],
+  "answer": 0,
+  "explanation": "`/` 会逐段拼接并返回新的 Path 对象，不是字符串，也支持链式调用。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Path('report.tar.gz').name`、`.stem`、`.suffix` 依次是什么？",
+  "options": [
+   "'report.tar.gz'、'report'、'.gz'",
+   "'report.tar.gz'、'report.tar'、'.gz'",
+   "'report.tar'、'report'、'.gz'",
+   "'report.tar.gz'、'report.tar.gz'、'.tar.gz'"
+  ],
+  "answer": 1,
+  "explanation": "`name` 是完整文件名，`stem` 去掉最后一个后缀，`suffix` 只含最后的 `.gz`；要拿全部后缀得用 `suffixes`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Path('a.txt').read_text()` 未传 encoding 时使用的编码是？",
+  "options": [
+   "固定使用 UTF-8，与平台无关",
+   "固定使用 ASCII，非 ASCII 报错",
+   "由运行环境的 locale 首选编码决定",
+   "由文件开头是否存在 BOM 决定"
+  ],
+  "answer": 2,
+  "explanation": "不传编码时使用 `locale.getpreferredencoding(False)`，不同机器可能不同；工程上应显式写 `encoding='utf-8'`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "对 `p = Path('/a/b/c.txt')`，`p.parent` 与 `p.parents[0]` 的关系是？",
+  "options": [
+   "前者返回字符串，后者是 Path 对象",
+   "parents[0] 相当于再上一层，即 /a",
+   "两者都返回包含所有父目录的列表",
+   "两者都指向 /a/b，是同一个目录对象"
+  ],
+  "answer": 3,
+  "explanation": "`parents[0]` 就是紧邻的父目录，与 `parent` 等价；`parents[1]` 才再上一层。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.dumps({'name': '张三'}, ensure_ascii=False)` 与默认参数相比，区别是？",
+  "options": [
+   "中文原样输出，不做任何转义",
+   "中文被转义成 Unicode 序列",
+   "报错，中文必须额外指定编码",
+   "中文被转换成拼音再输出"
+  ],
+  "answer": 0,
+  "explanation": "`ensure_ascii=False` 保留非 ASCII 字符原样输出；默认 True 才会转成 Unicode 转义序列。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "要把 Python 对象写入已打开的文件对象 `f`，应使用哪个函数？",
+  "options": [
+   "`json.dumps(obj)`",
+   "`json.dump(obj, f)`",
+   "`json.loads(obj)`",
+   "`json.load(f)`"
+  ],
+  "answer": 1,
+  "explanation": "`json.dump` 直接写文件对象，`dumps` 只返回字符串；`load` 与 `loads` 是反序列化方向。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.dumps({'tags': {'a', 'b'}})` 会怎样？",
+  "options": [
+   "序列化成元素为 a、b 的 JSON 数组",
+   "序列化成字符串 ab，丢失集合结构",
+   "抛出 TypeError，因为 set 不可序列化",
+   "先按元素排序，再序列化成合法 JSON 数组"
+  ],
+  "answer": 2,
+  "explanation": "json 只支持 dict、list、str、数值、bool 和 None，set 会抛 TypeError；需要先转成 list 或 sorted 后的列表。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "直接执行 `json.dumps(datetime.now())` 会怎样？",
+  "options": [
+   "输出 ISO 8601 格式的日期时间字符串，可直接解析",
+   "输出该时刻对应的 Unix 时间戳数字，单位为秒",
+   "输出 null，因为 JSON 无法表示这种类型",
+   "抛出 TypeError，datetime 不可序列化"
+  ],
+  "answer": 3,
+  "explanation": "datetime 不是 JSON 原生类型，会抛 TypeError；常见做法是传 `default=str` 或先调用 `isoformat()`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`datetime.now()`（未传时区参数）返回的是什么？",
+  "options": [
+   "不带 tzinfo 的 naive 本地时间",
+   "带 UTC 时区信息的 aware 时间",
+   "带本地时区信息的 aware 时间",
+   "UTC 时间但 tzinfo 为 None"
+  ],
+  "answer": 0,
+  "explanation": "`datetime.now()` 返回 naive 对象，表示本地时间但不带时区；要 aware 应写成 `datetime.now(timezone.utc)`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime.now() - datetime.now(timezone.utc)` 会怎样？",
+  "options": [
+   "返回本地时间与 UTC 时间之间的时差，单位是秒",
+   "抛出 TypeError，aware 与 naive 不能相减",
+   "先把左边当作 UTC 时间，再返回两个时间之间的时差",
+   "返回 NotImplemented，让解释器尝试反向运算"
+  ],
+  "answer": 1,
+  "explanation": "aware 与 naive 不能直接相减，会抛 TypeError；需先统一时区再运算。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`datetime(2024, 3, 5, 14, 7).strftime('%Y-%m-%d %H:%M')` 输出什么？",
+  "options": [
+   "2024-3-5 14:7",
+   "2024-03-05 2:07 PM",
+   "2024-03-05 14:07",
+   "24-03-05 14:07"
+  ],
+  "answer": 2,
+  "explanation": "`%Y` 是四位年，`%m`、`%d`、`%H`、`%M` 都补零到两位；`%y` 才是两位年。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime.strptime('2024-03-05 14:07', '%Y-%m-%d %H:%M')` 返回什么？",
+  "options": [
+   "原样返回输入字符串，不做任何解析",
+   "`date(2024, 3, 5)` 对象",
+   "Unix 时间戳数字，单位为秒",
+   "对应的 naive datetime 对象"
+  ],
+  "answer": 3,
+  "explanation": "`strptime` 按格式解析成 datetime，且默认返回 naive 对象；格式不匹配会抛 ValueError，而不是返回原字符串。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime(2024, 1, 1).timestamp()` 的行为是？",
+  "options": [
+   "按本地时区解释该 naive 时间再换算成时间戳",
+   "总是按 UTC 解释该 naive 时间",
+   "按 Python 安装时的固定时区解释，与 TZ 环境变量无关",
+   "传入 naive 对象会抛 TypeError"
+  ],
+  "answer": 0,
+  "explanation": "naive datetime 的 `timestamp()` 依赖本地时区（包括 TZ 环境变量），换机器结果可能不同；要确定语义应使用 aware 对象。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`datetime(2024, 1, 31) + timedelta(days=1)` 的结果是？",
+  "options": [
+   "2024-01-32",
+   "2024-02-01 00:00:00",
+   "报错，1 月 31 日不能加一天",
+   "2024-01-31 00:00:01"
+  ],
+  "answer": 1,
+  "explanation": "timedelta 与 datetime 相加会做真实日期进位，1 月 31 日加一天是 2 月 1 日。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "关于 `datetime.date` 与 `datetime.time`，正确的说法是？",
+  "options": [
+   "date 带时分秒，time 带年月日，两者正好互补",
+   "两者都带完整的年月日与时分秒，字段完全相同",
+   "date 只含年月日，time 只含时分秒，两者不能直接相减",
+   "date 是 datetime 的别名，两者完全等价"
+  ],
+  "answer": 2,
+  "explanation": "date 与 time 分别只含日期和时间部分，二者不能直接相减；需要时可用 `datetime.combine` 组合。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = defaultdict(int); d['x'] += 1` 执行后 d 的内容是？",
+  "options": [
+   "抛出 `KeyError`",
+   "`{'x': None}`",
+   "`{'x': 0}`",
+   "`{'x': 1}`"
+  ],
+  "answer": 3,
+  "explanation": "`defaultdict(int)` 在键缺失时先插入默认值 0，再执行 `+= 1`；普通 dict 同样写法才会抛 KeyError。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Counter('abracadabra').most_common(1)` 返回什么？",
+  "options": [
+   "`[('a', 5)]`",
+   "`('a', 5)`",
+   "`['a']`",
+   "`{'a': 5}`"
+  ],
+  "answer": 0,
+  "explanation": "`most_common(n)` 返回按次数降序的元组列表，n=1 时仍是列表；a 在 abracadabra 中出现 5 次。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`c = Counter('ab'); c['z']` 的返回值和副作用是？",
+  "options": [
+   "抛出 KeyError",
+   "返回 0，且不会把 z 加入计数器",
+   "返回 0，并把 z 加入计数器",
+   "返回 None，并把 z 加入计数器"
+  ],
+  "answer": 1,
+  "explanation": "`Counter.__missing__` 对缺失键返回 0 且不写入，这与 `defaultdict(int)` 会插入键不同。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = deque([1, 2, 3], maxlen=3); d.appendleft(0)` 之后 d 是？",
+  "options": [
+   "`deque([1, 2, 3, 0])`",
+   "`deque([0, 1, 2, 3])`",
+   "`deque([0, 1, 2])`",
+   "`deque([2, 3, 0])`"
+  ],
+  "answer": 2,
+  "explanation": "deque 满员时 `appendleft` 从右端挤掉元素，所以 3 被丢弃；`append` 才是从左端丢弃。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.dumps({'a': [1, 2]}, indent=2)` 的输出格式是？",
+  "options": [
+   "单行紧凑 JSON，元素之间没有空格",
+   "多行 JSON，每一层缩进一个制表符",
+   "多行 JSON，输出末尾自动补一个换行符",
+   "多行 JSON，每层缩进两个空格，末尾无换行符"
+  ],
+  "answer": 3,
+  "explanation": "indent 指定后输出会换行缩进且不加末尾换行；要紧凑输出可用 `separators=(',', ':')`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`OrderedDict([('a', 1), ('b', 2)]) == OrderedDict([('b', 2), ('a', 1)])` 的结果是？",
+  "options": [
+   "False，OrderedDict 比较时考虑键的顺序",
+   "True，只要键值对相同就视为相等，与顺序无关",
+   "抛出 TypeError，因为顺序不同不能比较",
+   "True，比较前会自动按键名排序再逐项比较"
+  ],
+  "answer": 0,
+  "explanation": "两个 OrderedDict 之间的 == 是顺序敏感的；但它与普通 dict 比较时只看键值，顺序不影响。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`list(itertools.chain([1, 2], [3]))` 的结果是？",
+  "options": [
+   "`[[1, 2], [3]]`",
+   "`[1, 2, 3]`",
+   "`[(1, 3), (2, 3)]`",
+   "`[1, 2, [3]]`"
+  ],
+  "answer": 1,
+  "explanation": "`chain` 把多个可迭代对象串联展开成一维序列，不会保留子列表结构。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(itertools.islice(range(10), 2, 5))` 的结果是？",
+  "options": [
+   "`[0, 1, 2]`",
+   "`[2, 3, 4, 5]`",
+   "`[2, 3, 4]`",
+   "`[3, 4]`"
+  ],
+  "answer": 2,
+  "explanation": "`islice(iterable, start, stop)` 的 stop 是排他的，取下标 2、3、4；它也不接受负数下标。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`[(k, list(g)) for k, g in itertools.groupby([1, 1, 2, 1])]` 的结果是？",
+  "options": [
+   "[(1, [1, 1, 1]), (2, [2])]，等价于全局聚合",
+   "[(1, [1, 1]), (2, [2, 1])]，最后 1 并入 2",
+   "抛出 ValueError，因为 groupby 要求输入有序",
+   "[(1, [1, 1]), (2, [2]), (1, [1])]"
+  ],
+  "answer": 3,
+  "explanation": "`groupby` 只合并相邻的相同键，不会全局聚合；要得到 `[(1, [1, 1, 1]), (2, [2])]` 必须先 sorted。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`list(itertools.product('ab', repeat=2))` 有几项？",
+  "options": [
+   "4 项，两个位置各 2 种选择",
+   "2 项，每个位置只取一个元素",
+   "3 项，重复元素会被去重",
+   "无限多，product 是无限迭代器"
+  ],
+  "answer": 0,
+  "explanation": "`product` 是有限笛卡尔积，两个位置各 2 种选择得 4 项；`count` 与 `cycle` 才是无限迭代器。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 `itertools.tee(it, 2)`，正确的说法是？",
+  "options": [
+   "把 it 复制成两个互相独立的有限列表",
+   "返回两个独立迭代器，内部缓存已消费元素",
+   "要求 it 已被 list 化，否则报错",
+   "返回的两个迭代器共享同一个游标"
+  ],
+  "answer": 1,
+  "explanation": "`tee` 返回 n 个独立迭代器，并缓存已消费元素以便各自读取；之后不应再使用原迭代器。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`list(itertools.zip_longest([1, 2], 'ab'))` 的结果是？",
+  "options": [
+   "`[(1, 'a')]`",
+   "`[(1, 'a'), (2, None)]`",
+   "`[(1, 'a'), (2, 'b')]`",
+   "抛出异常，要求两个可迭代对象长度相同"
+  ],
+  "answer": 2,
+  "explanation": "长度相同时 `zip_longest` 与 `zip` 结果一致，只有长度不同才用 `fillvalue`（默认 None）补齐。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "未做任何配置时，Python 日志的默认输出级别阈值是？",
+  "options": [
+   "DEBUG，输出最详细的运行日志",
+   "INFO，很多项目里常用的阈值",
+   "ERROR，只输出错误及更严重的日志",
+   "WARNING，Python 的默认阈值"
+  ],
+  "answer": 3,
+  "explanation": "根 logger 默认级别是 WARNING，因此默认情况下 INFO 与 DEBUG 记录不会输出。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "不传 force 时连续两次调用 `logging.basicConfig(level=logging.DEBUG)`，第二次会怎样？",
+  "options": [
+   "不生效，因为根 logger 已有 handler",
+   "覆盖第一次配置，级别改为 DEBUG",
+   "抛出 RuntimeError，提示重复配置",
+   "追加一个 StreamHandler 导致日志重复"
+  ],
+  "answer": 0,
+  "explanation": "`basicConfig` 只在根 logger 没有 handler 时生效，第二次调用直接返回；Python 3.8+ 想重新配置可传 force=True（3.7 及更早没有该参数）。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "把某个 logger 的 `propagate` 设为 False 的效果是？",
+  "options": [
+   "该 logger 自己也不再输出任何日志",
+   "消息不再向父 logger 的 handler 传递",
+   "消息只输出到配置的文件 handler",
+   "自动把该 logger 的级别提升为 WARNING"
+  ],
+  "answer": 1,
+  "explanation": "`propagate=False` 只阻止记录向祖先 logger 传播，自己的 handler 照样输出，并不是关闭日志的开关。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`os.path.splitext('archive.tar.gz')` 返回什么？",
+  "options": [
+   "`('archive.tar', '.gz')`",
+   "`('archive', '.tar.gz')`",
+   "`('archive.tar', 'gz')`",
+   "`('archive', '.tar')`"
+  ],
+  "answer": 0,
+  "explanation": "`splitext` 只在最后一个点处切分，扩展名带点；要拆出全部后缀可用 `Path.suffixes` 或多次调用。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`os.path.basename('/a/b/c.txt')` 与 `os.path.dirname('/a/b/c.txt')` 分别是？",
+  "options": [
+   "'/a/b' 与 'c.txt'",
+   "'c.txt' 与 '/a/b'",
+   "'c.txt' 与 '/a/b/'",
+   "'/a/b/c.txt' 与 '/a'"
+  ],
+  "answer": 1,
+  "explanation": "`basename` 取最后一段，`dirname` 取前面的目录部分，两者都不检查路径是否真实存在。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 POSIX 系统上，`os.path.join('data', '/etc/passwd')` 返回什么？",
+  "options": [
+   "data/etc/passwd",
+   "报错，不允许拼接绝对路径",
+   "/etc/passwd",
+   "data//etc/passwd"
+  ],
+  "answer": 2,
+  "explanation": "`os.path.join` 遇到绝对路径段会丢弃前面的段；想让 /etc/passwd 作为子路径，需要先去掉开头的斜杠。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`os.path.exists('link')` 对指向不存在目标的符号链接返回什么？",
+  "options": [
+   "返回 True，因为链接文件本身确实存在，与目标无关",
+   "抛出 OSError，因为链接指向的目标不存在",
+   "返回 None，表示链接状态无法判断，也不报错",
+   "返回 False，因为 exists 会跟随链接检查目标"
+  ],
+  "answer": 3,
+  "explanation": "`exists` 会跟随符号链接看目标是否存在，悬空链接返回 False；判断链接自身要用 `lexists`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`os.path.abspath` 与 `os.path.realpath` 的区别是？",
+  "options": [
+   "abspath 只做绝对化与规范化，realpath 还会解析符号链接",
+   "abspath 会解析符号链接，而 realpath 反而不会解析链接",
+   "两者完全等价，realpath 只是一个更慢的别名方法",
+   "realpath 只接受已经存在的路径，否则会直接报错"
+  ],
+  "answer": 0,
+  "explanation": "`abspath` 基于 cwd 拼接并规范化 ..，不跟随符号链接；`realpath` 会解析链接目标。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Path('data') / '/etc'` 得到什么？",
+  "options": [
+   "Path('data/etc')，左侧保持不变",
+   "Path('/etc')，右侧绝对路径会替换左边",
+   "报错，因为右侧不能是绝对路径",
+   "Path('data//etc')，保留双斜杠"
+  ],
+  "answer": 1,
+  "explanation": "pathlib 的 `/` 与 `os.path.join` 一致，右侧绝对路径会替换左边；想拼成子路径要先去掉右侧开头的斜杠。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Path('report.txt').with_suffix('.md')` 返回什么？",
+  "options": [
+   "Path('report.txt.md')，在原文件名后追加",
+   "Path('report.txt')，只对已存在的文件生效",
+   "Path('report.md')，替换最后一个后缀",
+   "报错，因为 with_suffix 要求文件已存在"
+  ],
+  "answer": 2,
+  "explanation": "`with_suffix` 替换最后一个后缀并返回新 Path，不要求文件存在；要追加后缀可用 `with_name`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`p.glob('*.py')` 与 `p.rglob('*.py')` 的区别是？",
+  "options": [
+   "glob 返回列表，rglob 返回生成器对象",
+   "rglob 只匹配目录，glob 只匹配文件",
+   "两者等价，rglob 只是 glob 的旧版别名",
+   "glob 只匹配当前层，rglob 递归匹配所有子目录"
+  ],
+  "answer": 3,
+  "explanation": "`rglob` 等价于递归 glob，两者都返回惰性生成器；`glob` 不会进入子目录。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Path('a/b/c').mkdir(parents=True, exist_ok=True)` 的作用是？",
+  "options": [
+   "逐级创建缺失的父目录，已存在时也不报错",
+   "只创建最后一级 c，父目录必须已存在",
+   "等价于 touch，还会创建空文件",
+   "删除路径后重建目录树"
+  ],
+  "answer": 0,
+  "explanation": "`parents=True` 补齐父目录，`exist_ok=True` 容忍已存在；少任何一个都可能在边界场景抛错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Path('out.txt').write_text('hello')` 的返回值是？",
+  "options": [
+   "None",
+   "写入的字符数 5",
+   "写入的字节数 5",
+   "目标 Path 对象"
+  ],
+  "answer": 1,
+  "explanation": "`write_text` 返回写入的字符数，不是字节数；它默认使用 locale 编码，写中文建议显式 utf-8。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Path('a/../b').resolve()` 返回什么？",
+  "options": [
+   "原样返回 `Path('a/../b')`",
+   "只删掉 .. 但保留相对路径",
+   "绝对路径，并规范化 ..、解析符号链接",
+   "绝对路径，但不解析符号链接"
+  ],
+  "answer": 2,
+  "explanation": "`resolve()` 转成绝对路径并解析 .. 与符号链接（默认允许路径不存在）；只做字符串规范化可用 normpath。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.loads(json.dumps((1, 2)))` 返回什么？",
+  "options": [
+   "元组 (1, 2)",
+   "字符串 '(1, 2)'",
+   "报错，元组不可序列化",
+   "列表 [1, 2]"
+  ],
+  "answer": 3,
+  "explanation": "序列化时元组被写成 JSON 数组，反序列化得到 list，类型无法往返保持。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.dumps({'b': 1, 'a': 2}, sort_keys=True)` 输出的键顺序是？",
+  "options": [
+   "a 在前，b 在后",
+   "b 在前，a 在后",
+   "按键值大小排序",
+   "报错，dict 键不可排序"
+  ],
+  "answer": 0,
+  "explanation": "`sort_keys=True` 按键名升序输出，与插入顺序无关；不加时按 dict 插入顺序。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "用 `json.loads` 解析一段同一键出现两次的 JSON 对象（a 先为 1、后为 2），结果是？",
+  "options": [
+   "保留第一个值 1，后面的重复键被忽略",
+   "保留后一个值 2，前面的重复键被覆盖",
+   "合并成数组 [1, 2]，两个值都保留",
+   "抛出 JSONDecodeError，因为不允许重复键"
+  ],
+  "answer": 1,
+  "explanation": "标准 json 解析遇到重复键时后值覆盖前值且不报错，键唯一性得靠生成方保证。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.loads(s, object_hook=fn)` 中 fn 会在什么时候被调用？",
+  "options": [
+   "只在最外层 JSON 对象解析完成之后被调用一次，子对象不算",
+   "只在遇到 JSON 数组时被调用，且只对第一个数组调用一次",
+   "每个 JSON 对象解码成 dict 时都会被调用，返回值替换该 dict",
+   "解析失败时作为兜底回调，负责把解析错误对象转换成默认值返回"
+  ],
+  "answer": 2,
+  "explanation": "`object_hook` 对每个解析出的 JSON 对象调用，返回值替换该 dict；子对象的结果会先进入父 dict。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`json.dumps(float('nan'))` 的输出是？",
+  "options": [
+   "抛出 ValueError，因为 NaN 不合法",
+   "输出 null，把非数字一律当作空值",
+   "输出 0.0，把 NaN 按零处理",
+   "NaN，因为默认 allow_nan=True"
+  ],
+  "answer": 3,
+  "explanation": "默认 allow_nan=True 会输出 NaN，但这不是合法 JSON；严格场景应传 allow_nan=False，此时抛 ValueError。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`json.loads('42')` 返回的对象类型是？",
+  "options": [
+   "int，无引号的 JSON 数字默认解析成整数",
+   "str，数字会被当成字符串",
+   "float，数字一律解析成浮点",
+   "抛出 JSONDecodeError，顶层必须是对象"
+  ],
+  "answer": 0,
+  "explanation": "JSON 顶层允许标量，`loads('42')` 把无引号数字解析成 int；带引号的 '42' 才会得到 str。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`json.dumps(obj, default=str)` 中 default 的作用是？",
+  "options": [
+   "为缺失的键提供默认值，避免 KeyError",
+   "遇到不可序列化对象时调用它得到可序列化值",
+   "指定反序列化时使用的默认编码",
+   "设置所有值在输出时的默认类型"
+  ],
+  "answer": 1,
+  "explanation": "`default` 只在遇到 json 不认识的类型时调用，比如把 datetime 转成字符串；它不影响反序列化方向。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`td = timedelta(hours=25, seconds=30)` 之后，`td.days` 与 `td.seconds` 分别是？",
+  "options": [
+   "1 与 90030",
+   "25 与 30",
+   "1 与 3630",
+   "0 与 90030"
+  ],
+  "answer": 2,
+  "explanation": "timedelta 内部只存 days、seconds（0~86399）与 microseconds，25 小时会归一化成 1 天加 3630 秒；90030 是 total_seconds() 才给出的总秒数。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`datetime(2024, 3, 5, 14, 7).isoformat()` 返回什么？",
+  "options": [
+   "2024-03-05 14:07:00",
+   "2024-03-05T14:07",
+   "2024-03-05T14:07:00+00:00",
+   "2024-03-05T14:07:00"
+  ],
+  "answer": 3,
+  "explanation": "isoformat 默认用 T 分隔日期与时间，省略的秒补 00；naive 对象不带时区后缀，aware 才会加 +08:00 之类的偏移。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime(2024, 3, 5).replace(year=2025)` 返回什么？",
+  "options": [
+   "2025-03-05 00:00:00 的新对象",
+   "原地把原对象的年份改成 2025，返回 None",
+   "`date(2025, 3, 5)` 对象，只保留日期",
+   "报错，因为 replace 只能用于字符串"
+  ],
+  "answer": 0,
+  "explanation": "datetime 不可变，`replace` 返回修改了指定字段的新对象，原对象保持不变。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime.time(14, 7).hour` 的值是？",
+  "options": [
+   "14.0，因为 hour 是浮点数",
+   "14，hour 属性就是整数",
+   "7，等于 minute 的值",
+   "属性不存在，因为 time 没有 hour"
+  ],
+  "answer": 1,
+  "explanation": "`time` 对象有 hour、minute 等属性，hour 是整数 14；7 是 minute 的值。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime.fromtimestamp(0)` 在 UTC+8 的机器上返回什么？",
+  "options": [
+   "1970-01-01 00:00:00 的 naive UTC 时间",
+   "1970-01-01 08:00:00 且带 UTC 时区",
+   "1970-01-01 08:00:00 的 naive 本地时间",
+   "报错，因为时间戳参数必须大于 0"
+  ],
+  "answer": 2,
+  "explanation": "`fromtimestamp` 按本地时区解释时间戳并返回 naive 本地时间；要 UTC 应再传 `timezone.utc`。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`datetime.strptime('2024/03/05', '%Y-%m-%d')` 会怎样？",
+  "options": [
+   "自动识别斜杠，并返回对应日期对象",
+   "返回 None，表示解析失败",
+   "返回 2024-03-05，但忽略分隔符差异",
+   "抛出 ValueError，格式与输入不匹配"
+  ],
+  "answer": 3,
+  "explanation": "`strptime` 要求格式串与输入严格匹配，斜杠与短横线不一致会抛 ValueError。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`datetime(2024, 1, 1, tzinfo=timezone.utc).timestamp()` 相比同一时刻的 naive 本地时间 `.timestamp()` 有何不同？",
+  "options": [
+   "aware 版本按自身 utcoffset 计算，与机器时区无关",
+   "两者结果在任何机器上都会完全相同，与时区设置也无关",
+   "aware 版本会抛出 TypeError，不能这样调用",
+   "aware 版本仍然按本地时区计算，结果依赖运行机器"
+  ],
+  "answer": 0,
+  "explanation": "aware datetime 的 timestamp 用自身 utcoffset 计算，naive 才依赖本地时区；只有当本地时区偏移恰好等于该 utcoffset 时，两者结果才相同。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`timedelta(hours=1.5).total_seconds()` 的值是？",
+  "options": [
+   "`90.0`",
+   "`5400.0`",
+   "`5400000.0`",
+   "`1.5`"
+  ],
+  "answer": 1,
+  "explanation": "`total_seconds()` 把天、秒、微秒折算成总秒数，1.5×3600=5400；它不是只返回 seconds 字段。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`datetime(2024, 1, 1).strftime('%Y-%m-%d %H:%M:%S%z')` 中 %z 的输出是？",
+  "options": [
+   "+0800，按本地时区偏移输出，naive 也一样",
+   "报错，naive datetime 不能用 %z",
+   "空字符串，因为 naive 没有 tzinfo",
+   "字符 Z，表示时间按 UTC 计算"
+  ],
+  "answer": 2,
+  "explanation": "naive 对象没有 tzinfo，`%z` 输出空字符串；要输出偏移需使用 aware datetime。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`P = namedtuple('P', 'x y'); P(1, 2)._replace(x=10)` 返回什么？",
+  "options": [
+   "原地把 x 改成 10，返回 None",
+   "元组 (10, 2)",
+   "报错，namedtuple 不支持修改",
+   "新的 P(x=10, y=2) 对象"
+  ],
+  "answer": 3,
+  "explanation": "`_replace` 返回替换字段后的新实例，原对象不变；namedtuple 本身不可变。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`os.path.split('/a/b/c.txt')` 返回什么？",
+  "options": [
+   "('/a/b', 'c.txt')",
+   "('/a', 'b/c.txt')",
+   "('c.txt', '/a/b')",
+   "('/a/b/c', '.txt')"
+  ],
+  "answer": 0,
+  "explanation": "`split` 按最后一个分隔符拆成目录部分与末段；拆扩展名要用 `splitext`。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`od = OrderedDict(a=1, b=2, c=3); od.move_to_end('a')` 之后 `list(od)` 是？",
+  "options": [
+   "['a', 'b', 'c']",
+   "['b', 'c', 'a']",
+   "['b', 'a', 'c']",
+   "['c', 'b', 'a']"
+  ],
+  "answer": 1,
+  "explanation": "`move_to_end` 默认把键移到末尾，last=False 才移到开头，它原地修改并返回 None。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "频繁从头部弹出元素时，为什么常选 `collections.deque` 而不是 list？",
+  "options": [
+   "deque 会自动按大小排序元素，所以头部增删更快",
+   "deque 的 pop() 比 list 的 pop() 更快",
+   "popleft 是 O(1)，list 的 pop(0) 是 O(n)",
+   "list 的 pop(0) 已经在 Python 3 中移除，只能用 del"
+  ],
+  "answer": 2,
+  "explanation": "list 在头部删除要移动后面所有元素，是 O(n)；deque 两端操作都是 O(1)，但随机下标访问较慢。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`P = namedtuple('P', 'x y'); dict(P(1, 2)._asdict())` 返回什么？",
+  "options": [
+   "P(x=1, y=2)，原来的 namedtuple 对象",
+   "(1, 2)，只保留值的元组",
+   "[('x', 1), ('y', 2)]，字段与值的列表",
+   "{'x': 1, 'y': 2}，字段名到值的 dict"
+  ],
+  "answer": 3,
+  "explanation": "`_asdict()` 返回字段名到值的映射（Python 3.7 是 OrderedDict，3.8 起是普通 dict），用 `dict(...)` 转换后得到普通 dict。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`d = {}; d.setdefault('k', []).append(1)` 之后 d 的内容是？",
+  "options": [
+   "抛出 KeyError，因为键 k 不存在",
+   "{'k': []}，append 作用在临时列表上",
+   "{'k': [1]}，但下次访问会重新覆盖",
+   "{'k': [1]}，列表中只有元素 1"
+  ],
+  "answer": 3,
+  "explanation": "`setdefault` 在键缺失时插入默认值并返回它，随后 append 修改的就是 dict 里的列表；用 `d['k']` 取缺失键才会 KeyError。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`list(itertools.chain.from_iterable(['ab', 'cd']))` 的结果是？",
+  "options": [
+   "`['a', 'b', 'c', 'd']`",
+   "`['ab', 'cd']`，保留原字符串",
+   "`[('a', 'b'), ('c', 'd')]`",
+   "`['abcd']`，把所有字符拼成一个元素"
+  ],
+  "answer": 0,
+  "explanation": "`from_iterable` 等价于 `chain(*seq)`，把每个子可迭代对象展开；要保留字符串本身用普通 list 转换。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`itertools.cycle('ab')` 产生的序列是？",
+  "options": [
+   "元素 a 与 b 各出现一次后停止",
+   "元素 a、b 交替出现且无限循环",
+   "元素 a、a、b、b 依次出现后停止",
+   "字符串 ab 的无限重复副本"
+  ],
+  "answer": 1,
+  "explanation": "`cycle` 会缓存元素后无限重复，必须配 islice 或 break 才能停。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(itertools.islice(itertools.count(10, 5), 3))` 的结果是？",
+  "options": [
+   "`[10, 11, 12]`",
+   "`[5, 10, 15]`",
+   "`[10, 15, 20]`",
+   "`[10, 5, 0]`"
+  ],
+  "answer": 2,
+  "explanation": "`count(start, step)` 从 10 开始每次加 5，取 3 个得 10、15、20。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`list(itertools.accumulate([1, 2, 3], lambda x, y: x * 10 + y))` 的结果是？",
+  "options": [
+   "[1, 2, 3]",
+   "[11, 22, 33]",
+   "[1, 21, 51]",
+   "[1, 12, 123]"
+  ],
+  "answer": 3,
+  "explanation": "accumulate 的函数参数依次接收（已累计值、当前元素），默认是 operator.add；所以结果是 1、1*10+2=12、12*10+3=123。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "在 logger 名称层级中，`logging.getLogger('app.db.conn')` 的直接上级是？",
+  "options": [
+   "`logging.getLogger('app.db')`",
+   "根 logger，因为名称层级只有一层，中间没有父级",
+   "`logging.getLogger('conn')`",
+   "没有上级，必须手动指定父 logger 才有继承关系"
+  ],
+  "answer": 0,
+  "explanation": "logger 名称用点分层，`app.db.conn` 的上级是 `app.db`，再往上是 `app` 与 root。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "父 logger 级别为 WARNING，子 logger 从未设置级别，子 logger 的 `info()` 会输出吗？",
+  "options": [
+   "会，子 logger 默认没有级别限制",
+   "不会，有效级别继承自父级的 WARNING",
+   "会，只有根 logger 的级别才影响输出",
+   "抛出异常，子 logger 必须先 setLevel"
+  ],
+  "answer": 1,
+  "explanation": "未设置级别（NOTSET）的 logger 会向上继承有效级别，父级 WARNING 会过滤掉 INFO。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "在 except 块里执行 `logger.error('失败', exc_info=True)` 的作用是？",
+  "options": [
+   "只输出字符串 失败，异常被吞掉不再显示",
+   "把当前异常重新抛出给上层调用者处理",
+   "在日志记录中附上当前异常的 traceback",
+   "把异常对象序列化成 JSON 再写入日志"
+  ],
+  "answer": 2,
+  "explanation": "`exc_info=True` 会把当前异常的 traceback 附到日志记录上，logging 的 Formatter 会自动把它追加到输出末尾；不传则只输出消息本身，异常流不受影响。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "要让日志同时输出到控制台和文件，正确做法是？",
+  "options": [
+   "调用两次 `logging.basicConfig(filename=...)`",
+   "把两个文件名传给 `basicConfig(filename=...)`",
+   "设置 `logger.propagate = True`，让两个目的地都收到",
+   "创建两个 Handler，各自 setFormatter，再 addHandler"
+  ],
+  "answer": 3,
+  "explanation": "一个 logger 可挂多个 handler，格式由各自 Formatter 决定；basicConfig 只在首次调用时生效，不会追加第二个 handler。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`logger.debug('x=%s', big_obj)` 相比 `logger.debug(f'x={big_obj}')` 的优势是？",
+  "options": [
+   "只有级别开启时才格式化，避免无谓开销",
+   "前者一定会写入文件",
+   "后者会抛异常，f-string 不能用于日志",
+   "前者会自动转义百分号"
+  ],
+  "answer": 0,
+  "explanation": "logging 的 %s 参数延迟到真正输出时才格式化；f-string 在调用前就拼好，日志被过滤时也付出了代价。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "模块里写 `logger = logging.getLogger(__name__)` 的主要好处是？",
+  "options": [
+   "日志会自动写入当前工作目录下的日志文件里",
+   "logger 名与模块路径一致，便于按模块配置和过滤",
+   "可以绕过日志级别限制，强制输出 DEBUG",
+   "保证同一条日志不会被重复输出到控制台里"
+  ],
+  "answer": 1,
+  "explanation": "`__name__` 让 logger 名与模块路径对应，便于按模块配置和继承；它不改变输出目的地。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`Optional[int]` 等价于？",
+  "options": [
+   "`int` 本身，不加任何限制",
+   "`Union[None]`，只允许 None",
+   "`Union[int, None]`",
+   "一个可选的 int 关键字参数"
+  ],
+  "answer": 2,
+  "explanation": "`Optional[int]` 就是 `Union[int, None]`，表示可为 int 或 None，不是“可以不传”的意思。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`def f(xs: List[int]) -> None:` 在运行时接收到 `List[str]` 实参会怎样？",
+  "options": [
+   "自动把字符串转换成整数",
+   "抛出 TypeError，参数类型不对",
+   "抛出 ValueError，注解与实际不符",
+   "不会检查，类型注解只用于静态检查工具"
+  ],
+  "answer": 3,
+  "explanation": "类型注解运行时不做校验，函数照常执行；mypy 等静态工具才会报错。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`typing.Any` 的含义是？",
+  "options": [
+   "与任意类型都兼容，静态检查器不做任何约束",
+   "等价于 object，只能调用 object 的方法",
+   "表示空值 None",
+   "只能在函数返回值上使用"
+  ],
+  "answer": 0,
+  "explanation": "`Any` 关闭类型检查，可与任意类型互赋；`object` 只允许通用操作。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`T = TypeVar('T')` 的作用是？",
+  "options": [
+   "创建一个运行时可变的全局变量 T",
+   "声明类型变量，让泛型函数在各调用处绑定具体类型",
+   "把变量 T 声明为 int 与 str 的联合",
+   "定义一个新的子类，继承自 object"
+  ],
+  "answer": 1,
+  "explanation": "`TypeVar` 用于表达泛型关系，例如 `def first(xs: List[T]) -> T`，只在类型层面生效。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`typing.Protocol` 的主要用途是？",
+  "options": [
+   "定义只能被继承一次的抽象基类",
+   "在运行时强制检查对象实现了哪些方法",
+   "支持结构化子类型：方法签名匹配即视为符合协议",
+   "替代 @dataclass 自动生成 __init__"
+  ],
+  "answer": 2,
+  "explanation": "`Protocol` 按结构判断兼容性，不要求显式继承；默认也不做运行时校验（Python 3.8 起在 typing 中提供，3.7 需 typing_extensions）。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "`Union[int, str]` 与 `Union[str, int]` 的关系是？",
+  "options": [
+   "前者是后者的子类型",
+   "两者在运行时无法比较",
+   "后者是非法写法，顺序必须按声明",
+   "两者相等，参数顺序不影响含义"
+  ],
+  "answer": 3,
+  "explanation": "Union 是无序集合语义，参数顺序不影响相等性，重复参数会去重。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`Vector = List[float]` 之后，Vector 是什么？",
+  "options": [
+   "可继续用于注解的类型别名，等价于 List[float]",
+   "运行时会校验元素是否为 float 的 list 子类",
+   "一个需要先实例化才能使用的、会做类型检查的类",
+   "语法错误，不能用赋值的方式定义类型别名"
+  ],
+  "answer": 0,
+  "explanation": "这只是类型别名，方便注解复用，运行时既不校验元素类型也不能实例化。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "默认情况下 `@pytest.fixture` 定义的 fixture 作用域是？",
+  "options": [
+   "整个测试会话",
+   "每个测试函数一次",
+   "每个测试模块一次",
+   "只在第一个使用它的测试里执行"
+  ],
+  "answer": 1,
+  "explanation": "fixture 默认 scope 是 function，每个用例重建；要共享可改 module、session 等。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`@pytest.mark.parametrize('x, y', [(1, 2), (3, 4)])` 会让测试函数运行几次？",
+  "options": [
+   "1 次，参数是一个列表",
+   "4 次",
+   "2 次，每次一组参数",
+   "0 次，需要显式调用"
+  ],
+  "answer": 2,
+  "explanation": "每个参数组合生成一个独立用例，这里两组参数跑 2 次，失败会分别报告。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "要断言 `int('abc')` 会抛 ValueError，pytest 中正确的写法是？",
+  "options": [
+   "assert raises(ValueError, int, 'abc')",
+   "with pytest.raises(int('abc')): 断言异常类型",
+   "pytest.raises(ValueError, int('abc'))",
+   "with pytest.raises(ValueError): int('abc')"
+  ],
+  "answer": 3,
+  "explanation": "`pytest.raises` 作上下文管理器时异常必须在 with 块内抛出；直接把 `int('abc')` 当参数传入会提前抛错。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于 conftest.py，正确的说法是？",
+  "options": [
+   "pytest 自动发现其中的 fixture 和钩子，无需 import",
+   "必须被测试模块显式 import，其中的 fixture 才可用",
+   "只能放在项目根目录，放在子目录里的 conftest 会被直接忽略",
+   "其中的 fixture 只能在同一个文件里的测试函数中直接使用"
+  ],
+  "answer": 0,
+  "explanation": "conftest.py 按目录层级自动加载，fixture 对同目录及子目录测试可见，不需要 import。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "测试中想临时替换 `os.getcwd` 的返回值，推荐使用哪个 fixture？",
+  "options": [
+   "tmp_path，只提供一个临时目录，不能改属性",
+   "monkeypatch，可临时替换属性并在结束后还原",
+   "capsys，用于捕获标准输出和标准错误流",
+   "request，用于访问当前测试请求的上下文信息"
+  ],
+  "answer": 1,
+  "explanation": "`monkeypatch.setattr(os, 'getcwd', ...)` 会在测试结束后自动还原；tmp_path 只提供临时目录。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "pytest 的 assert 重写带来的好处是？",
+  "options": [
+   "让 assert 在运行时被禁用",
+   "把 assert 变成异常捕获",
+   "失败时展示表达式中各子表达式的实际值",
+   "自动重试失败的断言"
+  ],
+  "answer": 2,
+  "explanation": "pytest 重写测试模块中的 assert，失败时补充中间值，不改变断言语义。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "比较浮点结果 `0.1 + 0.2` 与 0.3，pytest 推荐的断言写法是？",
+  "options": [
+   "`assert abs(0.1 + 0.2 - 0.3) == 0`",
+   "`assert 0.1 + 0.2 == 0.3`，直接比较两个浮点数",
+   "`assert int(0.1 + 0.2) == int(0.3)`",
+   "`assert 0.1 + 0.2 == pytest.approx(0.3)`"
+  ],
+  "answer": 3,
+  "explanation": "浮点误差让直接 == 失败，`pytest.approx` 用容差比较；abs(...) == 0 同样会被误差坑到。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "`@pytest.fixture(scope='module')` 的效果是？",
+  "options": [
+   "同一模块内所有用例共享同一个 fixture 实例",
+   "整个测试会话共享同一个 fixture 实例",
+   "每个测试函数都重新创建一次 fixture 实例",
+   "只对模块里第一个用例生效，之后不可再用"
+  ],
+  "answer": 0,
+  "explanation": "scope='module' 在一个模块内只执行一次；session 才是整个会话级共享。",
+  "difficulty": "medium"
+ },
+ {
+  "q": "pytest 默认会收集哪些测试文件？",
+  "options": [
+   "任意 .py 文件，包括普通脚本和测试模块文件",
+   "test_*.py 或 *_test.py 形式的文件",
+   "只有文件名恰好为 tests.py 的模块文件",
+   "只有目录名以 _test 结尾的目录中的文件"
+  ],
+  "answer": 1,
+  "explanation": "默认收集 test_*.py 与 *_test.py，不是任意 .py 文件。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "`if __name__ == '__main__':` 包住的代码在模块被 import 时？",
+  "options": [
+   "照样执行，与直接运行时相同",
+   "抛出 ImportError 异常",
+   "不执行，只有直接运行该文件时才执行",
+   "只执行第一行代码"
+  ],
+  "answer": 2,
+  "explanation": "直接运行时 `__name__` 是 '__main__'，被 import 时是模块名，所以这段代码只在直接运行时执行。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "运行 `python app.py a b` 时，`sys.argv` 是？",
+  "options": [
+   "['a', 'b']，不包含脚本名",
+   "['python', 'app.py', 'a', 'b']",
+   "('app.py', 'a', 'b')，是元组",
+   "['app.py', 'a', 'b']，脚本名在首位"
+  ],
+  "answer": 3,
+  "explanation": "`sys.argv[0]` 是脚本路径，其后才是参数，类型是 list。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "运行 `python script.py` 时，`sys.path[0]` 通常是？",
+  "options": [
+   "脚本所在目录，与 cwd 无关",
+   "当前工作目录（cwd）",
+   "site-packages 目录",
+   "Python 安装目录下的 Lib"
+  ],
+  "answer": 0,
+  "explanation": "脚本方式运行时 `sys.path[0]` 是脚本所在目录而非 cwd；`python -m` 或 `-c` 时才是 cwd。",
+  "difficulty": "hard"
+ },
+ {
+  "q": "生成可复现的依赖清单，常用哪个命令？",
+  "options": [
+   "`pip list > requirements.txt`",
+   "`pip freeze > requirements.txt`",
+   "`pip install > requirements.txt`",
+   "`pip show > requirements.txt`"
+  ],
+  "answer": 1,
+  "explanation": "`pip freeze` 输出包名加版本号的格式，可被 `pip install -r` 复现；`pip list` 默认表格格式不便直接安装。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "关于包的 `__init__.py`，正确的说法是？",
+  "options": [
+   "每个模块文件都必须在包目录里带上它",
+   "它必须是空文件，里面不能写任何代码",
+   "它在导入包时执行，可用于初始化包级变量",
+   "只有 Python 2 才需要它"
+  ],
+  "answer": 2,
+  "explanation": "`__init__.py` 在包被导入时执行一次，可放初始化逻辑；3.3+ 的命名空间包可以省略它。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "创建并启用虚拟环境的常见做法是？",
+  "options": [
+   "pip install venv 安装完成后直接运行 python 即可使用",
+   "python -m venv 之后无需激活，项目会自动使用该环境里的依赖",
+   "virtualenv --global 把依赖装到全局环境，从而完全避免项目隔离",
+   "python -m venv .venv 后激活 .venv/Scripts/activate"
+  ],
+  "answer": 3,
+  "explanation": "`venv` 是标准库模块，创建后需激活（Windows 是 .venv/Scripts/activate，POSIX 是 .venv/bin/activate）或直接调用其解释器；它把依赖隔离在项目目录。",
+  "difficulty": "easy"
+ },
+ {
+  "q": "在 `pyproject.toml` 中声明运行时依赖，应写在哪一项？",
+  "options": [
+   "[project.optional-dependencies] 的 dev",
+   "[build-system] 的 requires，只用于构建",
+   "[project] 下的 dependencies 数组，安装时自动装上",
+   "[tool.pytest.ini_options] 下的 addopts"
+  ],
+  "answer": 2,
+  "explanation": "运行时依赖写在 `[project]` 的 dependencies；optional-dependencies 是 extras，build-system.requires 只用于构建工具。",
+  "difficulty": "hard"
+ }
 ]

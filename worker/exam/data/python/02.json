@@ -26,10 +26,10 @@
  {
   "q": "函数执行 `return a, b` 时，返回对象的实际类型是什么？",
   "options": [
-   "list",
-   "tuple",
-   "两个独立的返回值，类型不可知",
-   "dict"
+   "list（列表）",
+   "dict（字典）",
+   "tuple（元组）",
+   "两个独立的返回值，类型不可知"
   ],
   "answer": 2,
   "explanation": "`return a, b` 返回的是一个元组，是单个对象；它不会拆成两个返回值，也不是 list。",
@@ -86,10 +86,10 @@
  {
   "q": "只写函数名、不加括号地执行 `print(abs)`，输出的是什么？",
   "options": [
-   "报错，函数必须先调用",
-   "数字 0",
-   "函数调用后的结果",
-   "函数的对象表示（如 `<built-in function abs>`）"
+   "报错，因为函数必须先加括号调用",
+   "数字 0，因为 abs 没有参数时返回 0",
+   "abs 执行后实际算出的数字结果",
+   "函数对象本身，不是调用结果"
   ],
   "answer": 3,
   "explanation": "不加括号时函数名求值为函数对象本身，print 输出它的 repr，并不会执行函数。",
@@ -228,15 +228,15 @@
   "difficulty": "medium"
  },
  {
-  "q": "执行以下代码，输出是什么？\n`m = map(str, [1, 2])`\n`print(list(m))`\n`print(list(m))`",
+  "q": "执行 `print(max([], default=0))` 的输出是什么？",
   "options": [
-   "['1', '2'] 和 ['1', '2']",
-   "['1', '2'] 和 报错",
-   "[1, 2] 和 []",
-   "['1', '2'] 和 []"
+   "抛出 ValueError",
+   "返回 None，不会报错",
+   "抛出 TypeError",
+   "0"
   ],
   "answer": 3,
-  "explanation": "map 返回的是一次性迭代器，第一次 list 已把它耗尽，第二次只能得到空列表。",
+  "explanation": "max 对空序列默认会抛 ValueError；显式给出 default 后改为返回该默认值，所以输出 0，既不会报错也不会返回 None。",
   "difficulty": "medium"
  },
  {
@@ -254,10 +254,10 @@
  {
   "q": "执行以下代码会发生什么？\n`def f(a, *, b):`\n`    return a + b`\n`f(1, 2)`",
   "options": [
-   "2 被当作 b 的值，返回 3",
+   "2 被当作 b 的值，函数返回 3",
    "抛出 TypeError，b 只能按关键字传入",
-   "返回 1，b 缺省视为 0",
-   "返回 12"
+   "返回 1，缺失的 b 自动按 0 处理",
+   "返回字符串 12，两个参数被拼接"
   ],
   "answer": 1,
   "explanation": "`*` 之后的 b 是仅关键字参数，f(1, 2) 会因多出一个位置参数而抛 TypeError，必须写成 f(1, b=2)。",
@@ -266,10 +266,10 @@
  {
   "q": "执行以下代码会发生什么？\n`def f(a, /, b):`\n`    return a - b`\n`print(f(a=5, b=3))`",
   "options": [
-   "2",
-   "-2",
+   "返回 2，a 与 b 按关键字正常绑定",
+   "返回 -2，参数顺序被交换后相减",
    "抛出 TypeError，a 只能按位置传入",
-   "8"
+   "返回 8，参数被当成 a=3、b=5"
   ],
   "answer": 2,
   "explanation": "`/` 之前的 a 是仅位置参数，用 a=5 按关键字传入会抛 TypeError；改成 f(5, b=3) 才能得到 2。",
@@ -302,25 +302,25 @@
  {
   "q": "`functools.lru_cache` 的主要作用是什么？",
   "options": [
-   "把函数改成生成器",
+   "把普通函数改造成一个生成器函数",
    "缓存参数相同的调用结果，避免重复计算",
-   "让函数在后台线程中执行",
-   "把函数参数自动转成字符串"
+   "让函数在后台线程中执行，不阻塞当前线程",
+   "把函数的参数自动转成字符串再传入"
   ],
   "answer": 1,
   "explanation": "lru_cache 按参数缓存返回值，重复调用直接命中缓存；它不会改变函数的执行方式或参数类型。",
   "difficulty": "medium"
  },
  {
-  "q": "执行以下代码，输出是什么？\n`e = enumerate('ab')`\n`print(list(e))`\n`print(list(e))`",
+  "q": "执行 `print(callable(print), callable('x'), callable(type))` 的输出是什么？",
   "options": [
-   "[(0, 'a'), (1, 'b')] 和 [(0, 'a'), (1, 'b')]",
-   "[(0, 'a'), (1, 'b')] 和 报错",
-   "[(0, 'a'), (1, 'b')] 和 []",
-   "[] 和 [(0, 'a'), (1, 'b')]"
+   "True True True",
+   "False False True",
+   "True False True",
+   "抛出 TypeError，参数必须是函数"
   ],
   "answer": 2,
-  "explanation": "enumerate 返回的是一次性迭代器，第二次 list 时它已被耗尽，只会得到空列表。",
+  "explanation": "callable 对任何可调用对象返回 True：print 和 type 是内置函数，字符串 'x' 不可调用，因此结果是 True False True；它不会因为参数不是函数就报错。",
   "difficulty": "medium"
  },
  {
@@ -398,10 +398,10 @@
  {
   "q": "执行 `def f(a, b=a): return b` 这条定义语句时会发生什么？",
   "options": [
-   "定义成功，调用 f(1) 返回 1",
-   "定义时就抛出 NameError，因为默认值在定义时求值且看不到形参 a",
-   "定义成功，但调用 f(1) 时抛出 TypeError",
-   "定义成功，b 默认取 None"
+   "定义成功，调用 f(1) 时返回 1",
+   "定义时就抛 NameError，默认值里看不到形参 a",
+   "定义成功，但调用 f(1) 时抛 TypeError",
+   "定义成功，b 的默认值自动取 None"
   ],
   "answer": 1,
   "explanation": "默认值表达式在 def 执行时就在外层作用域求值，此时 a 尚不存在，因此立刻抛 NameError，函数根本不会被创建。",
@@ -459,9 +459,9 @@
   "q": "下列哪项最能说明「函数是一等对象」？",
   "options": [
    "函数可以赋值给变量，也可以作为参数传给其它函数",
-   "函数只能在模块顶层定义",
-   "函数只有被调用时才存在",
-   "函数名不能出现在列表或字典中"
+   "函数只能定义在模块顶层，不能写在其它函数里",
+   "函数只有被调用之后才会被创建出来",
+   "函数名不能放进列表或字典等容器里"
   ],
   "answer": 0,
   "explanation": "一等对象指能被赋值、传参、返回、放进容器，函数在 Python 中全部支持；它并不受定义位置或调用时机的限制。",
@@ -578,10 +578,10 @@
  {
   "q": "执行以下代码会发生什么？\n`def outer():`\n`    n = 0`\n`    def inner():`\n`        n += 1`\n`        return n`\n`    return inner()`\n`outer()`",
   "options": [
-   "返回 1",
+   "返回 1，n 从 0 加 1 后返回",
    "抛出 UnboundLocalError",
-   "返回 0",
-   "返回 None"
+   "返回 0，n 没有被修改",
+   "返回 None，函数没有正常返回"
   ],
   "answer": 1,
   "explanation": "inner 中对 n 赋值使 n 成为局部变量，读取未初始化的局部变量会抛 UnboundLocalError；要改外层变量需加 nonlocal。",
@@ -602,10 +602,10 @@
  {
   "q": "在装饰器的 wrapper 上使用 `functools.wraps(f)` 的主要目的是什么？",
   "options": [
-   "让 wrapper 执行得更快",
-   "自动把 wrapper 变成生成器",
-   "让原函数被调用两次",
-   "保留原函数的 __name__、__doc__ 等元信息"
+   "让 wrapper 的执行速度比原函数更快",
+   "自动把 wrapper 改造成一个生成器函数",
+   "让原函数在每次调用时都被执行两次",
+   "保留原函数的 __name__ 与 __doc__"
   ],
   "answer": 3,
   "explanation": "wraps 把原函数的元信息复制到 wrapper 上，便于调试和文档展示；它不影响执行速度、调用次数或函数类型。",
@@ -711,9 +711,9 @@
   "q": "执行以下代码会发生什么？\n`from functools import lru_cache`\n`@lru_cache(maxsize=None)`\n`def f(x): return x`\n`f([1, 2])`",
   "options": [
    "抛出 TypeError，因为列表不可哈希",
-   "正常返回 [1, 2]",
-   "自动把列表转成元组后缓存",
-   "返回 None"
+   "正常返回 [1, 2]，并把它缓存起来",
+   "自动把列表转成元组，再当作缓存键",
+   "返回 None，并给出一个警告"
   ],
   "answer": 0,
   "explanation": "lru_cache 用参数做字典键，列表不可哈希会抛 TypeError；它不会自动转换参数类型，也不是直接返回入参。",
@@ -912,15 +912,15 @@
   "difficulty": "easy"
  },
  {
-  "q": "执行以下代码，输出是什么？\n`def apply(fn, x):`\n`    return fn(x)`\n`print(apply(lambda n: n * 10, 4))`",
+  "q": "执行 `print(getattr('abc', 'upper')())` 的输出是什么？",
   "options": [
-   "4",
-   "40",
-   "10",
-   "抛出 TypeError"
+   "'abc'",
+   "'ABC'",
+   "'upper'",
+   "抛出 AttributeError"
   ],
   "answer": 1,
-  "explanation": "lambda 作为参数传入并作用在 4 上，返回 4×10=40；函数可以像普通对象一样被传递和调用。",
+  "explanation": "getattr('abc', 'upper') 取到绑定在 'abc' 上的 upper 方法，再加一对括号调用它，返回全大写的 'ABC'；它既不会返回属性名，也不会返回原字符串。",
   "difficulty": "easy"
  },
  {
@@ -972,35 +972,35 @@
   "difficulty": "medium"
  },
  {
-  "q": "执行以下代码会发生什么？\n`def f(x=print('eval')):`\n`    return x`\n`f()`",
+  "q": "执行以下代码，输出是什么？\n`n = 0`\n`def step():`\n`    global n`\n`    n += 1`\n`    return n`\n`it = iter(step, 3)`\n`print(list(it))`",
   "options": [
-   "调用 f() 时才输出 eval",
-   "定义 f 时就输出 eval，调用 f() 时不再输出",
-   "定义和调用时各输出一次 eval",
-   "什么也不输出"
+   "[1, 2, 3]",
+   "[1, 2]",
+   "[3]",
+   "抛出 TypeError，iter 只接受一个可迭代对象"
   ],
   "answer": 1,
-  "explanation": "默认值表达式在 def 执行时求值，因此定义时打印一次 eval；调用 f() 只是使用已算好的默认值，不会再求值。",
+  "explanation": "iter(callable, sentinel) 会反复调用 step，直到它返回哨兵值 3 为止；返回 3 的那次结果会被丢弃、不产出，所以依次得到 1、2，结果是 [1, 2]。",
   "difficulty": "medium"
  },
  {
-  "q": "在嵌套函数中要修改外层函数的局部变量，应使用哪个关键字？",
+  "q": "执行以下代码，输出是什么？\n`from functools import reduce`\n`print(reduce(lambda a, b: a * b, [1, 2, 3], 10))`",
   "options": [
-   "global",
-   "self",
-   "nonlocal",
-   "static"
+   "6",
+   "10",
+   "60",
+   "抛出 TypeError，reduce 不接受初始值"
   ],
   "answer": 2,
-  "explanation": "nonlocal 声明变量来自外层函数作用域，从而可以赋值修改；global 指向模块全局，self 和 static 与这个场景无关。",
+  "explanation": "reduce 把第三个参数 10 当作初始累积值，再依次与 1、2、3 相乘：10×1×2×3 = 60；不给初始值时才是 6。",
   "difficulty": "medium"
  },
  {
   "q": "写带参数的装饰器 `@repeat(3)` 时，最外层函数 `repeat(3)` 应该返回什么？",
   "options": [
-   "最终被装饰函数的结果",
-   "None",
-   "被装饰函数本身",
+   "最终被装饰函数真正执行的返回值",
+   "None，装饰器此时不需要返回",
+   "被装饰函数本身，原样返回",
    "一个接收函数并返回新函数的装饰器函数"
   ],
   "answer": 3,
@@ -1022,10 +1022,10 @@
  {
   "q": "生成器函数执行到 yield 语句时会发生什么？",
   "options": [
-   "函数结束并把值作为普通返回值",
+   "函数结束，并把值作为普通返回值交给调用方",
    "函数暂停并产出一个值，下次 next 时从暂停处继续",
-   "yield 后面的代码被丢弃",
-   "直接抛出 StopIteration"
+   "yield 后面的代码会被直接丢弃不执行",
+   "立刻抛出 StopIteration，结束整个迭代"
   ],
   "answer": 1,
   "explanation": "yield 让函数暂停并交出一个值，之后从暂停处恢复；它不像 return 那样结束函数，也不会马上抛 StopIteration。",
@@ -1046,9 +1046,9 @@
  {
   "q": "`for x in obj:` 能正常遍历 obj，最根本的原因是什么？",
   "options": [
-   "obj 必须是列表或元组",
-   "obj 必须实现 __len__",
-   "for 会先把 obj 转成 tuple",
+   "obj 必须是列表、元组或字符串这类序列对象",
+   "obj 必须先实现 __len__ 方法才能被 for 遍历",
+   "for 会先把 obj 整个转成 tuple 再遍历",
    "`iter(obj)` 能返回一个带 __next__ 的迭代器"
   ],
   "answer": 3,
@@ -1107,9 +1107,9 @@
   "q": "在 Python 3.10 中执行 `list(map(None, [1, 2]))` 会发生什么？",
   "options": [
    "抛出 TypeError，因为 None 不可调用",
-   "返回 [1, 2]",
-   "返回 [None, None]",
-   "返回 None"
+   "返回 [1, 2]，None 被当作恒等函数",
+   "返回 [None, None]，map 跳过元素本身",
+   "返回 None，不产生任何可迭代结果"
   ],
   "answer": 0,
   "explanation": "Python 3 的 map 要求第一个参数可调用，传入 None 会抛 TypeError；它不会像 Python 2 那样把 None 当作恒等函数。",
@@ -1154,9 +1154,9 @@
  {
   "q": "执行以下代码会发生什么？\n`def g():`\n`    yield 1`\n`    return 2`\n`it = g()`\n`next(it)`\n`print(next(it))`",
   "options": [
-   "输出 2",
-   "输出 None",
-   "输出 1",
+   "输出 2，return 的值被 next 返回",
+   "输出 None，return 只结束函数",
+   "输出 1，然后继续产出下一个值",
    "抛出 StopIteration"
   ],
   "answer": 3,
@@ -1166,10 +1166,10 @@
  {
   "q": "执行以下代码会发生什么？\n`def deco(fn):`\n`    def wrapper():`\n`        return 'w'`\n`@deco`\n`def f():`\n`    return 'f'`\n`print(f())`",
   "options": [
-   "输出 w",
-   "输出 f",
+   "输出 w，因为 wrapper 被正确返回了",
+   "输出 f，因为原函数没有被包装",
    "抛出 TypeError，f 变成了 None",
-   "输出 None"
+   "输出 None，因为 wrapper 没有返回值"
   ],
   "answer": 2,
   "explanation": "deco 没有 return wrapper，装饰后 f 被重新绑定为 None，调用 f() 会抛 TypeError 而不是输出内容。",

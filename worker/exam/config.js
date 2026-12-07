@@ -22,6 +22,9 @@ export const DIRECTIONS = [
 	{ key: "java", name: "Java", desc: "语法、集合、JVM 与并发" },
 	{ key: "directing", name: "编导创意", desc: "叙事结构、人物剧本、视听语言与策划" },
 	{ key: "filming", name: "影视拍摄", desc: "曝光参数、镜头构图、灯光录音与器材" },
+	{ key: "audio", name: "声音与配乐", desc: "录音、混音、响度规范与配乐版权" },
+	{ key: "cover", name: "封面设计", desc: "平台尺寸、构图文字、色彩与点击率" },
+	{ key: "growth", name: "流量运营", desc: "平台机制、数据指标、投放与转化" },
 ];
 
 export const DIRECTION_BY_KEY = new Map(DIRECTIONS.map((d) => [d.key, d]));

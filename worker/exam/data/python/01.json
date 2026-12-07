@@ -108,15 +108,15 @@
   "difficulty": "medium"
  },
  {
-  "q": "`lst = [1, 2, 3, 4]`，执行 `lst[::2] = [9, 8]` 后 lst 的值是？",
+  "q": "表达式 `sum([1, 2, 3], 10)` 的值是？",
   "options": [
-   "[9, 2, 3, 4]",
-   "抛出 ValueError：切片长度不匹配",
-   "[9, 2, 8, 3, 4]",
-   "[9, 2, 8, 4]"
+   "6，忽略起始值只加元素",
+   "10，直接把起始值当结果",
+   "抛出 TypeError：类型不匹配",
+   "16，元素和 6 加上起始值 10"
   ],
   "answer": 3,
-  "explanation": "带步长的切片赋值要求右侧长度与切片长度相同，这里对应位置 0 和 2 被替换，得到 [9, 2, 8, 4]。",
+  "explanation": "sum 的第二个参数是起始值：先取 10，再依次加 1、2、3，得到 16；省略起始值时才从 0 开始累加，结果是 6。",
   "difficulty": "medium"
  },
  {
@@ -230,9 +230,9 @@
  {
   "q": "`x = 1` 之后，函数 f 里先 `print(x)`、下一行再写 `x = 2`，调用 f() 会怎样？",
   "options": [
-   "输出 1",
-   "输出 2",
-   "先输出 1 再输出 2",
+   "输出 1，因为函数读的是全局 x",
+   "输出 2，因为赋值语句先执行",
+   "先输出 1，再输出 2",
    "抛出 UnboundLocalError"
   ],
   "answer": 3,
@@ -240,15 +240,15 @@
   "difficulty": "medium"
  },
  {
-  "q": "关于 global 与 nonlocal，下列说法正确的是？",
+  "q": "表达式 `'²'.isdigit()` 与 `'²'.isdecimal()` 的结果依次是？",
   "options": [
-   "global 能在嵌套函数里修改外层函数的局部变量",
-   "nonlocal 声明的名字必须已存在于外层函数作用域中",
-   "nonlocal 可以直接创建新的全局变量",
-   "global 声明之后同名局部变量仍然优先"
+   "False 和 False",
+   "True 和 False",
+   "True 和 True",
+   "False 和 True"
   ],
   "answer": 1,
-  "explanation": "nonlocal 只能绑定已存在的外层函数变量，否则是 SyntaxError；global 指的是模块级名字，改不了外层函数的局部变量。",
+  "explanation": "'²' 是上标数字（Unicode 类别 No），isdigit() 认可这类数字返回 True；isdecimal() 只认十进制数字字符，返回 False，所以依次是 True 和 False。'2' 这类十进制字符才会让两者都为 True。",
   "difficulty": "hard"
  },
  {
@@ -435,9 +435,9 @@
   "q": "执行 `int('3.9')` 会怎样？",
   "options": [
    "抛出 ValueError",
-   "返回 3",
-   "返回 4",
-   "返回 3.9"
+   "返回 3，只取整数部分",
+   "返回 4，四舍五入",
+   "返回 3.9，保留原值"
   ],
   "answer": 0,
   "explanation": "int() 只接受整数字符串，'3.9' 带小数点会抛 ValueError；要截断得先 float('3.9') 再 int()。",
@@ -686,10 +686,10 @@
  {
   "q": "表达式 `[1, 2] * 2` 的值是？",
   "options": [
-   "[1, 2]",
-   "[2, 4]",
+   "[1, 2]，长度不变",
+   "[2, 4]，每个元素乘以 2",
    "[1, 2, 1, 2]",
-   "[1, 4]"
+   "[1, 2, 2]，只重复一次"
   ],
   "answer": 2,
   "explanation": "* 对列表是重复拼接，得到 [1, 2, 1, 2]；[2, 4] 是误以为逐元素相乘，Python 的 list 没有这种运算。",
@@ -698,9 +698,9 @@
  {
   "q": "执行 `t = ([1],); t[0] += [2]` 会怎样？",
   "options": [
-   "正常执行，t 变为 ([1, 2],)",
-   "抛出 TypeError，列表保持 [1]",
-   "抛出 ValueError：tuple 不可修改",
+   "正常执行，t 变成 ([1, 2],)，因为列表能原地修改",
+   "抛出 TypeError，t 保持 ([1],)，修改被放弃",
+   "抛出 ValueError，t 保持 ([1],)，类型不匹配",
    "先抛出 TypeError，但 t 里的列表已经变成 [1, 2]"
   ],
   "answer": 3,
@@ -711,9 +711,9 @@
   "q": "用户输入 5 后，执行 `x = input(); print(x + 1)` 会怎样？",
   "options": [
    "抛出 TypeError",
-   "输出 6",
-   "输出 '51'",
-   "输出 5"
+   "输出 6，把输入当数字相加",
+   "输出 '51'，字符串拼接",
+   "输出 5，1 被忽略"
   ],
   "answer": 0,
   "explanation": "input() 返回 str，x + 1 是字符串加整数会抛 TypeError；要计算必须写 int(input()) 或 int(x)。",
@@ -734,10 +734,10 @@
  {
   "q": "表达式 `{'a': 1} | {'b': 2}` 的值是？",
   "options": [
-   "{'a': 1}",
+   "{'a': 1}，右侧被丢弃",
    "{'a': 1, 'b': 2}",
-   "['a', 'b']",
-   "(1, 2)"
+   "['a', 'b']，只合并键",
+   "(1, 2)，返回元组"
   ],
   "answer": 1,
   "explanation": "Python 3.9+ 用 | 合并字典，右侧的同名键会覆盖左侧，这里两个键不同，结果是 {'a': 1, 'b': 2}。",
@@ -792,27 +792,27 @@
   "difficulty": "easy"
  },
  {
-  "q": "表达式 `'{:>4}'.format('ab')` 的值是？",
+  "q": "表达式 `'aaa'.replace('aa', 'b')` 的值是？",
   "options": [
-   "'ab  '",
-   "'ab'",
-   "' ab '",
-   "'  ab'"
+   "'bb'，两处都替换",
+   "'b'，匹配被合并",
+   "'aab'，从右侧替换",
+   "'ba'"
   ],
   "answer": 3,
-  "explanation": "> 表示右对齐，宽度 4 而 'ab' 只有 2 个字符，左侧补两个空格得到 '  ab'；< 才是左对齐。",
+  "explanation": "replace 从左往右找不重叠的匹配：'aaa' 里第一个 'aa' 被换成 'b'，剩下的 'a' 不再参与匹配，得到 'ba'。",
   "difficulty": "medium"
  },
  {
-  "q": "表达式 `bool('False')` 的值是？",
+  "q": "表达式 `divmod(17, 5)` 的值是？",
   "options": [
-   "False",
-   "True",
-   "抛出 ValueError",
-   "取决于字符串首字母大小写"
+   "(2, 3)",
+   "(3, 2)",
+   "3",
+   "(5, 17)"
   ],
   "answer": 1,
-  "explanation": "非空字符串一律为真，与内容是不是 'False' 无关，所以 bool('False') 为 True；只有空串 '' 才是假。",
+  "explanation": "divmod(a, b) 一次返回 (a // b, a % b) 的元组：17 // 5 得商 3，17 % 5 得余数 2，所以结果是 (3, 2)。",
   "difficulty": "easy"
  },
  {
@@ -830,9 +830,9 @@
  {
   "q": "执行 `'abc'.index('d')` 会怎样？",
   "options": [
-   "返回 -1",
-   "返回 None",
-   "返回 0",
+   "返回 -1，和 find 一样",
+   "返回 None，表示没找到",
+   "返回 0，当作空匹配",
    "抛出 ValueError"
   ],
   "answer": 3,
@@ -912,15 +912,15 @@
   "difficulty": "medium"
  },
  {
-  "q": "表达式 `bool()` 的值是？",
+  "q": "表达式 `ord('A')` 的值是？",
   "options": [
-   "True",
-   "None",
-   "False",
-   "0"
+   "'A'",
+   "97",
+   "65",
+   "64"
   ],
   "answer": 2,
-  "explanation": "bool() 不带参数返回 False，等价于 bool(0)；打印出来是 False，不是 None 也不是 0。",
+  "explanation": "ord() 返回字符的 Unicode 码位，大写 'A' 是 65；97 是小写 'a' 的码位，chr(65) 才能把 65 变回 'A'。",
   "difficulty": "easy"
  },
  {
@@ -1188,15 +1188,15 @@
   "difficulty": "medium"
  },
  {
-  "q": "表达式 `bool(-1)` 的值是？",
+  "q": "表达式 `list(range(2, 10, 3))` 的值是？",
   "options": [
-   "False，负数视为假",
-   "抛出 ValueError",
-   "True",
-   "True，但只在交互式环境下"
+   "[2, 4, 6, 8]",
+   "[2, 5, 8, 11]",
+   "[2, 5, 8]",
+   "[2, 3, 5, 8]"
   ],
   "answer": 2,
-  "explanation": "只有 0、0.0、空容器、None 等为假，非零整数包括负数都为真，所以 bool(-1) 是 True。",
+  "explanation": "range(2, 10, 3) 从 2 开始、每次加 3、不含终点 10，依次得到 2、5、8，list() 转成列表就是 [2, 5, 8]。",
   "difficulty": "easy"
  }
 ]

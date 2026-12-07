@@ -15,7 +15,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const DATA = path.join(ROOT, "data");
 const OUT = path.join(ROOT, "bank.json");
 
-const DIRECTIONS = ["editing", "python", "cpp", "java", "directing", "filming"];
+const DIRECTIONS = ["editing", "python", "cpp", "java", "directing", "filming", "audio", "cover", "growth"];
 const DIFFICULTIES = new Set(["easy", "medium", "hard"]);
 
 const problems = [];

@@ -79,7 +79,7 @@ test("公共信息接口给出方向与题量", async () => {
 	assert.equal(d.examMinutes, EXAM_MINUTES);
 	assert.equal(d.questionsPerExam, QUESTIONS_PER_EXAM);
 	assert.equal(d.requireInvite, true);
-	assert.equal(d.directions.length, 6);
+	assert.equal(d.directions.length, 9);
 	for (const dir of d.directions) assert.ok(dir.count > 0, dir.key + " 题库不应为空");
 });
 

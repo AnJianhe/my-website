@@ -16,7 +16,7 @@
   "options": [
    "2",
    "1",
-   "AttributeError",
+   "0",
    "None"
   ],
   "answer": 1,
@@ -29,7 +29,7 @@
    "0",
    "2",
    "1",
-   "抛出 AttributeError"
+   "3"
   ],
   "answer": 2,
   "explanation": "可变类属性被所有实例共享，a.items 与 b.items 是同一个列表，所以长度为 1；选 0 是误以为每个实例各有一份列表。",
@@ -51,9 +51,9 @@
   "q": "关于 `__init__` 的返回值，下面说法正确的是？",
   "options": [
    "只能返回 None，返回其它值会抛 TypeError",
-   "必须返回 self 才能完成实例化",
-   "可以返回任意对象来替换新实例",
-   "返回整数表示实例的编号"
+   "必须返回 self 本身，否则无法完成实例化",
+   "可以返回任意对象，返回值会替换掉新实例",
+   "返回一个整数，表示这个实例的创建编号"
   ],
   "answer": 0,
   "explanation": "__init__ 只负责初始化，返回值必须为 None，返回非 None 会触发 TypeError；真正创建并返回实例的是 __new__。",
@@ -87,8 +87,8 @@
   "q": "下列哪个异常**不**是 `Exception` 的子类？",
   "options": [
    "ValueError",
-   "KeyError",
    "StopIteration",
+   "ArithmeticError",
    "KeyboardInterrupt"
   ],
   "answer": 3,
@@ -99,8 +99,8 @@
   "q": "`try/except/else` 结构中，`else` 块在什么时候执行？",
   "options": [
    "try 块正常结束、没有抛出异常时",
-   "try 块抛出异常时",
-   "无论是否发生异常都执行",
+   "try 块抛出异常并且被 except 捕获时",
+   "无论是否发生异常都会执行一次",
    "只有没写 except 块时才执行"
   ],
   "answer": 0,
@@ -123,7 +123,7 @@
   "q": "`@dataclass` 不加任何参数时，默认会生成哪些成员？",
   "options": [
    "__init__ 和 __hash__，但不生成 __eq__",
-   "只生成 __repr__",
+   "只生成 __repr__，其余都要手写",
    "__init__、__repr__ 和 __eq__",
    "只生成 __init__，其余需手动写"
   ],
@@ -148,8 +148,8 @@
   "options": [
    "重新抛出当前正在处理的异常",
    "抛出 RuntimeError",
-   "立即退出整个程序",
-   "抑制异常继续执行"
+   "立即退出整个解释器进程",
+   "抑制异常，让程序继续执行"
   ],
   "answer": 0,
   "explanation": "裸 raise 会重新抛出当前正在处理的异常并保留原始 traceback；想抛 RuntimeError 必须写成 raise RuntimeError(...)。",
@@ -195,8 +195,8 @@
   "q": "`class A` 的 `__init__` 中执行 `self.__x = 1`，在类外执行 `A().__x` 会怎样？",
   "options": [
    "抛出 AttributeError",
-   "返回 1",
-   "返回 None",
+   "返回 1，即实例里保存的值",
+   "返回 None，缺失属性一律为 None",
    "返回 _A__x 这个字符串"
   ],
   "answer": 0,
@@ -206,10 +206,10 @@
  {
   "q": "某个类只定义了 `__eq__`、没有显式定义 `__hash__`，该类的实例会怎样？",
   "options": [
-   "仍可哈希，hash 按 id 计算",
+   "仍然可哈希，hash 值默认按对象的 id 来计算得到",
    "不可哈希，放入 set 或做 dict 键会抛 TypeError",
-   "hash 恒为 0",
-   "hash 等于实例的 id"
+   "hash 恒为 0，所以仍然可以正常放入 set 或做键",
+   "hash 等于对象的内存 id，所以它仍然可以正常哈希"
   ],
   "answer": 1,
   "explanation": "定义 __eq__ 而未定义 __hash__ 时，类中的 __hash__ 被自动置为 None，实例变成 unhashable；误以为仍按 id 哈希是最常见的坑。",
@@ -230,9 +230,9 @@
  {
   "q": "关于多继承中 `super()` 的作用，下面说法正确的是？",
   "options": [
-   "总是调用直接父类的同名方法",
-   "会依次调用所有父类的同名方法",
-   "只在单继承中有效，多继承会报错",
+   "总是直接调用直接父类的同名方法",
+   "会依次调用所有父类的同名方法，不需要配合",
+   "只在单继承中有效，多继承会直接报错",
    "从 MRO 中当前类之后的位置开始查找方法"
   ],
   "answer": 3,
@@ -244,8 +244,8 @@
   "options": [
    "类本身，通常命名为 cls",
    "实例本身，通常命名为 self",
-   "没有任何隐式参数",
-   "元类"
+   "没有任何隐式参数传入",
+   "元类本身"
   ],
   "answer": 0,
   "explanation": "classmethod 绑定到类，第一个参数是类对象 cls；收到实例的是普通实例方法，没有隐式参数的是 staticmethod。",
@@ -254,10 +254,10 @@
  {
   "q": "通过实例 `A().f()` 调用被 `@staticmethod` 修饰的 `f`，`f` 会接收到什么隐式参数？",
   "options": [
-   "实例本身",
+   "实例对象本身",
    "没有任何隐式参数",
-   "类本身",
-   "None"
+   "类对象本身",
+   "收到 None 作为参数"
   ],
   "answer": 1,
   "explanation": "staticmethod 就是一个普通函数，通过实例或类调用都不会自动传参；误以为会收到 self 或 cls 是典型混淆点。",
@@ -269,7 +269,7 @@
    "成功，x 变为 2",
    "静默失败，x 保持原值",
    "抛出 AttributeError",
-   "抛出 ValueError"
+   "抛出 ValueError 异常"
   ],
   "answer": 2,
   "explanation": "property 是数据描述符，没有 setter 时赋值会抛 AttributeError: property 'x' has no setter；它不是静默失败，也不会创建实例属性。",
@@ -290,10 +290,10 @@
  {
   "q": "类只实现了 `__getitem__`（按下标返回元素，越界抛 IndexError），没实现 `__iter__` 和 `__next__`，则 `for x in obj` 会怎样？",
   "options": [
-   "可以迭代，解释器按 0、1、2… 调用 __getitem__ 直到抛 IndexError",
-   "抛 TypeError，因为缺少 __iter__",
-   "只迭代出下标 0 的元素",
-   "必须再实现 __next__ 才能迭代"
+   "可以迭代，按 0、1、2… 调用 __getitem__ 直到抛 IndexError",
+   "抛 TypeError，因为类里没有实现 __iter__，无法开始迭代",
+   "只迭代出下标为 0 的元素，之后就不会再去取下一个下标",
+   "还必须再实现 __next__ 和 __iter__ 方法，否则无法迭代"
   ],
   "answer": 0,
   "explanation": "没有 __iter__ 时，iter() 会退回旧式序列协议，用 __getitem__ 依次取下标直到 IndexError；认为必须有 __iter__ 是常见误解。",
@@ -305,7 +305,7 @@
    "用 `obj.call()` 调用",
    "像函数一样用 `obj()` 调用",
    "只能通过 `with` 使用",
-   "自动变成类方法"
+   "自动变成类方法，被类直接调用"
   ],
   "answer": 1,
   "explanation": "__call__ 让实例可调用，写法就是 obj()；obj.call() 只是找名为 call 的普通属性，与 __call__ 无关。",
@@ -317,7 +317,7 @@
    "解释器强制私有，外部无法访问",
    "会被自动改名为 `_类名__x`",
    "只是命名约定，外部仍可直接访问",
-   "只对子类可见"
+   "只对子类可见，类外不能访问"
   ],
   "answer": 2,
   "explanation": "单下划线只是“内部使用”的约定，解释器不做任何限制；会触发名称改写的是双下划线开头的 __x。",
@@ -326,8 +326,8 @@
  {
   "q": "`with` 语句块内发生异常，而 `__exit__` 返回 True，结果会怎样？",
   "options": [
-   "异常继续向上传播",
-   "异常被重新抛出一次",
+   "异常继续向上传播给调用者",
+   "异常被重新抛出一次后停止",
    "触发 RuntimeError",
    "异常被吞掉，不再向外传播"
   ],
@@ -339,9 +339,9 @@
   "q": "用 `@contextlib.contextmanager` 装饰的生成器函数里，`yield` 之后的代码对应什么？",
   "options": [
    "with 块结束后的清理，相当于 __exit__",
-   "with 块开始前的准备",
-   "永远不会执行",
-   "except 分支里的处理器"
+   "with 块开始前的准备工作，相当于 __enter__",
+   "永远不会执行，yield 之后的代码是死代码",
+   "except 分支里用来处理异常的处理器"
   ],
   "answer": 0,
   "explanation": "yield 之前的代码相当于 __enter__，yield 之后相当于 __exit__ 的清理逻辑；说它永远不会执行是错的。",
@@ -375,9 +375,9 @@
   "q": "已知 `class X: pass`、`class Y: pass`、`class A(X, Y): pass`、`class B(Y, X): pass`，再定义 `class C(A, B): pass` 会怎样？",
   "options": [
    "成功，MRO 为 C、A、B、X、Y、object",
-   "抛出 TypeError: Cannot create a consistent MRO",
+   "抛出 TypeError，C3 无法给出自洽的 MRO",
    "成功，MRO 为 C、A、X、B、Y、object",
-   "抛出 NameError"
+   "抛出 NameError，因为 X、Y 引用顺序写错"
   ],
   "answer": 1,
   "explanation": "A 要求 X 先于 Y、B 要求 Y 先于 X，C3 无法同时满足，类创建时直接抛 TypeError；这不是 NameError，也不会生成某种折中 MRO。",
@@ -386,8 +386,8 @@
  {
   "q": "`class A` 的 `__init__` 中写 `self.__x = 1`；`class B(A)` 的 `__init__` 中先 `super().__init__()` 再写 `self.__x = 2`。执行 `b = B()` 后 `b._A__x` 的值是？",
   "options": [
-   "AttributeError",
    "2",
+   "0",
    "1",
    "None"
   ],
@@ -399,8 +399,8 @@
   "q": "类 A 定义了 `__eq__`（任意两个实例都相等）和 `__hash__`（恒返回 1），执行 `d = {A(): 'x'}; d[A()] = 'y'` 后 `len(d)` 是？",
   "options": [
    "2",
-   "抛出 TypeError",
    "0",
+   "None",
    "1"
   ],
   "answer": 3,
@@ -412,8 +412,8 @@
   "options": [
    "10",
    "None",
-   "抛 AttributeError",
-   "实例自动拥有 x 的独立副本"
+   "报错",
+   "0"
   ],
   "answer": 0,
   "explanation": "实例没有自己的 x 时会沿 MRO 找到类属性 x，得到 10；认为实例会复制一份类属性是误解。",
@@ -434,10 +434,10 @@
  {
   "q": "执行 `class A: pass`、`a = A()`、`a.y = 3` 之后，`A.y` 会怎样？",
   "options": [
-   "返回 3",
-   "返回 None",
+   "返回 3，相当于类属性同步更新",
+   "返回 None，赋值被静默忽略",
    "抛 AttributeError",
-   "返回 0"
+   "返回 0，因为类属性默认是 0"
   ],
   "answer": 2,
   "explanation": "a.y = 3 只是设置实例属性，类上并没有 y，所以 A.y 抛 AttributeError；认为类会跟着多出一个属性是错的。",
@@ -458,10 +458,10 @@
  {
   "q": "既没有定义 `__repr__` 也没有定义 `__str__` 时，`repr(obj)` 返回什么？",
   "options": [
-   "形如 `<__main__.A object at 0x...>` 的默认字符串",
-   "空字符串",
-   "字符串 'A'",
-   "抛 AttributeError"
+   "带模块名、类名和地址的默认字符串",
+   "空字符串，因为没定义 __repr__",
+   "只包含类名的字符串 'A'",
+   "抛出 AttributeError 提示未实现"
   ],
   "answer": 0,
   "explanation": "object.__repr__ 会生成包含模块名、类名和地址的默认字符串；它不会只返回类名，也不会报错。",
@@ -494,9 +494,9 @@
  {
   "q": "`try: ... except: ...` 这种不带异常类型的空 `except:` 会捕获什么？",
   "options": [
-   "只捕获 Exception 的子类",
-   "只捕获 ValueError 及其子类",
-   "不捕获任何异常",
+   "只捕获 Exception 的子类，不捕获 BaseException",
+   "只捕获 ValueError 及其子类，其它异常不处理",
+   "不捕获任何异常，所有异常都直接向外传播",
    "捕获包括 KeyboardInterrupt 在内的所有异常"
   ],
   "answer": 3,
@@ -504,15 +504,15 @@
   "difficulty": "easy"
  },
  {
-  "q": "关于 `finally` 块，下面说法正确的是？",
+  "q": "已知类同时定义了 `__bool__`（返回 False）和 `__len__`（返回 3），执行 `bool(A())` 的结果是？",
   "options": [
-   "无论 try 块是否抛出异常都会执行",
-   "只有抛出异常时才执行",
-   "只有没抛异常时才执行",
-   "只有 except 匹配成功后才执行"
+   "False，__bool__ 优先",
+   "True，__len__ 返回 3 非零",
+   "抛 TypeError，两个方法冲突",
+   "由调用时随机选一个方法决定"
   ],
   "answer": 0,
-  "explanation": "正常流程下 finally 一定会执行，包括 try 正常结束、异常被捕获或异常向上传播的情况；说它只在异常时执行是错的。",
+  "explanation": "bool() 优先调用 __bool__，只有类没有定义 __bool__ 时才会退回 __len__；两者结果矛盾时以 __bool__ 为准。",
   "difficulty": "easy"
  },
  {
@@ -533,7 +533,7 @@
    "0",
    "None",
    "1",
-   "抛 AttributeError"
+   "2"
   ],
   "answer": 2,
   "explanation": "实例化时自动调用 __init__，实例属性 v 被设为 1；初始化不会发生“没调用”的情况。",
@@ -542,9 +542,9 @@
  {
   "q": "子类完全没有定义 `__init__`，执行 `Child()` 时会发生什么？",
   "options": [
-   "抛 TypeError，子类必须自己定义 __init__",
-   "完全不执行任何初始化",
-   "只调用 object.__init__，跳过父类的 __init__",
+   "抛 TypeError，子类必须自己写 __init__",
+   "完全不执行任何初始化，实例没有属性",
+   "只调用 object.__init__，跳过父类的初始化",
    "沿 MRO 找到并调用父类的 __init__"
   ],
   "answer": 3,
@@ -556,32 +556,32 @@
   "options": [
    "True",
    "False",
-   "TypeError，第二个参数不能是元组",
-   "只匹配元组里第一个类型 str"
+   "抛 TypeError",
+   "None"
   ],
   "answer": 0,
   "explanation": "isinstance 的第二个参数可以是类型元组，只要匹配其中任意一个就返回 True；元组语法是官方支持的写法。",
   "difficulty": "easy"
  },
  {
-  "q": "已知 `class A` 定义 `def f(self): return 'A'`，`class B(A)` 定义 `def f(self): return 'B' + super().f()`，则 `B().f()` 返回？",
+  "q": "已知 `class A: pass`、`class B(A): pass`、`class C(B): pass`，执行 `A.__subclasses__()` 返回什么？",
   "options": [
-   "'BA'",
-   "'B'",
-   "'AB'",
-   "抛 AttributeError"
+   "列表，只包含直接子类 B",
+   "列表，包含 B 和 C 两个子类",
+   "空列表，除非显式注册子类",
+   "元组 (B,)，顺序与定义一致"
   ],
   "answer": 0,
-  "explanation": "先拼接 'B'，再由 super() 调用 A.f 得到 'A'，结果为 'BA'；认为结果是 'B' 是漏算了 super() 的调用。",
+  "explanation": "__subclasses__() 只列出直接子类，所以只有 B；C 是孙类，需要对 B 再调用一次才能看到。",
   "difficulty": "medium"
  },
  {
   "q": "访问 `obj.attr` 时，对于普通（非描述符）属性，查找顺序正确的是？",
   "options": [
-   "先查类属性和基类，再查实例字典",
-   "先查实例 __dict__，再按 MRO 在类和基类中查找",
-   "只看类，完全忽略实例字典",
-   "先查基类再查子类，自下而上"
+   "先查类属性和基类，最后才去查实例自己的字典",
+   "先查实例 __dict__，再按 MRO 查类和基类",
+   "只看类属性，完全忽略实例字典",
+   "先查基类再查子类，逐层自下而上"
   ],
   "answer": 1,
   "explanation": "普通属性先命中实例字典，找不到才沿 MRO 向上找类属性；把顺序反过来会误以为类属性总能覆盖实例属性。",
@@ -615,7 +615,7 @@
   "q": "已知 `class A` 定义 `def __repr__(self): return 'A!'`，执行 `print([A()])` 输出什么？",
   "options": [
    "[A!]",
-   "[<__main__.A object at 0x...>]",
+   "[A]",
    "A!",
    "['A!']"
   ],
@@ -638,10 +638,10 @@
  {
   "q": "已知 `class A` 的 `__init__` 里写 `self.__x = 1`，`class B(A)` 的方法里写 `def get(self): return self.__x`，则 `B().get()` 会怎样？",
   "options": [
-   "返回 1",
-   "返回 None",
+   "返回 1，因为父类已经设置过",
+   "返回 None，属性不存在但不报错",
    "抛 AttributeError",
-   "返回 A 的实例"
+   "返回 A 的实例，而不是 1"
   ],
   "answer": 2,
   "explanation": "B 里的 self.__x 被改写为 _B__x，而父类设置的是 _A__x，所以属性不存在而抛 AttributeError；这正是双下划线“私有”的作用。",
@@ -650,9 +650,9 @@
  {
   "q": "`@classmethod` 最常见的典型用途是？",
   "options": [
-   "修改实例属性",
-   "生成只读属性",
-   "在对象销毁时清理资源",
+   "修改实例属性，不需要类对象参与",
+   "生成只读属性，读取时调用 getter",
+   "在对象销毁时清理资源，相当于 __del__",
    "实现替代构造器，例如从字符串创建实例"
   ],
   "answer": 3,
@@ -674,10 +674,10 @@
  {
   "q": "类中定义 `__slots__ = ('x',)` 的主要作用是？",
   "options": [
-   "让 x 变成可读写的类属性",
+   "让 x 变成可读写的类属性，通过类也能访问",
    "限制实例可添加的属性集合并省去实例的 __dict__",
-   "让 x 自动变成只读属性",
-   "自动为 x 生成 property"
+   "让 x 自动变成只读属性，一旦赋值就报错",
+   "自动为 x 生成 property，读写都走描述符"
   ],
   "answer": 1,
   "explanation": "__slots__ 定义允许的实例属性名并取消 __dict__，从而省内存、防止乱加属性；它不会自动生成 property，也不负责只读。",
@@ -698,7 +698,7 @@
  {
   "q": "写 `raise ... from None` 的效果是？",
   "options": [
-   "删除当前异常对象",
+   "删除当前正在处理的异常对象",
    "把 None 作为字符串原因写入 __cause__",
    "让这个异常无法被任何 except 捕获",
    "把 __cause__ 设为 None 并抑制上下文异常的显示"
@@ -722,10 +722,10 @@
  {
   "q": "在函数内使用 `except (KeyError, IndexError) as e:` 后，块结束之后再次引用 e 会怎样？",
   "options": [
-   "返回最后捕获的异常对象",
-   "抛 UnboundLocalError，因为 e 在 except 结束时被删除",
-   "正常返回 None",
-   "返回异常的类型对象"
+   "返回最后捕获到的那个异常对象，之后仍可继续使用",
+   "抛 UnboundLocalError，因为 e 已被删除",
+   "正常返回 None，因为块外的 e 仍然可以正常使用",
+   "返回异常的类型对象，也就是 KeyError 这个类"
   ],
   "answer": 1,
   "explanation": "except 块结束时解释器会隐式 del e 以打破异常引用环，之后再引用就会 UnboundLocalError；想长期保留请先赋给别的变量。",
@@ -734,10 +734,10 @@
  {
   "q": "执行 `with a, b:` 结束时的退出顺序是？",
   "options": [
-   "a、b 同时退出",
+   "a、b 两个上下文同时退出",
    "先调用 a 的 __exit__ 再调用 b 的",
    "先调用 b 的 __exit__ 再调用 a 的",
-   "顺序不确定，由解释器随机决定"
+   "退出顺序不确定，由解释器随机决定"
   ],
   "answer": 2,
   "explanation": "多个上下文按从左到右进入、从右到左退出，类似嵌套 with；认为与进入顺序相同是常见误解。",
@@ -746,7 +746,7 @@
  {
   "q": "用 `@contextmanager` 实现上下文管理器时，with 块内抛出的异常默认会怎样？",
   "options": [
-   "被自动吞掉，生成器完全感知不到异常",
+   "被自动吞掉，生成器完全感知不到，也不会收到 throw",
    "先打印一条 warning 再继续执行后续语句",
    "在 yield 处被转换成 StopIteration",
    "被抛回生成器的 yield 处，若不处理就继续向外传播"
@@ -759,9 +759,9 @@
   "q": "已知 `def g():\n    yield 1\n    raise StopIteration`，执行 `it = g(); next(it)` 后再执行一次 `next(it)`，会抛什么？",
   "options": [
    "RuntimeError，信息为 generator raised StopIteration",
-   "StopIteration",
-   "什么也不抛，直接返回 None 表示迭代结束",
-   "TypeError，StopIteration 不允许出现在生成器中"
+   "StopIteration，因为在生成器里显式抛出了它",
+   "什么也不抛，直接返回 None 表示迭代已经结束",
+   "TypeError，因为 StopIteration 不允许出现在生成器函数当中"
   ],
   "answer": 0,
   "explanation": "PEP 479 规定生成器内部逃逸的 StopIteration 会被替换成 RuntimeError，所以 except StopIteration 无法接住它；认为会正常抛 StopIteration 是 3.7 之前的旧行为。",
@@ -770,7 +770,7 @@
  {
   "q": "已知 `class A: __slots__ = ('x',)`、`class B(A): pass`，执行 `b = B(); b.y = 1` 会怎样？",
   "options": [
-   "抛 AttributeError，__slots__ 被继承后子类也没有 __dict__",
+   "抛 AttributeError，因为 __slots__ 会被继承下去",
    "成功，B 没定义 __slots__，其实例仍有 __dict__",
    "成功，但 y 只能作为类属性写入",
    "抛 TypeError"
@@ -797,7 +797,7 @@
    "True",
    "False",
    "抛 TypeError，因为 __eq__ 必须返回布尔值",
-   "字符串 'yes'"
+   "字符串 'yes'，比较运算符原样返回它"
   ],
   "answer": 3,
   "explanation": "比较运算符会原样返回 __eq__ 的返回值，只有放在 if 等布尔上下文里才转换成真值，所以结果就是 'yes'；它不会自动变成 True。",
@@ -818,25 +818,25 @@
  {
   "q": "实例方法中出现的 `self` 指向什么？",
   "options": [
-   "类对象",
+   "类对象，即 cls",
    "调用该方法的实例对象本身",
-   "定义该方法的模块",
-   "父类对象"
+   "定义该方法的模块对象",
+   "父类对象，即 super()"
   ],
   "answer": 1,
   "explanation": "self 就是通过哪个实例调用的那个实例；指向类的是 cls（classmethod），而不是 self。",
   "difficulty": "easy"
  },
  {
-  "q": "执行 `class A: x = 1` 后，`A.x` 与 `A().x` 的结果关系是？",
+  "q": "类中定义了 `__contains__` 后，表达式 `x in obj` 实际会调用哪个方法？",
   "options": [
-   "两者都返回 None",
-   "`A().x` 会抛 AttributeError",
-   "两者都读到同一个类属性 1",
-   "实例会复制类属性，两份互不影响"
+   "obj.__iter__()",
+   "obj.__getitem__(x)",
+   "obj.__contains__(x)",
+   "obj.__eq__(x)"
   ],
   "answer": 2,
-  "explanation": "实例本身没有 x 时会沿 MRO 找到类属性，读到的就是同一个 1；类属性不会被自动复制成实例副本。",
+  "explanation": "in 运算符优先调用 __contains__；类里没有定义时才会退回用 __iter__（或 __getitem__）逐个比较，__eq__ 不参与这个分派。",
   "difficulty": "easy"
  },
  {
@@ -856,7 +856,7 @@
   "options": [
    "isinstance",
    "issubclass",
-   "type",
+   "type 函数",
    "hasattr"
   ],
   "answer": 0,
@@ -890,9 +890,9 @@
  {
   "q": "`ValueError` 一般表示什么情况？",
   "options": [
-   "类型不匹配",
-   "索引越界",
-   "字典键不存在",
+   "类型不匹配，如 1 + 'a'",
+   "索引越界，如 lst[10]",
+   "字典键不存在，如 d['x']",
    "类型正确但值不合法"
   ],
   "answer": 3,
@@ -902,9 +902,9 @@
  {
   "q": "语句 `assert x > 0, 'x 必须为正'` 在 x <= 0 时执行，会？",
   "options": [
-   "抛 AssertionError，消息为 'x 必须为正'",
-   "抛 ValueError",
-   "打印警告后继续执行",
+   "抛 AssertionError，带上 'x 必须为正'",
+   "抛 ValueError，因为断言的条件不成立",
+   "打印警告，然后继续执行",
    "抛 TypeError"
   ],
   "answer": 0,
@@ -916,8 +916,8 @@
   "options": [
    "带尖括号的默认表示",
    "字符串 A(1)",
-   "字符串 A",
-   "整数 1"
+   "字符串 A，只带类名",
+   "数字 1，不是字符串"
   ],
   "answer": 1,
   "explanation": "__repr__ 的返回值就是 repr() 的结果，即字符串 'A(1)'；不是默认尖括号表示，也不是整数。",
@@ -926,8 +926,8 @@
  {
   "q": "`@classmethod` 修饰的类方法与普通实例方法的主要区别是？",
   "options": [
-   "类方法不能访问类属性",
-   "类方法没有返回值",
+   "类方法不能访问类属性，只能访问实例",
+   "类方法没有返回值，只做副作用",
    "类方法收到的第一个参数是类而不是实例",
    "类方法只能用类名调用，实例无法调用"
   ],
@@ -938,9 +938,9 @@
  {
   "q": "`StopIteration` 通常在什么时候抛出？",
   "options": [
-   "除零运算时",
-   "类型不匹配时",
-   "字典键不存在时",
+   "除零运算时，如 1 / 0",
+   "类型不匹配时，如 1 + 'a'",
+   "字典键不存在时，如 d['x']",
    "迭代器没有更多元素时"
   ],
   "answer": 3,
@@ -950,7 +950,7 @@
  {
   "q": "`except` 子句匹配异常的依据是？",
   "options": [
-   "异常消息的文本",
+   "异常消息的文本内容",
    "异常对象的 str 结果",
    "traceback 的内容",
    "异常对象的类型，包括它的父类"
@@ -964,8 +964,8 @@
   "options": [
    "先输出 Z 再输出 F",
    "先输出 F 再输出 Z",
-   "只输出 Z",
-   "只输出 F"
+   "只输出 Z，finally 不执行",
+   "只输出 F，except 不执行"
   ],
   "answer": 0,
   "explanation": "except 先处理异常，finally 在离开 try 结构时执行，所以顺序是 Z 然后 F；finally 不会提前到 except 之前。",
@@ -987,8 +987,8 @@
   "q": "已知 `class A` 的 `__init__` 里设 `self.x = 1`，`class B(A)` 的 `__init__` 里只设 `self.y = 2`、没有调用 super()，则 `hasattr(B(), 'x')` 是？",
   "options": [
    "True",
-   "抛 AttributeError",
-   "False",
+   "抛出 AttributeError 异常",
+   "False，父类 __init__ 没有执行",
    "None"
   ],
   "answer": 2,
@@ -998,9 +998,9 @@
  {
   "q": "`class A: x = []` 导致所有实例共用同一个列表，要让每个实例拥有独立列表的最佳做法是？",
   "options": [
-   "用的时候先 `A.x.copy()` 再操作",
-   "把 x 放进 `__slots__` 里",
-   "在子类里重新写一次 `x = []`",
+   "每次用之前先 `A.x.copy()` 一份再操作",
+   "把 x 放进 `__slots__` 里，避免共享",
+   "在子类里重新写一次 `x = []`，覆盖类属性",
    "在 `__init__` 里写 `self.x = []`"
   ],
   "answer": 3,
@@ -1010,10 +1010,10 @@
  {
   "q": "要让 `hash(obj)` 正常工作，通常需要满足什么条件？",
   "options": [
-   "对象可哈希：默认按 id，或者定义了 __eq__ 时同时给出与之匹配的 __hash__",
-   "必须实现 __repr__",
-   "必须实现 __len__",
-   "必须实现 __cmp__"
+   "默认按对象 id 可哈希；自定义 __eq__ 时必须同时定义 __hash__",
+   "必须实现 __repr__ 方法，否则连放进字典或 set 都不行",
+   "必须实现 __len__ 方法，否则连哈希值都算不出来",
+   "必须实现 __cmp__ 方法，否则连对象大小都不能比较"
   ],
   "answer": 0,
   "explanation": "默认对象按身份可哈希；一旦自定义 __eq__ 就必须同时定义与之相容的 __hash__，否则实例不可哈希。",
@@ -1024,7 +1024,7 @@
   "options": [
    "逐个比较所有属性的值",
    "比较对象身份，即是否为同一个对象",
-   "比较对象占用的内存大小",
+   "比较对象占用的内存大小是否一致",
    "总是返回 True"
   ],
   "answer": 1,
@@ -1034,10 +1034,10 @@
  {
   "q": "已知 `class A: __slots__ = ('x',)`，执行 `a = A(); a.x = 1; a.y = 2` 会怎样？",
   "options": [
-   "成功，x 和 y 都能加上",
-   "抛 TypeError",
-   "抛 AttributeError，y 不在 __slots__ 中",
-   "静默忽略对 y 的赋值"
+   "成功，因为 __slots__ 不限制赋值",
+   "抛 TypeError，因为 y 类型不对",
+   "抛 AttributeError，y 没有被声明",
+   "静默忽略对 y 的赋值，不报错"
   ],
   "answer": 2,
   "explanation": "__slots__ 只允许列表中声明的属性，加 y 会 AttributeError；它不是静默忽略，也不是类型错误。",
@@ -1046,8 +1046,8 @@
  {
   "q": "用 `@property` 定义 getter 之后，正确的 setter 写法是？",
   "options": [
-   "在 getter 之前定义 `def set_x(self, v)`",
-   "在类中写 `@property.setter` 装饰整个类",
+   "在 getter 之前定义 `def set_x(self, v)` 方法",
+   "在类中写 `@property.setter`，用来装饰整个类",
    "用 `@x.setter` 装饰一个名为 set_x 的方法",
    "在 getter 之后用 `@x.setter` 装饰同名方法 def x(self, v)"
   ],
@@ -1082,20 +1082,20 @@
  {
   "q": "在没有任何正在处理的异常时单独写一个 `raise`，会怎样？",
   "options": [
-   "什么都不做",
-   "重新抛出上一个异常",
-   "抛 RuntimeError: No active exception to re-raise",
-   "抛 AssertionError"
+   "什么都不做，解释器直接跳过这条语句继续执行",
+   "重新抛出最近一次处理过的那个异常对象",
+   "抛 RuntimeError，提示没有活跃异常可重抛",
+   "抛 AssertionError，因为没有活跃异常"
   ],
   "answer": 2,
-  "explanation": "裸 raise 依赖当前活跃异常，没有时可抛 RuntimeError；它不会静默返回，也不是 AssertionError。",
+  "explanation": "裸 raise 依赖当前活跃异常；没有时会抛 RuntimeError（消息为 No active exception to reraise），不会静默返回，也不是 AssertionError。",
   "difficulty": "medium"
  },
  {
   "q": "执行 `with obj as x:` 时，变量 x 绑定的是什么？",
   "options": [
    "obj 本身，忽略 __enter__ 的返回值",
-   "None",
+   "None，表示没有绑定任何值",
    "obj 的 __exit__ 方法",
    "obj.__enter__() 的返回值"
   ],
@@ -1166,10 +1166,10 @@
  {
   "q": "执行 `try: int('x')` 且 `except ValueError: raise RuntimeError('r')` 后，抛出的 RuntimeError 的 `__context__` 是？",
   "options": [
-   "None",
+   "None，没有隐式上下文",
    "RuntimeError 实例自身",
    "原来的 ValueError 实例",
-   "字符串 'x'"
+   "字符串 'x'，即原异常的消息"
   ],
   "answer": 2,
   "explanation": "在处理异常期间抛出新异常，解释器会把原异常记为 __context__（隐式链）；__context__ 不是 None，也不是字符串。",
@@ -1190,9 +1190,9 @@
  {
   "q": "`@dataclass(frozen=True)` 生成实例后，能否把它用作字典的键？",
   "options": [
-   "不能，dataclass 实例永远不可哈希",
-   "能，但 hash 只按对象 id 计算",
-   "只有 eq=False 时才能",
+   "不能，dataclass 生成的实例默认都不可哈希，没法当作字典的键",
+   "能，但 hash 只按对象 id 来计算，与字段值无关",
+   "只有同时 eq=False 的时候才能把它当作字典的键",
    "能，frozen=True 且 eq=True 时会按字段值生成 __hash__"
   ],
   "answer": 3,
