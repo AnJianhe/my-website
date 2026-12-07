@@ -144,9 +144,10 @@ export async function handleExamApi(request, env) {
 		if (PHONE_COOLDOWN_DAYS > 0) {
 			const last = await store.getPhoneCooldown(phone);
 			if (last) {
-				const days = Math.floor((Date.now() - last) / 86400000);
+				const hours = Math.floor((Date.now() - last) / 3600000);
+				const ago = hours < 1 ? "刚才" : hours < 24 ? `${hours} 小时前` : `${Math.floor(hours / 24)} 天前`;
 				return json(
-					{ ok: false, error: `这个手机号 ${days} 天前考过了，${PHONE_COOLDOWN_DAYS} 天内不能重复考` },
+					{ ok: false, error: `这个手机号${ago}已经考过一次了，同一号码 ${PHONE_COOLDOWN_DAYS} 天内只能考一次` },
 					429,
 				);
 			}
