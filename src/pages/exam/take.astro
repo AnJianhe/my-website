@@ -1,0 +1,199 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+
+const title = "答题";
+---
+
+<MainGridLayout title={title} description="限时答题，时间到会自动交卷。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
+            <div id="examLoading" class="text-75 text-sm py-10 text-center">正在取题…</div>
+
+            <div id="examBody" class="hidden">
+                <div class="sticky top-2 z-20 flex flex-wrap items-center gap-4 rounded-xl border border-(--line) bg-(--card-bg) px-4 py-3 mb-6">
+                    <span id="examTimer" class="font-bold text-lg tabular-nums text-(--primary)">--:--</span>
+                    <span id="examMeta" class="text-sm text-75"></span>
+                    <button id="examSubmit" type="button"
+                        class="ml-auto transition px-5 py-2 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90">
+                        交卷
+                    </button>
+                </div>
+
+                <h1 class="text-2xl font-bold text-90 mb-1">答 题</h1>
+                <p class="text-75 text-sm mb-6">时间到会自动交卷，交卷后不能修改。</p>
+
+                <div id="examQuestions" class="flex flex-col gap-6"></div>
+
+                <p id="examMsg" class="text-sm min-h-5 mt-6" role="status" aria-live="polite"></p>
+
+                <div class="mt-6">
+                    <button id="examSubmit2" type="button"
+                        class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90">
+                        交卷
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</MainGridLayout>
+
+<script is:inline>
+    (function () {
+        var state = { token: "", expiresAt: 0, questions: [], submitted: false, timer: null };
+
+        function esc(s) {
+            return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+                return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+            });
+        }
+
+        function render(data) {
+            state.questions = data.questions;
+            document.getElementById("examMeta").textContent = data.direction + " · 共 " + data.questions.length + " 题 · " + data.name;
+
+            var box = document.getElementById("examQuestions");
+            box.innerHTML = data.questions
+                .map(function (q, i) {
+                    var hard = q.difficulty === "hard" ? '<span class="text-xs px-2 py-0.5 rounded-full bg-(--btn-regular-bg) text-75 ml-2">压轴</span>' : "";
+                    var opts = q.options
+                        .map(function (text, oi) {
+                            return (
+                                '<label class="flex items-start gap-3 rounded-lg px-3 py-2 cursor-pointer hover:bg-(--btn-regular-bg)">' +
+                                '<input type="radio" name="q' + i + '" value="' + oi + '" class="mt-1.5 accent-(--primary)">' +
+                                '<span class="text-90 leading-relaxed">' + esc(text) + "</span></label>"
+                            );
+                        })
+                        .join("");
+                    return (
+                        '<div class="border-b border-(--line) pb-5">' +
+                        '<div class="font-semibold text-90 mb-3 leading-relaxed"><span class="text-75 mr-2">' + (i + 1) + ".</span>" + esc(q.q) + hard + "</div>" +
+                        '<div class="flex flex-col gap-1">' + opts + "</div></div>"
+                    );
+                })
+                .join("");
+
+            document.getElementById("examLoading").classList.add("hidden");
+            document.getElementById("examBody").classList.remove("hidden");
+            startTimer();
+        }
+
+        function startTimer() {
+            if (state.timer) clearInterval(state.timer);
+            function tick() {
+                var left = Math.max(0, Math.floor((state.expiresAt - Date.now()) / 1000));
+                var m = String(Math.floor(left / 60)).padStart(2, "0");
+                var s = String(left % 60).padStart(2, "0");
+                var el = document.getElementById("examTimer");
+                if (!el) return;
+                el.textContent = m + ":" + s;
+                if (left <= 120) el.classList.add("text-red-400");
+                if (left <= 0 && !state.submitted) submit(true);
+            }
+            tick();
+            state.timer = setInterval(tick, 500);
+        }
+
+        function submit(auto) {
+            if (state.submitted) return;
+            state.submitted = true;
+            var msg = document.getElementById("examMsg");
+            var btns = [document.getElementById("examSubmit"), document.getElementById("examSubmit2")];
+            btns.forEach(function (b) {
+                if (b) {
+                    b.disabled = true;
+                    b.textContent = auto ? "时间到，交卷中…" : "交卷中…";
+                }
+            });
+
+            var answers = state.questions.map(function (_, i) {
+                var el = document.querySelector('input[name="q' + i + '"]:checked');
+                return el ? Number(el.value) : -1;
+            });
+
+            fetch("/exam/api/submit", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ token: state.token, answers: answers, auto: !!auto }),
+            })
+                .then(function (r) {
+                    return r.json();
+                })
+                .then(function (d) {
+                    if (d.ok) {
+                        location.href = "/exam/done/";
+                    } else {
+                        msg.className = "text-sm min-h-5 mt-6 text-red-400";
+                        msg.textContent = d.error || "交卷失败";
+                        state.submitted = false;
+                    }
+                })
+                .catch(function () {
+                    msg.className = "text-sm min-h-5 mt-6 text-red-400";
+                    msg.textContent = "网络错误，请重试";
+                    state.submitted = false;
+                });
+        }
+
+        function bindButtons() {
+            var b1 = document.getElementById("examSubmit");
+            var b2 = document.getElementById("examSubmit2");
+            if (b1 && !b1.dataset.bound) {
+                b1.dataset.bound = "1";
+                b1.addEventListener("click", function () {
+                    confirmSubmit();
+                });
+            }
+            if (b2 && !b2.dataset.bound) {
+                b2.dataset.bound = "1";
+                b2.addEventListener("click", function () {
+                    confirmSubmit();
+                });
+            }
+        }
+
+        function confirmSubmit() {
+            var answered = document.querySelectorAll('#examQuestions input:checked').length;
+            var total = state.questions.length;
+            if (answered < total && !confirm("还有 " + (total - answered) + " 题没答，确定交卷？")) return;
+            submit(false);
+        }
+
+        function boot() {
+            var body = document.getElementById("examBody");
+            if (!body || body.dataset.booted) {
+                bindButtons();
+                return;
+            }
+            body.dataset.booted = "1";
+            bindButtons();
+
+            var token = new URLSearchParams(location.search).get("t") || "";
+            if (!token) {
+                document.getElementById("examLoading").textContent = "缺少考核凭证，请重新开始。";
+                return;
+            }
+            state.token = token;
+
+            fetch("/exam/api/paper?t=" + encodeURIComponent(token))
+                .then(function (r) {
+                    return r.json();
+                })
+                .then(function (d) {
+                    if (!d.ok) {
+                        document.getElementById("examLoading").textContent = d.error || "取题失败，请重新开始。";
+                        return;
+                    }
+                    state.expiresAt = d.expiresAt;
+                    render(d);
+                })
+                .catch(function () {
+                    document.getElementById("examLoading").textContent = "网络错误，请刷新重试。";
+                });
+        }
+
+        document.addEventListener("astro:page-load", boot);
+        document.addEventListener("swup:contentReplaced", boot);
+        if (document.readyState !== "loading") boot();
+        else document.addEventListener("DOMContentLoaded", boot);
+    })();
+</script>

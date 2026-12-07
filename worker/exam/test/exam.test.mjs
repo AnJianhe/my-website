@@ -1,23 +1,22 @@
 /**
- * 端到端测试：用内存 KV 跑完整考核流程。
+ * 考核 API 端到端测试（内存 KV）。
  *
- * 运行：node --test test/
+ * 页面已改为 Astro 构建，这里只测接口。
+ * 运行：node --test test/exam.test.mjs test/d1.test.mjs
  */
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { handleExam } from "../index.js";
+import { createHash } from "node:crypto";
+import { handleExamApi } from "../index.js";
 import { EXAM_MINUTES, QUESTIONS_PER_EXAM } from "../config.js";
 import { INVITE_SET } from "../invites.js";
-import { createHash } from "node:crypto";
-
-// 测试专用邀请码：把它的摘要临时塞进查表集合
-const TEST_INVITE = "EX-TEST-0001";
-const TEST_INVITE_SHA = createHash("sha256").update(TEST_INVITE, "utf8").digest("hex");
-INVITE_SET.add(TEST_INVITE_SHA);
-
 
 const ADMIN_TOKEN = "test-admin-token";
+
+// 测试专用邀请码
+const TEST_INVITE = "EX-TEST-0001";
+INVITE_SET.add(createHash("sha256").update(TEST_INVITE, "utf8").digest("hex"));
 
 function makeEnv() {
 	const store = new Map();
@@ -45,12 +44,12 @@ function makeEnv() {
 	return { env: { KV: kv, ADMIN_TOKEN }, store };
 }
 
-function req(env, path, init = {}) {
-	return handleExam(new Request("https://exam.test/exam" + (path === "/" ? "/" : path), init), env);
+function req(env, path, init) {
+	return handleExamApi(new Request("https://exam.test/exam/api" + path, init), env);
 }
 
 async function apply(env, overrides = {}) {
-	const res = await req(env, "/api/apply", {
+	const res = await req(env, "/apply", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({
@@ -65,14 +64,31 @@ async function apply(env, overrides = {}) {
 	return { res, data: await res.json() };
 }
 
-test("自检接口给出题库规模与存储后端", async () => {
+function submitAnswers(env, token, answers, extra = {}) {
+	return req(env, "/submit", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ token, answers, ...extra }),
+	});
+}
+
+test("公共信息接口给出方向与题量", async () => {
 	const { env } = makeEnv();
-	const res = await req(env, "/health");
-	const data = await res.json();
-	assert.equal(res.status, 200);
-	assert.equal(data.ok, true);
-	assert.equal(data.store, "kv");
-	assert.ok(data.bank.directions.cpp.total > 0);
+	const d = await (await req(env, "/info")).json();
+	assert.equal(d.ok, true);
+	assert.equal(d.examMinutes, EXAM_MINUTES);
+	assert.equal(d.questionsPerExam, QUESTIONS_PER_EXAM);
+	assert.equal(d.requireInvite, true);
+	assert.equal(d.directions.length, 6);
+	for (const dir of d.directions) assert.ok(dir.count > 0, dir.key + " 题库不应为空");
+});
+
+test("自检接口显示存储后端与题库规模", async () => {
+	const { env } = makeEnv();
+	const d = await (await req(env, "/health")).json();
+	assert.equal(d.ok, true);
+	assert.equal(d.store, "kv");
+	assert.ok(d.bank.directions.cpp.total >= 400);
 });
 
 test("信息不完整会被拒绝", async () => {
@@ -85,62 +101,47 @@ test("信息不完整会被拒绝", async () => {
 
 test("没有邀请码 / 假邀请码 / 重复用码都会被拒", async () => {
 	const { env } = makeEnv();
+	assert.equal((await apply(env, { invite: "" })).res.status, 403);
+	assert.equal((await apply(env, { invite: "EX-FAKE-0000" })).res.status, 403);
 
-	const none = await apply(env, { invite: "" });
-	assert.equal(none.res.status, 403);
-
-	const wrong = await apply(env, { invite: "EX-FAKE-0000" });
-	assert.equal(wrong.res.status, 403);
-
-	// 用一个只剩一次机会的测试码
 	const solo = "EX-TEST-SOLO";
 	INVITE_SET.add(createHash("sha256").update(solo, "utf8").digest("hex"));
-	const first = await apply(env, { invite: solo.toLowerCase() });
-	assert.equal(first.res.status, 200, "大小写不影响，且首次可用");
-
-	const second = await apply(env, { invite: solo });
-	assert.equal(second.res.status, 403, "同一个码不能用第二次");
+	assert.equal((await apply(env, { invite: solo.toLowerCase() })).res.status, 200, "大小写不影响，首次可用");
+	assert.equal((await apply(env, { invite: solo })).res.status, 403, "同一个码不能用第二次");
 });
 
-test("抽题：题量正确、最后一题是难题、且不下发答案", async () => {
+test("取题：题量正确、最后一题是难题、答案不外泄", async () => {
 	const { env } = makeEnv();
 	const { res, data } = await apply(env);
 	assert.equal(res.status, 200);
 	assert.ok(data.token);
-	assert.equal(data.minutes, EXAM_MINUTES);
-	assert.equal(data.questions.length, QUESTIONS_PER_EXAM);
-	assert.equal(data.questions.at(-1).difficulty, "hard");
 
-	for (const q of data.questions) {
-		assert.ok(!("answer" in q), "客户端不能拿到答案");
-		assert.ok(!("explanation" in q), "客户端不能拿到解析");
+	const paper = await (await req(env, "/paper?t=" + data.token)).json();
+	assert.equal(paper.ok, true);
+	assert.equal(paper.minutes, EXAM_MINUTES);
+	assert.equal(paper.questions.length, QUESTIONS_PER_EXAM);
+	assert.equal(paper.questions.at(-1).difficulty, "hard");
+
+	for (const q of paper.questions) {
+		assert.ok(!("answer" in q), "不能下发答案");
+		assert.ok(!("explanation" in q), "不能下发解析");
+		assert.ok(!("id" in q), "不能下发题目 id");
 		assert.equal(q.options.length, 4);
-		assert.equal(q.no >= 1, true);
 	}
 });
 
-test("答题页能渲染题目，且页面里不含答案下标", async () => {
+test("无效凭证取不到题", async () => {
 	const { env } = makeEnv();
-	const { data } = await apply(env);
-	const page = await req(env, "/exam?t=" + data.token);
-	const body = await page.text();
-	assert.equal(page.status, 200);
-	assert.ok(body.includes("压轴"));
-	assert.ok(body.includes(data.questions[0].q.slice(0, 12)));
-	assert.ok(!body.includes("explanation"));
+	assert.equal((await req(env, "/paper")).status, 400);
+	assert.equal((await req(env, "/paper?t=nope")).status, 404);
 });
 
-test("交卷后写库、扣分正确、同一凭证不能重复交", async () => {
+test("交卷判分、写库、不能重复交", async () => {
 	const { env, store } = makeEnv();
 	const { data } = await apply(env);
+	const paper = await (await req(env, "/paper?t=" + data.token)).json();
 
-	// 全选 0 号选项：得分应等于 answer===0 的题数
-	const answers = data.questions.map(() => 0);
-	const res = await req(env, "/api/submit", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token: data.token, answers }),
-	});
+	const res = await submitAnswers(env, data.token, paper.questions.map(() => 0));
 	assert.equal(res.status, 200);
 	assert.equal((await res.json()).ok, true);
 
@@ -149,18 +150,14 @@ test("交卷后写库、扣分正确、同一凭证不能重复交", async () =>
 	const sub = JSON.parse(saved[0][1]);
 	assert.equal(sub.name, "测试同学");
 	assert.equal(sub.direction, "cpp");
-	assert.equal(sub.total, data.questions.length);
+	assert.equal(sub.total, paper.questions.length);
+	assert.ok(sub.score >= 0 && sub.score <= sub.total);
+	assert.equal(sub.answers.length, paper.questions.length);
 
-	// 再交一次：会话已删除
-	const again = await req(env, "/api/submit", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token: data.token, answers }),
-	});
-	assert.equal(again.status, 409);
+	assert.equal((await submitAnswers(env, data.token, [])).status, 409);
 });
 
-test("超时的考核不能交卷", async () => {
+test("超时后不能取题也不能交卷", async () => {
 	const { env, store } = makeEnv();
 	const { data } = await apply(env);
 	const key = "sess:" + data.token;
@@ -168,65 +165,39 @@ test("超时的考核不能交卷", async () => {
 	session.expiresAt = Date.now() - 60000;
 	store.set(key, JSON.stringify(session));
 
-	const res = await req(env, "/api/submit", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token: data.token, answers: [] }),
-	});
-	assert.equal(res.status, 410);
+	assert.equal((await submitAnswers(env, data.token, [])).status, 410, "过期后交卷应 410");
+	assert.equal((await req(env, "/paper?t=" + data.token)).status, 404, "会话已被清掉，取题应 404");
 });
 
-test("后台：无口令进不去，有口令能看到答卷", async () => {
+test("后台：无口令进不去，有口令能看到答卷与逐题详情", async () => {
 	const { env } = makeEnv();
 	const { data } = await apply(env);
-	await req(env, "/api/submit", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token: data.token, answers: data.questions.map(() => 1) }),
-	});
+	const paper = await (await req(env, "/paper?t=" + data.token)).json();
+	await submitAnswers(env, data.token, paper.questions.map(() => 1));
 
-	assert.equal((await req(env, "/admin")).status, 403);
-	assert.equal((await req(env, "/admin?token=wrong")).status, 403);
+	assert.equal((await req(env, "/admin/list")).status, 403);
+	assert.equal((await req(env, "/admin/list?token=wrong")).status, 403);
 
-	const ok = await req(env, "/admin?token=" + ADMIN_TOKEN);
-	const body = await ok.text();
-	assert.equal(ok.status, 200);
-	assert.ok(body.includes("测试同学"));
+	const list = await (await req(env, "/admin/list?token=" + ADMIN_TOKEN)).json();
+	assert.equal(list.ok, true);
+	assert.equal(list.count, 1);
+	assert.equal(list.submissions.length, 1);
+	assert.equal(list.submissions[0].name, "测试同学");
 
-	const jsonRes = await req(env, "/admin?token=" + ADMIN_TOKEN + "&format=json");
-	const payload = await jsonRes.json();
-	assert.equal(payload.count, 1);
-	assert.equal(payload.submissions.length, 1);
+	const id = list.submissions[0].id;
+	const one = await (await req(env, "/admin/one?token=" + ADMIN_TOKEN + "&id=" + id)).json();
+	assert.equal(one.ok, true);
+	assert.equal(one.questions.length, paper.questions.length);
+	assert.ok(one.questions[0].explanation, "详情里应带解析");
+	assert.equal((await req(env, "/admin/one?token=" + ADMIN_TOKEN + "&id=nope")).status, 404);
 });
 
-test("没有配置存储时明确报错，而不是静默丢数据", async () => {
+test("没有配置存储时明确报错", async () => {
 	const env = { ADMIN_TOKEN };
-	const res = await req(env, "/api/apply", {
+	const res = await req(env, "/apply", {
 		method: "POST",
 		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ name: "甲", phone: "13800138000", source: "朋友", direction: "cpp" }),
+		body: JSON.stringify({ name: "甲", phone: "13800138000", source: "朋友", direction: "cpp", invite: TEST_INVITE }),
 	});
 	assert.equal(res.status, 500);
-});
-
-test("后台能看单份答卷的逐题对错", async () => {
-	const { env } = makeEnv();
-	const { data } = await apply(env);
-	await req(env, "/api/submit", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ token: data.token, answers: data.questions.map(() => 0) }),
-	});
-
-	const list = await (await req(env, "/admin?token=" + ADMIN_TOKEN + "&format=json")).json();
-	const id = list.submissions[0].id;
-
-	assert.equal((await req(env, "/admin/submission?id=" + id)).status, 403);
-
-	const page = await req(env, "/admin/submission?token=" + ADMIN_TOKEN + "&id=" + id);
-	const body = await page.text();
-	assert.equal(page.status, 200);
-	assert.ok(body.includes("答对") || body.includes("答错"));
-	assert.ok(body.includes("解析："));
-	assert.equal((await req(env, "/admin/submission?token=" + ADMIN_TOKEN + "&id=nope")).status, 404);
 });

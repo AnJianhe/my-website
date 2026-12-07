@@ -1,40 +1,31 @@
 /**
- * 工作室考核 · 路由（挂在主站 Worker 的 /exam 下）
+ * 工作室考核 · API（挂在主站 Worker 的 /exam/api 下）
  *
- * 主站 worker/index.js 里这样接：
- *   if (path === EXAM_BASE || path.startsWith(EXAM_BASE + "/")) {
- *     return handleExam(request, { KV: env.STATS, ADMIN_TOKEN: env.EXAM_ADMIN_TOKEN });
- *   }
- *
- * 存储用主站已有的 KV 绑定（STATS 命名空间），不额外建库；
- * 如果以后给主站加上 D1，把 env.DB 传进来就会自动切到 D1。
+ * 页面由 Astro 构建（/exam/、/exam/apply/、/exam/take/…），这里只做接口：
+ *   POST /exam/api/apply        校验邀请码与信息 → 抽题 → 建会话
+ *   GET  /exam/api/paper?t=     取题（答题页用）
+ *   POST /exam/api/submit       交卷判分
+ *   GET  /exam/api/admin/list   答卷列表（需口令）
+ *   GET  /exam/api/admin/one    单份答卷详情（需口令）
+ *   GET  /exam/api/health       自检
  */
 
 import {
 	ADMIN_TOKEN_ENV,
-	DIRECTIONS,
 	DIRECTION_BY_KEY,
-	EXAM_BASE,
+	DIRECTIONS,
 	EXAM_MINUTES,
 	QUESTIONS_PER_EXAM,
 	REQUIRE_INVITE,
 } from "./config.js";
 import { bankStats, findQuestion, grade, newSession, publicQuestions, validateApplicant } from "./exam.js";
 import { INVITE_SET } from "./invites.js";
-import { adminPage, applyPage, donePage, errorPage, examPage, homePage, submissionPage } from "./pages.js";
 import { createStore } from "./store.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 
 function json(data, status = 200) {
 	return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
-}
-
-function html(body, status = 200) {
-	return new Response(body, {
-		status,
-		headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
-	});
 }
 
 async function readJson(request) {
@@ -46,24 +37,11 @@ async function readJson(request) {
 	}
 }
 
-const APPLY_LIMIT = 8;
-
-async function rateLimited(env, request) {
-	if (!env.KV) return false;
-	const ip = request.headers.get("cf-connecting-ip") || "unknown";
-	const key = `rl:apply:${ip}:${Math.floor(Date.now() / 3600000)}`;
-	const n = Number((await env.KV.get(key)) || 0);
-	if (n >= APPLY_LIMIT) return true;
-	await env.KV.put(key, String(n + 1), { expirationTtl: 3700 });
-	return false;
-}
-
 async function sha256Hex(text) {
 	const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 	return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** 邀请码校验：必须命中哈希表，且没被用过 */
 async function checkInvite(store, code) {
 	const normalized = String(code || "").trim().toUpperCase();
 	if (!normalized) return { ok: false, error: "请填写邀请码" };
@@ -84,19 +62,41 @@ function adminOk(env, url) {
 	return diff === 0;
 }
 
-/** 把 /exam/xxx 变成 /xxx */
-function innerPath(pathname) {
-	if (pathname === EXAM_BASE) return "/";
-	if (pathname.startsWith(EXAM_BASE + "/")) return pathname.slice(EXAM_BASE.length);
-	return pathname;
+const APPLY_LIMIT = 8;
+
+async function rateLimited(env, request) {
+	if (!env.KV) return false;
+	const ip = request.headers.get("cf-connecting-ip") || "unknown";
+	const key = `rl:apply:${ip}:${Math.floor(Date.now() / 3600000)}`;
+	const n = Number((await env.KV.get(key)) || 0);
+	if (n >= APPLY_LIMIT) return true;
+	await env.KV.put(key, String(n + 1), { expirationTtl: 3700 });
+	return false;
 }
 
-export async function handleExam(request, env) {
+/** 把 /exam/api/xxx 变成 /xxx */
+function innerPath(pathname) {
+	const base = "/exam/api";
+	if (pathname === base) return "/";
+	return pathname.startsWith(base + "/") ? pathname.slice(base.length) : pathname;
+}
+
+export async function handleExamApi(request, env) {
 	const url = new URL(request.url);
 	const path = innerPath(url.pathname);
 	const store = createStore(env);
 
-	// ---------- 自检 ----------
+	// ---------- 公共信息 ----------
+	if (path === "/info") {
+		return json({
+			ok: true,
+			examMinutes: EXAM_MINUTES,
+			questionsPerExam: QUESTIONS_PER_EXAM,
+			requireInvite: REQUIRE_INVITE,
+			directions: DIRECTIONS.map((d) => ({ ...d, count: bankStats().directions[d.key]?.total || 0 })),
+		});
+	}
+
 	if (path === "/health") {
 		return json({
 			ok: true,
@@ -107,21 +107,8 @@ export async function handleExam(request, env) {
 		});
 	}
 
-	// ---------- 页面 ----------
-	if (path === "/" || path === "/index.html") {
-		return html(homePage(DIRECTIONS, bankStats()));
-	}
-
-	if (path === "/apply" || path === "/apply/") {
-		return html(applyPage(DIRECTIONS));
-	}
-
-	if (path === "/done" || path === "/done/") {
-		return html(donePage(0, 0));
-	}
-
 	// ---------- 抽题 ----------
-	if (path === "/api/apply" && request.method === "POST") {
+	if (path === "/apply" && request.method === "POST") {
 		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		if (await rateLimited(env, request)) return json({ ok: false, error: "请求太频繁，请稍后再试" }, 429);
 
@@ -152,32 +139,36 @@ export async function handleExam(request, env) {
 
 		await store.createSession(session);
 		if (inviteHash) await store.markInvite(inviteHash, { name: session.name, phone: session.phone });
+
+		return json({ ok: true, token: session.id, minutes: EXAM_MINUTES });
+	}
+
+	// ---------- 取题 ----------
+	if (path === "/paper") {
+		const token = url.searchParams.get("t") || "";
+		if (!token) return json({ ok: false, error: "缺少考核凭证" }, 400);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
+
+		const session = await store.getSession(token);
+		if (!session) return json({ ok: false, error: "这次考核已失效或已交卷" }, 404);
+		if (session.expiresAt < Date.now()) {
+			await store.deleteSession(token);
+			return json({ ok: false, error: "这次考核已经超时" }, 410);
+		}
+
+		const dir = DIRECTION_BY_KEY.get(session.direction);
 		return json({
 			ok: true,
-			token: session.id,
 			minutes: EXAM_MINUTES,
+			expiresAt: session.expiresAt,
+			direction: dir ? dir.name : session.direction,
+			name: session.name,
 			questions: publicQuestions(session.questions),
 		});
 	}
 
-	// ---------- 答题页 ----------
-	if (path === "/exam" || path === "/exam/") {
-		const token = url.searchParams.get("t") || "";
-		if (!token) return html(errorPage(400, "缺少考核凭证，请重新开始"), 400);
-
-		const session = store ? await store.getSession(token) : null;
-		if (!session) return html(errorPage(404, "这次考核已失效，请重新开始"), 404);
-		if (session.expiresAt < Date.now()) {
-			await store.deleteSession(token);
-			return html(errorPage(410, "这次考核已经超时，请重新开始"), 410);
-		}
-
-		const dir = DIRECTION_BY_KEY.get(session.direction);
-		return html(examPage(session, dir ? dir.name : session.direction));
-	}
-
 	// ---------- 交卷 ----------
-	if (path === "/api/submit" && request.method === "POST") {
+	if (path === "/submit" && request.method === "POST") {
 		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
 
 		const body = await readJson(request);
@@ -213,33 +204,31 @@ export async function handleExam(request, env) {
 	}
 
 	// ---------- 后台 ----------
-	if (path === "/admin" || path === "/admin/") {
-		if (!env[ADMIN_TOKEN_ENV]) return html(errorPage(404, "后台未启用"), 404);
-		if (!adminOk(env, url)) return html(errorPage(403, "口令不对"), 403);
-		if (!store) return html(errorPage(500, "服务端未配置存储"), 500);
+	if (path === "/admin/list") {
+		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
+		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
 
-		const token = url.searchParams.get("token") || "";
 		const subs = await store.listSubmissions(200);
 		const count = await store.countSubmissions();
-
-		if (url.searchParams.get("format") === "json") {
-			return json({ ok: true, count, store: store.kind, submissions: subs });
-		}
-		return html(adminPage(subs, count, store.kind, token));
+		return json({ ok: true, count, store: store.kind, submissions: subs });
 	}
 
-	if (path === "/admin/submission" || path === "/admin/submission/") {
-		if (!env[ADMIN_TOKEN_ENV]) return html(errorPage(404, "后台未启用"), 404);
-		if (!adminOk(env, url)) return html(errorPage(403, "口令不对"), 403);
-		if (!store) return html(errorPage(500, "服务端未配置存储"), 500);
+	if (path === "/admin/one") {
+		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
+		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
 
 		const id = url.searchParams.get("id") || "";
 		const sub = id ? await store.getSubmission(id) : null;
-		if (!sub) return html(errorPage(404, "没有这份答卷"), 404);
+		if (!sub) return json({ ok: false, error: "没有这份答卷" }, 404);
 
-		const questions = (sub.answers || []).map((a) => findQuestion(a.id) || { q: "", options: [], answer: -1, explanation: "" });
-		return html(submissionPage(sub, questions));
+		return json({
+			ok: true,
+			submission: sub,
+			questions: (sub.answers || []).map((a) => findQuestion(a.id)),
+		});
 	}
 
-	return html(errorPage(404, "页面不存在"), 404);
+	return json({ ok: false, error: "接口不存在" }, 404);
 }

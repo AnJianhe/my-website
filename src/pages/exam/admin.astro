@@ -1,0 +1,167 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+---
+
+<MainGridLayout title="答卷后台" description="查看考核提交记录。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
+            <div id="adminLoading" class="text-75 text-sm py-10 text-center">读取中…</div>
+
+            <div id="adminBody" class="hidden">
+                <h1 class="text-3xl font-bold text-90 mb-1">答卷后台</h1>
+                <p id="adminSummary" class="text-75 mb-6 text-sm"></p>
+
+                <div class="overflow-x-auto rounded-xl border border-(--line) mb-4">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-75 text-left border-b border-(--line)">
+                                <th class="py-2 px-3 whitespace-nowrap">时间</th>
+                                <th class="py-2 px-3 whitespace-nowrap">姓名</th>
+                                <th class="py-2 px-3 whitespace-nowrap">电话</th>
+                                <th class="py-2 px-3 whitespace-nowrap">方向</th>
+                                <th class="py-2 px-3 whitespace-nowrap">得分</th>
+                                <th class="py-2 px-3 whitespace-nowrap">用时</th>
+                                <th class="py-2 px-3">来源</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminRows"></tbody>
+                    </table>
+                </div>
+
+                <p class="text-sm text-75">点分数可以看这一份的逐题对错。</p>
+                <div id="adminDetail" class="mt-6"></div>
+            </div>
+        </div>
+    </div>
+</MainGridLayout>
+
+<script is:inline>
+    (function () {
+        function esc(s) {
+            return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+                return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+            });
+        }
+
+        function fmt(ts) {
+            if (!ts) return "";
+            var d = new Date(ts + 8 * 3600 * 1000);
+            return d.toISOString().slice(0, 16).replace("T", " ");
+        }
+
+        function token() {
+            return new URLSearchParams(location.search).get("token") || "";
+        }
+
+        function loadList() {
+            var url = "/exam/api/admin/list?token=" + encodeURIComponent(token());
+            fetch(url)
+                .then(function (r) {
+                    return r.json().then(function (d) {
+                        return { status: r.status, data: d };
+                    });
+                })
+                .then(function (res) {
+                    var loading = document.getElementById("adminLoading");
+                    if (!res.data.ok) {
+                        loading.textContent = res.status === 403 ? "口令不对" : res.data.error || "读取失败";
+                        return;
+                    }
+                    var d = res.data;
+                    document.getElementById("adminSummary").textContent =
+                        "共 " + d.count + " 份提交 · 存储 " + String(d.store).toUpperCase();
+
+                    document.getElementById("adminRows").innerHTML =
+                        d.submissions.length === 0
+                            ? '<tr><td colspan="7" class="py-6 text-center text-75">还没有人提交</td></tr>'
+                            : d.submissions
+                                  .map(function (s) {
+                                      var pct = s.total ? Math.round((s.score / s.total) * 100) : 0;
+                                      var mins = Math.max(0, Math.round((s.durationMs || 0) / 60000));
+                                      return (
+                                          "<tr class='border-b border-(--line)'>" +
+                                          '<td class="py-2 px-3 text-75 whitespace-nowrap">' + esc(fmt(s.createdAt)) + "</td>" +
+                                          '<td class="py-2 px-3 text-90">' + esc(s.name) + "</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(s.phone) + "</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(s.direction) + "</td>" +
+                                          '<td class="py-2 px-3"><button type="button" class="text-(--primary) underline dur-btn" data-id="' +
+                                          esc(s.id) + '">' + s.score + "/" + s.total + " (" + pct + "%)</button></td>" +
+                                          '<td class="py-2 px-3 text-75">' + mins + " 分钟</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(s.source) + "</td></tr>"
+                                      );
+                                  })
+                                  .join("");
+
+                    document.querySelectorAll(".dur-btn").forEach(function (b) {
+                        b.addEventListener("click", function () {
+                            loadDetail(b.dataset.id);
+                        });
+                    });
+
+                    loading.classList.add("hidden");
+                    document.getElementById("adminBody").classList.remove("hidden");
+                })
+                .catch(function () {
+                    document.getElementById("adminLoading").textContent = "网络错误";
+                });
+        }
+
+        function loadDetail(id) {
+            var box = document.getElementById("adminDetail");
+            box.innerHTML = '<p class="text-sm text-75">读取中…</p>';
+            fetch("/exam/api/admin/one?token=" + encodeURIComponent(token()) + "&id=" + encodeURIComponent(id))
+                .then(function (r) {
+                    return r.json();
+                })
+                .then(function (d) {
+                    if (!d.ok) {
+                        box.innerHTML = '<p class="text-sm text-red-400">' + esc(d.error || "读取失败") + "</p>";
+                        return;
+                    }
+                    var s = d.submission;
+                    var head =
+                        '<p class="text-sm text-75 mb-3">' +
+                        esc(s.name) + " · " + esc(s.direction) + " · 得分 " + s.score + "/" + s.total + "</p>";
+
+                    var items = (s.answers || [])
+                        .map(function (a, i) {
+                            var q = d.questions[i];
+                            if (!q) return "";
+                            var opts = q.options
+                                .map(function (text, oi) {
+                                    var isAns = oi === q.answer;
+                                    var isPick = oi === a.picked;
+                                    var mark = isAns ? "✔ " : isPick ? "✘ " : "　";
+                                    var cls = isAns ? "text-(--primary)" : isPick ? "text-red-400" : "text-75";
+                                    return '<div class="' + cls + '">' + mark + esc(text) + "</div>";
+                                })
+                                .join("");
+                            return (
+                                '<div class="border-b border-(--line) py-4">' +
+                                '<div class="font-semibold text-90 mb-2"><span class="text-75 mr-2">' + (i + 1) + ".</span>" +
+                                esc(q.q) + "</div>" + opts +
+                                '<div class="text-xs text-75 mt-2">解析：' + esc(q.explanation) + "</div></div>"
+                            );
+                        })
+                        .join("");
+
+                    box.innerHTML = '<div class="rounded-xl border border-(--line) px-4 py-3">' + head + items + "</div>";
+                })
+                .catch(function () {
+                    box.innerHTML = '<p class="text-sm text-red-400">网络错误</p>';
+                });
+        }
+
+        var booted = false;
+        function boot() {
+            if (booted) return;
+            booted = true;
+            loadList();
+        }
+
+        document.addEventListener("astro:page-load", boot);
+        document.addEventListener("swup:contentReplaced", boot);
+        if (document.readyState !== "loading") boot();
+        else document.addEventListener("DOMContentLoaded", boot);
+    })();
+</script>
