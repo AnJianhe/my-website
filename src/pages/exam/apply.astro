@@ -1,6 +1,6 @@
 ---
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
-import { CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS } from "../../../worker/exam/config.js";
+import { ALL_DIRECTION, CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS, TIME_OPTIONS } from "../../../worker/exam/config.js";
 
 const title = "填写信息";
 const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` : CONTACT_EMAIL;
@@ -54,6 +54,27 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
                     </div>
                 </div>
 
+                <div class="flex flex-col gap-2 mt-1">
+                    <span class="text-sm text-75">或者：全才型（所有方向混合出题）</span>
+                    <div id="allCard" class="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-(--line) btn-regular px-4 py-3 cursor-pointer"
+                        data-key="all">
+                        <div class="flex-1">
+                            <div class="font-bold text-90 mb-1">全才 · 综合考核</div>
+                            <div class="text-75 text-xs leading-relaxed">
+                                从全部方向混合抽题，你选时长，系统按每分钟一道题定题量（{TIME_OPTIONS[0]}–{TIME_OPTIONS[TIME_OPTIONS.length - 1]} 分钟）。
+                            </div>
+                        </div>
+                    </div>
+                    <div id="timeBox" class="hidden flex-wrap items-center gap-2 mt-1">
+                        <span class="text-sm text-75 mr-1">我有多少时间：</span>
+                        {TIME_OPTIONS.map((m) => (
+                            <button type="button" class="time-opt btn-regular px-4 py-1.5 rounded-lg text-sm border border-(--line)" data-minutes={m}>
+                                {m} 分钟
+                            </button>
+                        ))}
+                    </div>
+                </div>
+
                 <div class="flex items-center gap-4 mt-2">
                     <button id="submitBtn" type="submit"
                         class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
@@ -74,6 +95,7 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
         window.__examApplyBound = true;
 
         var picked = "";
+        var pickedMinutes = 0;
 
         function bind() {
             var grid = document.getElementById("dirGrid");
@@ -87,6 +109,11 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
                 });
                 btn.classList.add("ring-2", "ring-(--primary)");
                 picked = btn.dataset.key;
+                pickedMinutes = 0;
+                var allCard = document.getElementById("allCard");
+                if (allCard) allCard.classList.remove("ring-2", "ring-(--primary)");
+                var timeBox = document.getElementById("timeBox");
+                if (timeBox) timeBox.style.display = "none";
             });
         }
 
@@ -97,6 +124,11 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
             if (!picked) {
                 msg.className = "text-sm min-h-5 text-red-400";
                 msg.textContent = "请先选一个方向";
+                return;
+            }
+            if (picked === "all" && !pickedMinutes) {
+                msg.className = "text-sm min-h-5 text-red-400";
+                msg.textContent = "全才模式请先选择你有多长时间";
                 return;
             }
             btn.disabled = true;
@@ -112,6 +144,7 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
                     source: document.getElementById("source").value,
                     invite: document.getElementById("invite").value,
                     direction: picked,
+                    minutes: pickedMinutes || undefined,
                 }),
             })
                 .then(function (r) {
@@ -133,8 +166,36 @@ const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` :
                 });
         }
 
+        function bindAll() {
+            var allCard = document.getElementById("allCard");
+            if (!allCard || allCard.dataset.bound) return;
+            allCard.dataset.bound = "1";
+
+            allCard.addEventListener("click", function () {
+                document.querySelectorAll(".exam-dir").forEach(function (b) {
+                    b.classList.remove("ring-2", "ring-(--primary)");
+                });
+                allCard.classList.add("ring-2", "ring-(--primary)");
+                picked = "all";
+                pickedMinutes = 0;
+                var timeBox = document.getElementById("timeBox");
+                timeBox.style.display = "flex";
+            });
+
+            document.querySelectorAll(".time-opt").forEach(function (b) {
+                b.addEventListener("click", function () {
+                    document.querySelectorAll(".time-opt").forEach(function (o) {
+                        o.classList.remove("bg-(--primary)", "text-white");
+                    });
+                    b.classList.add("bg-(--primary)", "text-white");
+                    pickedMinutes = Number(b.dataset.minutes);
+                });
+            });
+        }
+
         function init() {
             bind();
+            bindAll();
             var form = document.getElementById("examApplyForm");
             if (form && !form.dataset.bound) {
                 form.dataset.bound = "1";

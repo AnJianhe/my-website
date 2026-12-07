@@ -201,3 +201,26 @@ test("没有配置存储时明确报错", async () => {
 	});
 	assert.equal(res.status, 500);
 });
+
+const ALL_INVITE = "EX-TEST-ALL1";
+INVITE_SET.add(createHash("sha256").update(ALL_INVITE, "utf8").digest("hex"));
+
+test("全才模式：按时长定题量，且从多个方向混合抽题", async () => {
+	const { env } = makeEnv();
+
+	const noTime = await apply(env, { direction: "all" });
+	assert.equal(noTime.res.status, 400, "全才必须选时长");
+
+	const badTime = await apply(env, { direction: "all", minutes: 7 });
+	assert.equal(badTime.res.status, 400, "时长必须在下拉选项里");
+
+	const ok = await apply(env, { direction: "all", minutes: 30, invite: ALL_INVITE });
+	assert.equal(ok.res.status, 200);
+	assert.equal(ok.data.minutes, 30);
+	assert.equal(ok.data.questions, 30);
+
+	const paper = await (await req(env, "/paper?t=" + ok.data.token)).json();
+	assert.equal(paper.ok, true);
+	assert.equal(paper.questions.length, 30);
+	assert.equal(paper.questions.at(-1).difficulty, "hard");
+});

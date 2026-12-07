@@ -12,11 +12,13 @@
 
 import {
 	ADMIN_TOKEN_ENV,
+	ALL_DIRECTION,
 	DIRECTION_BY_KEY,
 	DIRECTIONS,
 	EXAM_MINUTES,
 	QUESTIONS_PER_EXAM,
 	REQUIRE_INVITE,
+	TIME_OPTIONS,
 } from "./config.js";
 import { bankStats, findQuestion, grade, newSession, publicQuestions, validateApplicant } from "./exam.js";
 import { INVITE_SET } from "./invites.js";
@@ -96,6 +98,8 @@ export async function handleExamApi(request, env) {
 			examMinutes: EXAM_MINUTES,
 			questionsPerExam: QUESTIONS_PER_EXAM,
 			requireInvite: REQUIRE_INVITE,
+			allDirection: ALL_DIRECTION,
+			timeOptions: TIME_OPTIONS,
 			directions: DIRECTIONS.map((d) => ({ ...d, count: bankStats().directions[d.key]?.total || 0 })),
 		});
 	}
@@ -122,7 +126,19 @@ export async function handleExamApi(request, env) {
 		if (invalid) return json({ ok: false, error: invalid }, 400);
 
 		const direction = String(body.direction || "");
-		if (!DIRECTION_BY_KEY.has(direction)) return json({ ok: false, error: "请选择一个有效方向" }, 400);
+		const isAll = direction === ALL_DIRECTION;
+		if (!isAll && !DIRECTION_BY_KEY.has(direction)) {
+			return json({ ok: false, error: "请选择一个有效方向" }, 400);
+		}
+
+		let minutes = EXAM_MINUTES;
+		if (isAll) {
+			const picked = Number(body.minutes);
+			if (!TIME_OPTIONS.includes(picked)) {
+				return json({ ok: false, error: "全才模式请选择考核时长（" + TIME_OPTIONS.join(" / ") + " 分钟）" }, 400);
+			}
+			minutes = picked;
+		}
 
 		const phone = String(body.phone).replace(/[\s-]/g, "");
 		if (PHONE_COOLDOWN_DAYS > 0) {
@@ -149,13 +165,14 @@ export async function handleExamApi(request, env) {
 			source: String(body.source).trim(),
 			direction,
 			count: QUESTIONS_PER_EXAM,
+			minutes: isAll ? minutes : undefined,
 		});
 		if (!session) return json({ ok: false, error: "这个方向的题库暂时为空" }, 503);
 
 		await store.createSession(session);
 		if (inviteHash) await store.markInvite(inviteHash, { name: session.name, phone: session.phone });
 
-		return json({ ok: true, token: session.id, minutes: EXAM_MINUTES });
+		return json({ ok: true, token: session.id, minutes: session.minutes, questions: session.questions.length });
 	}
 
 	// ---------- 取题 ----------
@@ -174,7 +191,7 @@ export async function handleExamApi(request, env) {
 		const dir = DIRECTION_BY_KEY.get(session.direction);
 		return json({
 			ok: true,
-			minutes: EXAM_MINUTES,
+			minutes: session.minutes || EXAM_MINUTES,
 			expiresAt: session.expiresAt,
 			direction: dir ? dir.name : session.direction,
 			name: session.name,

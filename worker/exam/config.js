@@ -26,6 +26,25 @@ export const DIRECTIONS = [
 
 export const DIRECTION_BY_KEY = new Map(DIRECTIONS.map((d) => [d.key, d]));
 
+/** 「全才」专用 key：题目从所有方向混合抽取 */
+export const ALL_DIRECTION = "all";
+
+/** 全才可选时长（分钟），题量由时长换算 */
+export const TIME_OPTIONS = [15, 30, 45, 60];
+
+/** 每分钟出几道题 */
+export const QUESTIONS_PER_MINUTE = 1;
+
+/** 全才模式题量上下限 */
+export const MIN_QUESTIONS = 10;
+export const MAX_QUESTIONS = 60;
+
+/** 根据时长算题量 */
+export function questionsForMinutes(minutes) {
+	const n = Math.round(Number(minutes) * QUESTIONS_PER_MINUTE);
+	return Math.max(MIN_QUESTIONS, Math.min(MAX_QUESTIONS, n));
+}
+
 /** 一次考核出多少题（含最后一道难题） */
 export const QUESTIONS_PER_EXAM = 15;
 

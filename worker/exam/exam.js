@@ -8,7 +8,14 @@
  */
 
 import { BANK } from "./bank.js";
-import { EXAM_MINUTES, GRACE_SECONDS, HARD_LAST, QUESTIONS_PER_EXAM } from "./config.js";
+import {
+	ALL_DIRECTION,
+	EXAM_MINUTES,
+	GRACE_SECONDS,
+	HARD_LAST,
+	QUESTIONS_PER_EXAM,
+	questionsForMinutes,
+} from "./config.js";
 
 /** 密码学随机整数 [0, max) */
 function randInt(max) {
@@ -35,8 +42,36 @@ function pick(list, n) {
 }
 
 export function getPool(direction) {
+	if (direction === ALL_DIRECTION) {
+		const all = Object.values(BANK?.directions || {}).flat();
+		return all.length ? all : null;
+	}
 	const pool = BANK?.directions?.[direction];
 	return Array.isArray(pool) ? pool : null;
+}
+
+/** 全才模式：按方向轮转取题，保证每个方向都抽到 */
+function drawMixed(count) {
+	const lists = Object.entries(BANK?.directions || {}).filter(([, list]) => Array.isArray(list) && list.length);
+	if (!lists.length) return null;
+
+	const buckets = lists.map(([, list]) => shuffle(list));
+	const picked = [];
+	let round = 0;
+	while (picked.length < count && round < 200) {
+		let added = false;
+		for (const b of buckets) {
+			if (picked.length >= count) break;
+			const q = b[round];
+			if (q) {
+				picked.push(q);
+				added = true;
+			}
+		}
+		if (!added) break;
+		round++;
+	}
+	return picked.slice(0, count);
 }
 
 export function bankStats() {
@@ -52,11 +87,30 @@ export function bankStats() {
 	return { generatedAt: BANK?.generatedAt || null, directions: out };
 }
 
+/** 打乱一道题的选项，并把 answer 重映射到新位置（防止考生之间传「选 B」） */
+function shuffleOptions(q) {
+	const order = shuffle(q.options.map((_, i) => i));
+	return {
+		...q,
+		options: order.map((i) => q.options[i]),
+		answer: order.indexOf(q.answer),
+	};
+}
+
 /**
  * 抽一套题。
  * 结构：count-1 道常规题（easy/medium 混合）+ 最后 1 道 hard。
  */
 export function drawExam(direction, count = QUESTIONS_PER_EXAM) {
+	if (direction === ALL_DIRECTION) {
+		const mixed = drawMixed(count);
+		if (!mixed || !mixed.length) return null;
+		const hardPart = mixed.filter((q) => q.difficulty === "hard");
+		const last = (hardPart.length ? pick(hardPart, 1)[0] : null) || mixed[mixed.length - 1];
+		const body = mixed.filter((q) => q !== last).slice(0, Math.max(0, count - 1));
+		return [...body.map(shuffleOptions), shuffleOptions(last)];
+	}
+
 	const pool = getPool(direction);
 	if (!pool || pool.length === 0) return null;
 
@@ -112,22 +166,14 @@ export function grade(questions, answers) {
 	return { score, total: questions.length, detail };
 }
 
-/** 打乱一道题的选项，并把 answer 重映射到新位置（防止考生之间传「选 B」） */
-function shuffleOptions(q) {
-	const order = shuffle(q.options.map((_, i) => i));
-	return {
-		...q,
-		options: order.map((i) => q.options[i]),
-		answer: order.indexOf(q.answer),
-	};
-}
-
 /** 生成一次考核会话 */
-export function newSession({ name, phone, source, direction, count }) {
-	const questions = drawExam(direction, count);
+export function newSession({ name, phone, source, direction, count, minutes }) {
+	const total = minutes ? questionsForMinutes(minutes) : count;
+	const questions = drawExam(direction, total);
 	if (!questions) return null;
 
 	const now = Date.now();
+	const mins = minutes || EXAM_MINUTES;
 	const mixed = questions.map(shuffleOptions);
 	return {
 		id: randomId(),
@@ -136,8 +182,9 @@ export function newSession({ name, phone, source, direction, count }) {
 		source,
 		direction,
 		questions: mixed,
+		minutes: mins,
 		createdAt: now,
-		expiresAt: now + EXAM_MINUTES * 60 * 1000 + GRACE_SECONDS * 1000,
+		expiresAt: now + mins * 60 * 1000 + GRACE_SECONDS * 1000,
 	};
 }
 
