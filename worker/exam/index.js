@@ -21,7 +21,7 @@ import {
 	TIME_OPTIONS,
 } from "./config.js";
 import { bankStats, findQuestion, grade, newSession, publicQuestions, validateApplicant } from "./exam.js";
-import { INVITE_SET } from "./invites.js";
+import { INVITE_HASHES, INVITE_SET } from "./invites.js";
 import { createStore } from "./store.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -247,6 +247,32 @@ export async function handleExamApi(request, env) {
 		const subs = await store.listSubmissions(200);
 		const count = await store.countSubmissions();
 		return json({ ok: true, count, store: store.kind, submissions: subs });
+	}
+
+	if (path === "/admin/invites") {
+		if (!env[ADMIN_TOKEN_ENV]) return json({ ok: false, error: "后台未启用" }, 404);
+		if (!adminOk(env, url)) return json({ ok: false, error: "口令不对" }, 403);
+		if (!store) return json({ ok: false, error: "服务端未配置存储" }, 500);
+
+		const list = [];
+		for (let i = 0; i < INVITE_HASHES.length; i++) {
+			const hash = INVITE_HASHES[i];
+			const used = await store.getInvite(hash);
+			list.push({
+				no: i + 1,
+				fingerprint: hash.slice(0, 8),
+				used: !!used,
+				name: used?.name || "",
+				phone: used?.phone || "",
+				usedAt: used?.usedAt || used?.at || 0,
+			});
+		}
+		return json({
+			ok: true,
+			total: INVITE_HASHES.length,
+			usedCount: list.filter((x) => x.used).length,
+			invites: list,
+		});
 	}
 
 	if (path === "/admin/delete" && request.method === "POST") {

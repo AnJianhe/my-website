@@ -32,6 +32,9 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                     </table>
                 </div>
 
+                <h2 class="text-lg font-bold text-90 mt-8 mb-3">邀请码使用情况</h2>
+                <div id="inviteBox" class="rounded-xl border border-(--line) px-4 py-3 mb-4 text-sm text-75">读取中…</div>
+
                 <p class="text-sm text-75">点分数可以看这一份的逐题对错。</p>
                 <div id="adminDetail" class="mt-6"></div>
             </div>
@@ -186,11 +189,48 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                 });
         }
 
+        function loadInvites() {
+            var box = document.getElementById("inviteBox");
+            if (!box) return;
+            fetch("/exam/api/admin/invites?token=" + encodeURIComponent(token()))
+                .then(function (r) {
+                    return r.json();
+                })
+                .then(function (d) {
+                    if (!d.ok) {
+                        box.textContent = d.error || "读取失败";
+                        return;
+                    }
+                    var usedItems = d.invites.filter(function (x) {
+                        return x.used;
+                    });
+                    var head =
+                        '<div class="mb-2">共 ' + d.total + " 个码，已用 <strong class=\"text-90\">" + d.usedCount +
+                        "</strong> 个，剩 " + (d.total - d.usedCount) + " 个</div>";
+                    var rows = usedItems.length
+                        ? usedItems
+                              .map(function (x) {
+                                  var t = x.usedAt ? fmt(x.usedAt) : "";
+                                  return (
+                                      '<div class="py-1">#' + x.no + "（" + x.fingerprint + "…）→ " +
+                                      esc(x.name || "?") + " " + esc(x.phone || "") + " · " + t + "</div>"
+                                  );
+                              })
+                              .join("")
+                        : '<div class="py-1">还没有人用过</div>';
+                    box.innerHTML = head + rows;
+                })
+                .catch(function () {
+                    box.textContent = "网络错误";
+                });
+        }
+
         var booted = false;
         function boot() {
             if (booted) return;
             booted = true;
             loadList();
+            loadInvites();
         }
 
         document.addEventListener("astro:page-load", boot);
