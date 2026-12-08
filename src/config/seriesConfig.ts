@@ -24,4 +24,9 @@ export const seriesConfig: SeriesConfig = [
 		name: "视频粗剪",
 		description: "一个把六小时素材压成二十分钟的工具，以及它带来的问题。",
 	},
+	{
+		id: "n1",
+		name: "N1 服务器",
+		description: "一台六十块钱的电视盒子，从刷机到寄到韩国常驻，两篇：一篇散文，一篇日志。",
+	},
 ];
