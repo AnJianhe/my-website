@@ -96,12 +96,23 @@ const updated = "2026-12-09";
                 <section>
                     <h2 class="text-lg font-bold text-90 mb-2">八、退款</h2>
                     <ul class="m-0 pl-5">
-                        <li>尚未交付的：可全额退款。</li>
+                        <li>尚未交付的：可全额退款，不扣任何费用。</li>
                         <li>已交付但处于 24 小时验收期内、且因我方原因不可用的：可全额退款或换机。</li>
-                        <li>已正常交付使用的：按<span class="text-90">剩余整月比例</span>退款；不足一个整月的不退。</li>
-                        <li>因违反第五条被终止服务的：不退款。</li>
+                        <li>已正常交付使用、中途申请退款的：按剩余整期比例计算，并<span class="text-90">扣除 15% 违约金</span>。</li>
+                        <li>因违反第五条（使用规范）被终止服务的：不退款。</li>
                         <li>因第七条第三方平台原因导致账号不可用的：机器本身仍可正常使用，不属于退款事由。</li>
                     </ul>
+                    <div class="mt-3 rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                        <div class="text-90 font-semibold mb-2">计算方法</div>
+                        <div class="font-mono text-xs leading-relaxed">
+                            退款金额 = 实付金额 × (剩余整月数 ÷ 购买总月数) × 85%
+                        </div>
+                        <div class="text-xs mt-2 leading-relaxed">
+                            不足一个整月的不计入剩余月数。举例：购买一年（12 个月，实付 ¥9,170），已使用 5 个月后申请退款，
+                            剩余 7 个月，可退 ¥9,170 × 7 ÷ 12 × 85% ≈ ¥4,547。
+                        </div>
+                    </div>
+                    <p class="mt-3 mb-0 text-sm">15% 为违约金，用于覆盖机器准备、环境配置与租期内不可再出租的损失。</p>
                 </section>
 
                 <section>
