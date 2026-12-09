@@ -177,6 +177,65 @@ function safeEqual(a, b) {
 	return out === 0;
 }
 
+/* ---------- 管理员聚合 ---------- */
+
+/**
+ * 不执行鉴权：只能由已验证管理员会话的路由调用，响应应设置 no-store。
+ * 与旧 /_stats 接口独立；不返回访问明细、IP、UA 或完整 Referer。
+ * KV 只列出 v: 前缀的首批最多 1000 个 key（按 key 排序，不保证最近），
+ * 且访问记录写入后 30 天过期；所有数字均仅代表该样本，非全站累计。
+ */
+export async function getStatsSummary(env) {
+	if (!env.STATS) throw new Error("STATS KV not bound");
+	const limit = 1000;
+	const list = await env.STATS.list({ prefix: "v:", limit });
+	const records = [];
+	for (let i = 0; i < list.keys.length; i += 40) {
+		const vals = await Promise.all(list.keys.slice(i, i + 40).map((key) => env.STATS.get(key.name)));
+		for (const value of vals) {
+			if (!value) continue;
+			try {
+				const record = JSON.parse(value);
+				if (record && typeof record === "object" && Number.isFinite(record.t) && !Number.isNaN(new Date(record.t + 8 * 3600000).getTime())) records.push(record);
+			} catch {}
+		}
+	}
+	const countBy = (fn, max) => {
+		const counts = new Map();
+		for (const r of records) {
+			const key = fn(r);
+			if (typeof key === "string" && key) counts.set(key, (counts.get(key) || 0) + 1);
+		}
+		return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, max);
+	};
+	// 路径和来源是访客可控字符串，剔除看似 IP 的值，避免通过聚合维度间接泄露。
+	const hasIp = (s) => /(?:\d{1,3}\.){3}\d{1,3}|(?:[a-f\d]{0,4}:){2,}[a-f\d]{0,4}/i.test(s);
+	const refHost = (r) => {
+		try {
+			const url = new URL(r.ref);
+			if (!["http:", "https:"].includes(url.protocol) || /(^|\.)mycathe\.com$/i.test(url.hostname) || hasIp(url.hostname)) return "";
+			return url.host;
+		} catch { return ""; }
+	};
+	const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+	return {
+		ok: true,
+		generatedAt: new Date().toISOString(),
+		total: records.length,
+		today,
+		todayCount: records.filter((r) => new Date(r.t + 8 * 3600000).toISOString().slice(0, 10) === today).length,
+		uniqIps: new Set(records.map((r) => r.ip).filter((ip) => typeof ip === "string" && ip)).size,
+		v6: records.filter((r) => r.ipk === "IPv6").length,
+		pages: countBy((r) => typeof r.p === "string" && r.p.startsWith("/") && !hasIp(r.p) ? r.p.split(/[?#]/, 1)[0] : "", 30),
+		browsers: countBy((r) => ["Edge", "Opera", "Firefox", "微信", "Chrome", "Safari", "程序", "未知"].includes(r.br) ? r.br : "", 10),
+		oses: countBy((r) => ["Windows 10/11", "Windows", "iOS", "Android", "macOS", "Linux", "未知"].includes(r.os) ? r.os : "", 10),
+		devices: countBy((r) => ["桌面", "平板", "手机", "爬虫"].includes(r.dev) ? r.dev : "", 10),
+		countries: countBy((r) => typeof r.c === "string" && /^[A-Z]{2}$/.test(r.c) ? r.c : "", 10),
+		refs: countBy(refHost, 10),
+		limits: { retentionDays: 30, maxKeys: limit, listedKeys: list.keys.length, listComplete: list.list_complete === true, ordering: "kv-key", recentLimit: false },
+	};
+}
+
 /* ---------- 后台 ---------- */
 
 export async function handleStats(request, env) {

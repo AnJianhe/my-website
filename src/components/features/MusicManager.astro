@@ -259,25 +259,6 @@ const managerConfigStr = JSON.stringify({
         }
     }
 
-    // Start music after the visitor's first interaction. Browsers block
-    // unprompted audio, so this keeps playback within a user gesture.
-    function startAfterInteraction(event) {
-        if (event.target && event.target.closest && event.target.closest('.music-player-widget')) return;
-
-        document.removeEventListener('pointerdown', startAfterInteraction, true);
-        document.removeEventListener('keydown', startAfterInteraction, true);
-
-        if (!state.initialized || state.playlist.length === 0) {
-            state.playAfterInteraction = true;
-            return;
-        }
-
-        if (audio.paused) togglePlay();
-    }
-
-    document.addEventListener('pointerdown', startAfterInteraction, true);
-    document.addEventListener('keydown', startAfterInteraction, true);
-
     function playNext(auto, recovering) {
         if (state.playMode === 1 && auto) {
             audio.currentTime = 0;
@@ -439,7 +420,6 @@ const managerConfigStr = JSON.stringify({
 
                 loadTrack(startIndex, false);
 
-                if (config.autoplay === true && state.playAfterInteraction) togglePlay();
             } else {
                 state.initialized = true;
                 emit('fm:init', {

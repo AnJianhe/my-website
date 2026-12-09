@@ -1,0 +1,63 @@
+---
+import "@/styles/main.css";
+import "@/styles/variables.styl";
+
+interface Props {
+	title: string;
+	description: string;
+}
+
+const { title, description } = Astro.props;
+// 租赁页专用背景图：收到图片后填写 public 下的绝对路径，例如 /rent/background.jpg；留空为纯色。
+const rentBackgroundImage = "";
+const backgroundStyle = rentBackgroundImage
+	? `--rent-background-image: url("${rentBackgroundImage}")`
+	: undefined;
+---
+
+<!doctype html>
+<html lang="zh-CN" style="--hue: 250; --line: var(--line-color)">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="description" content={description} />
+		<title>{title} | Mac mini 租赁</title>
+	</head>
+	<body style={backgroundStyle}>
+		<header class="rent-header">
+			<div class="rent-header-inner">
+				<a class="rent-brand" href="/rent/">Mac mini 租赁</a>
+				<nav aria-label="租赁页面导航">
+					<a href="/rent/">租赁首页</a>
+					<a href="/rent/terms/">服务协议</a>
+					<a href="/rent/privacy/">隐私声明</a>
+				</nav>
+			</div>
+		</header>
+		<main class="rent-main"><slot /></main>
+		<footer class="rent-footer">Mac mini 远程租赁 · <a href="/rent/terms/">服务协议</a> · <a href="/rent/privacy/">隐私声明</a></footer>
+	</body>
+</html>
+
+<style>
+	:global(body) {
+		min-height: 100vh;
+		margin: 0;
+		background-color: var(--page-bg);
+		background-image: var(--rent-background-image, none);
+		background-position: center;
+		background-size: cover;
+		background-attachment: fixed;
+		color: var(--deep-text);
+		font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+	}
+	.rent-header { background: var(--card-bg); border-bottom: 1px solid var(--line-color); }
+	.rent-header-inner { max-width: 1120px; margin: auto; padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
+	.rent-brand { font-weight: 750; font-size: 1.1rem; color: var(--deep-text); }
+	nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .875rem; }
+	nav a, .rent-footer a { color: var(--btn-content); }
+	a:hover { text-decoration: underline; }
+	.rent-main { width: min(1120px, calc(100% - 2rem)); margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1rem; }
+	.rent-footer { text-align: center; padding: .5rem 1rem 2rem; color: var(--content-meta); font-size: .875rem; }
+	@media (max-width: 480px) { .rent-header-inner { padding: .875rem 1rem; } .rent-main { margin-top: 1rem; } }
+</style>

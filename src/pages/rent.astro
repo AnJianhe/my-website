@@ -1,7 +1,7 @@
 ---
 import fs from "node:fs";
 import path from "node:path";
-import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "Mac mini M6 租赁";
 
@@ -62,7 +62,7 @@ const hasAnyQr = qrGroups.some((g) => g.items.length > 0) || anyQr.length > 0;
 const rateText = RATE.toFixed(2);
 ---
 
-<MainGridLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一个月起租。">
+<RentLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一个月起租。">
     <!-- ============ 头图 + 卖点 ============ -->
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-6 md:px-10 py-8 md:py-10 relative w-full">
@@ -450,7 +450,7 @@ const rateText = RATE.toFixed(2);
             </p>
         </div>
     </div>
-</MainGridLayout>
+</RentLayout>
 
 <script is:inline>
     (function () {

@@ -9,7 +9,7 @@
  *
  * 运行时页面意味着：新增文章不需要重新构建。
  */
-import { handleStats, trackVisit } from "./stats.js";
+import { getStatsSummary, handleStats, trackVisit } from "./stats.js";
 import {
 	currentUser,
 	handleCreatePost,
@@ -26,6 +26,7 @@ import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
+import { handleRentAdmin } from "./rent/admin.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
@@ -33,8 +34,21 @@ export default {
 		const url = new URL(request.url);
 		const path = url.pathname;
 
+		// 旧租赁后台统一迁移到博客管理，不携带旧 URL 口令。
+		if (path === "/rent/admin" || path === "/rent/admin/") {
+			return Response.redirect(url.origin + "/admin/", 302);
+		}
+
+		// 博客管理员租赁后台（独立于旧口令接口）
+		if (path.startsWith("/api/admin/rent/")) return handleRentAdmin(request, env);
+
 		// ---------- Mac mini 租赁订单接口 ----------
 		if (path.startsWith("/rent/api/")) {
+			// The legacy token-based management endpoints are replaced by the
+			// blog admin session API; keep only customer ordering and health.
+			if (!["/rent/api/order", "/rent/api/health"].includes(path)) {
+				return json({ ok: false, error: "请使用博客管理后台" }, 404);
+			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
 			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
 			return handleRentApi(request, { KV: env.STATS, ADMIN_TOKEN: rentAdminToken });
@@ -50,6 +64,12 @@ export default {
 
 		// ---------- 统计 ----------
 		if (path === "/_stats") return handleStats(request, env);
+		if (path === "/api/admin/stats" && request.method === "GET") {
+			const user = await currentUser(request, env);
+			if (!user) return json({ ok: false, error: "请先登录" }, 401);
+			if (user.role !== "admin") return json({ ok: false, error: "只有管理员能看" }, 403);
+			return json(await getStatsSummary(env));
+		}
 
 		// ---------- 认证 API ----------
 		if (path === "/api/auth/register" && request.method === "POST") return handleRegister(request, env);
