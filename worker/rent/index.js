@@ -13,6 +13,7 @@ const ORDER_PREFIX = "ord:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
 
 const PLANS = {
+	month: { name: "单月", months: 1 },
 	quarter: { name: "一季", months: 3 },
 	half: { name: "半年", months: 6 },
 	year: { name: "一年", months: 12 },
