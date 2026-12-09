@@ -32,26 +32,31 @@ const money = (n) => n.toLocaleString("zh-CN");
 
 // —— 收款码：public/posts/qr-<渠道>-<金额>.png ——
 const pub = path.join(process.cwd(), "public", "posts");
-const qrReady = (name) => fs.existsSync(path.join(pub, name));
+
+/** 找到 public/posts 下实际存在的收款码（png / jpg / webp 都认） */
+const qrSrc = (base) => {
+	for (const ext of ["png", "jpg", "jpeg", "webp"]) {
+		if (fs.existsSync(path.join(pub, `${base}.${ext}`))) return `/posts/${base}.${ext}`;
+	}
+	return null;
+};
 
 const channels = [
 	{ key: "wechat", label: "微信" },
 	{ key: "alipay", label: "支付宝" },
 ];
 
-// 每个租期，各渠道是否有对应的定额码
+// 每个租期对应的定额码
 const qrGroups = plans.map((p) => ({
 	plan: p.key,
 	amount: p.total,
 	items: channels
-		.map((c) => ({ ...c, src: `/posts/qr-${c.key}-${p.total}.png`, ready: qrReady(`qr-${c.key}-${p.total}.png`) }))
-		.filter((c) => c.ready),
+		.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-${p.total}`) }))
+		.filter((c) => c.src),
 }));
 
 // 兜底：通用码
-const anyQr = channels
-	.map((c) => ({ ...c, src: `/posts/qr-${c.key}-any.png`, ready: qrReady(`qr-${c.key}-any.png`) }))
-	.filter((c) => c.ready);
+const anyQr = channels.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-any`) })).filter((c) => c.src);
 
 const hasAnyQr = qrGroups.some((g) => g.items.length > 0) || anyQr.length > 0;
 const rateText = RATE.toFixed(2);
