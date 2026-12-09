@@ -1,0 +1,145 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+
+const title = "用户服务协议";
+const updated = "2026-12-09";
+---
+
+<MainGridLayout title={title} description="Mac mini 租赁服务条款。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">用户服务协议</h1>
+            <p class="text-75 text-sm mb-8">生效日期：{updated} · 适用于本站在韩国提供的 Mac mini 远程租赁服务</p>
+
+            <div class="flex flex-col gap-7 text-sm leading-relaxed text-75">
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">一、服务内容</h2>
+                    <p class="m-0 mb-2">我们提供位于韩国的实体 Mac mini，通过远程连接供你独享使用。具体包括：</p>
+                    <ul class="m-0 pl-5">
+                        <li>一台实体 Mac mini 的远程使用权，租期内仅你一人使用；</li>
+                        <li>韩国本地住宅宽带接入；</li>
+                        <li>预装 Claude Code、Claude 桌面端、Codex 等常用工具；</li>
+                        <li>远程连接方式（UU 远程 / ToDesk 等）的交付与协助。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">
+                        <span class="text-90">服务不包含任何第三方平台的账号</span>（包括但不限于 Claude、OpenAI）。相关账号由你自行注册、自行付费、自行承担使用后果。
+                    </p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">二、下单与身份</h2>
+                    <ul class="m-0 pl-5">
+                        <li>下单时须填写真实姓名与可联系到你的方式，信息不实导致无法交付的，责任由你承担。</li>
+                        <li><span class="text-90">未满 18 周岁的，须取得监护人同意后方可下单</span>；我方有权要求提供确认。</li>
+                        <li>一人一机。不得以他人名义下单后转交第三方使用。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">三、租期与费用</h2>
+                    <ul class="m-0 pl-5">
+                        <li>最短租期为一季（3 个月），按月计费。</li>
+                        <li>折扣按整期总价计算：半年 9 折、一年 85 折、三年 95 折；两年及以上另行报价。</li>
+                        <li>价格以下单页面显示为准，单位为人民币；如需以其他币种支付，按当日约定汇率结算。</li>
+                        <li>租期自机器交付之日起算，<span class="text-90">以款项实际到账为交付前提</span>。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">四、交付与验收</h2>
+                    <ul class="m-0 pl-5">
+                        <li>付款确认后，按订单顺序准备并交付机器，具体时间以沟通为准。</li>
+                        <li>交付后 <span class="text-90">24 小时为验收期</span>。因我方原因导致无法正常连接或机器不可用的，可申请退款或换机。</li>
+                        <li>验收期后视为服务正常，后续问题按售后流程处理。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">五、使用规范（重要）</h2>
+                    <p class="m-0 mb-2">租期内机器归你独享，但以下行为一律禁止：</p>
+                    <ul class="m-0 pl-5">
+                        <li><span class="text-90">禁止转租、转借、出售、共享</span>机器或远程连接信息；</li>
+                        <li><span class="text-90">禁止反向代理、号池、批量分发</span>，包括但不限于以 API、中转、共享账号等形式将任何 AI 服务对外提供；</li>
+                        <li>禁止将账号令牌、会话凭据导出到本机以外使用；</li>
+                        <li>禁止用于挖矿、攻击、扫描、发垃圾信息、搭建违法违规站点等用途；</li>
+                        <li>禁止安装或运行影响机器与他人网络安全的内容。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">违反上述任一条，我方有权立即终止服务且不退款；造成损失的，由你承担。</p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">六、数据、到期与续费</h2>
+                    <ul class="m-0 pl-5">
+                        <li>到期前 3 天我方会联系你确认是否续费，<span class="text-90">不会自动扣款</span>。</li>
+                        <li>续费的，租期自原到期日顺延，机器上的数据保留。</li>
+                        <li><span class="text-90">不续费的，到期后机器数据将被清空，机器收回。</span></li>
+                        <li>请自行将重要数据备份至网盘等外部存储。<span class="text-90">数据清空后无法恢复，我方不承担数据丢失责任。</span></li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">七、服务中断与免责</h2>
+                    <p class="m-0 mb-2">以下情形不属于我方违约，但我们会尽力协助恢复：</p>
+                    <ul class="m-0 pl-5">
+                        <li>停电、宽带故障、机房或线路维护等不可控因素；</li>
+                        <li>不可抗力（自然灾害、政策管制等）；</li>
+                        <li><span class="text-90">第三方平台（Claude、Codex、OpenAI 等）的服务变更、地区政策调整、账号封禁</span>；</li>
+                        <li>你自行安装软件、修改系统导致的问题。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">
+                        我方仅提供韩国本地设备与网络环境，
+                        <span class="text-90">不对任何第三方账号的状态、可用性或是否被封作任何保证</span>。
+                    </p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">八、退款</h2>
+                    <ul class="m-0 pl-5">
+                        <li>尚未交付的：可全额退款。</li>
+                        <li>已交付但处于 24 小时验收期内、且因我方原因不可用的：可全额退款或换机。</li>
+                        <li>已正常交付使用的：按<span class="text-90">剩余整月比例</span>退款；不足一个整月的不退。</li>
+                        <li>因违反第五条被终止服务的：不退款。</li>
+                        <li>因第七条第三方平台原因导致账号不可用的：机器本身仍可正常使用，不属于退款事由。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">九、服务终止</h2>
+                    <ul class="m-0 pl-5">
+                        <li>你可在到期后选择不续费，服务自然终止。</li>
+                        <li>我方在你有违约行为、或存在安全与合规风险时，可提前终止服务。</li>
+                        <li>终止后，机器数据按第六条处理。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">十、条款变更</h2>
+                    <p class="m-0">
+                        本协议可能随服务调整而更新，更新后在本页公示。已生效的租期适用下单时的版本；重大变更会另行通知。
+                    </p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">十一、适用法律与联系</h2>
+                    <p class="m-0 mb-2">
+                        本服务由位于韩国的运营方提供，适用韩国法律。争议优先协商解决；协商不成的，按运营方所在地有管辖权的机构处理。
+                    </p>
+                    <p class="m-0">
+                        联系邮箱：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
+                    </p>
+                </section>
+
+                <div class="rounded-xl border border-(--line) px-5 py-4 text-xs leading-relaxed">
+                    本文档为服务条款，不构成法律意见。如涉大额或长期合作，建议双方另行签署书面协议。
+                </div>
+            </div>
+
+            <p class="text-sm text-75 mt-8 mb-0">
+                <a href="/rent/" class="text-(--primary)">← 返回租赁页</a>
+                <span class="mx-2 opacity-40">|</span>
+                <a href="/rent/privacy/" class="text-(--primary)">隐私声明</a>
+            </p>
+        </div>
+    </div>
+</MainGridLayout>

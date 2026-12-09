@@ -1,0 +1,147 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+
+const title = "隐私声明";
+const updated = "2026-12-09";
+---
+
+<MainGridLayout title={title} description="Mac mini 租赁服务的隐私声明。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">隐私声明</h1>
+            <p class="text-75 text-sm mb-8">生效日期：{updated} · 本页说明我们收集哪些信息、用来做什么、以及你有哪些权利</p>
+
+            <div class="flex flex-col gap-7 text-sm leading-relaxed text-75">
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">一、我们收集的信息</h2>
+                    <div class="overflow-x-auto rounded-xl border border-(--line)">
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr class="text-75 text-left border-b border-(--line)">
+                                    <th class="py-2.5 px-4">信息</th>
+                                    <th class="py-2.5 px-4">来源</th>
+                                    <th class="py-2.5 px-4">是否必需</th>
+                                </tr>
+                            </thead>
+                            <tbody class="text-75">
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">姓名</td>
+                                    <td class="py-2.5 px-4">下单时填写</td>
+                                    <td class="py-2.5 px-4">必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">联系方式（手机 / 微信 / 邮箱 / KakaoTalk）</td>
+                                    <td class="py-2.5 px-4">下单时填写</td>
+                                    <td class="py-2.5 px-4">必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">租期、期望开始日期、备注</td>
+                                    <td class="py-2.5 px-4">下单时填写</td>
+                                    <td class="py-2.5 px-4">必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">订单号、付款状态</td>
+                                    <td class="py-2.5 px-4">系统生成</td>
+                                    <td class="py-2.5 px-4">必需</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 px-4 text-90">访问记录（时间、IP）</td>
+                                    <td class="py-2.5 px-4">服务器日志</td>
+                                    <td class="py-2.5 px-4">用于安全与排查</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">二、我们如何使用这些信息</h2>
+                    <ul class="m-0 pl-5">
+                        <li>准备并交付机器、开通远程连接；</li>
+                        <li>到期前提醒续费、处理换机与售后；</li>
+                        <li>对账与必要的争议处理；</li>
+                        <li>识别滥用行为（如转租、反代）以保护服务与其他用户。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">除上述目的外，不用于其他用途，不做用户画像，不做广告投放。</p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">三、我们不会做的事</h2>
+                    <ul class="m-0 pl-5">
+                        <li><span class="text-90">不查看、不复制、不导出你机器上的文件与账号内容</span>；</li>
+                        <li>不在机器上安装监控程序或录制你的操作；</li>
+                        <li>不向任何第三方出售、出租你的姓名与联系方式。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">四、存储与保留期限</h2>
+                    <ul class="m-0 pl-5">
+                        <li>订单信息存储于 Cloudflare 的服务器，仅用于上述目的。</li>
+                        <li>订单记录在服务结束后保留不超过 <span class="text-90">2 年</span>（用于对账与争议处理），期满删除。</li>
+                        <li>机器数据：租期内保留在机器上；<span class="text-90">到期不续费即清空</span>，清空后不可恢复。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">五、第三方服务</h2>
+                    <p class="m-0 mb-2">以下服务由各自运营方独立提供，其信息处理适用对方条款，不在本声明范围内：</p>
+                    <ul class="m-0 pl-5">
+                        <li>支付渠道（微信 / 支付宝 / 银行转账等）；</li>
+                        <li>远程连接工具（UU 远程、ToDesk 等）；</li>
+                        <li>你在机器上使用的 AI 服务（Claude、Codex、OpenAI 等）与网站（YouTube 等）。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">六、你的权利</h2>
+                    <ul class="m-0 pl-5">
+                        <li>查询我们保存了你的哪些信息；</li>
+                        <li>要求更正错误信息；</li>
+                        <li>在服务结束后要求删除订单信息（法律法规要求保留的除外）。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">来信说明即可，我们在合理期限内处理。</p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">七、未成年人</h2>
+                    <p class="m-0">
+                        未满 18 周岁的使用者须取得监护人同意。我们不会主动收集与服务无关的未成年人信息；如发现误收集，将尽快删除。
+                    </p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">八、安全措施</h2>
+                    <ul class="m-0 pl-5">
+                        <li>远程连接信息单独交付，不在公开页面展示；</li>
+                        <li>机器一人一台，不与他人共用；</li>
+                        <li>站点使用 HTTPS 传输。</li>
+                    </ul>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">九、声明变更</h2>
+                    <p class="m-0">本声明更新后在本页公示，重大变更会另行通知。</p>
+                </section>
+
+                <section>
+                    <h2 class="text-lg font-bold text-90 mb-2">十、联系我们</h2>
+                    <p class="m-0">
+                        隐私相关问题、查询或删除请求：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
+                    </p>
+                </section>
+
+                <div class="rounded-xl border border-(--line) px-5 py-4 text-xs leading-relaxed">
+                    本声明为一般性说明，不构成法律意见。如与你所在地区的强制性规定冲突，以强制性规定为准。
+                </div>
+            </div>
+
+            <p class="text-sm text-75 mt-8 mb-0">
+                <a href="/rent/" class="text-(--primary)">← 返回租赁页</a>
+                <span class="mx-2 opacity-40">|</span>
+                <a href="/rent/terms/" class="text-(--primary)">用户服务协议</a>
+            </p>
+        </div>
+    </div>
+</MainGridLayout>
