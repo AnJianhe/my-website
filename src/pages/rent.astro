@@ -1,53 +1,42 @@
 ---
+import fs from "node:fs";
+import path from "node:path";
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
 
 const title = "Mac mini M6 租赁";
 
-// —— 价格表 ——
-// 基准：每月 ¥899。折扣按整期总价算，四舍五入到元。
+// —— 价格基准 ——
+// 月租 ¥899。折扣按整期总价算，四舍五入到元。
 const MONTHLY = 899;
+
+// 汇率：市场价 1 CNY ≈ 196.73 KRW，在此基础上加 0.5% 作为标价汇率。
+const RATE = 196.734212 * 1.005;
+
 const round = (n) => Math.round(n);
+const toKrw = (cny) => Math.round((cny * RATE) / 100) * 100;
 
 const plans = [
-    {
-        name: "一季",
-        months: 3,
-        note: "3 个月",
-        total: round(MONTHLY * 3),
-        perMonth: round(MONTHLY),
-        label: "起租最短",
-        highlight: false,
-    },
-    {
-        name: "半年",
-        months: 6,
-        note: "6 个月 · 9 折",
-        total: round(MONTHLY * 6 * 0.9),
-        perMonth: round(MONTHLY * 0.9),
-        label: "九折",
-        highlight: false,
-    },
-    {
-        name: "一年",
-        months: 12,
-        note: "12 个月 · 85 折",
-        total: round(MONTHLY * 12 * 0.85),
-        perMonth: round(MONTHLY * 0.85),
-        label: "最划算",
-        highlight: true,
-    },
-    {
-        name: "三年",
-        months: 36,
-        note: "36 个月 · 95 折",
-        total: round(MONTHLY * 36 * 0.95),
-        perMonth: round(MONTHLY * 0.95),
-        label: "长租",
-        highlight: false,
-    },
-];
+	{ key: "quarter", name: "一季", months: 3, note: "3 个月", factor: 1, label: "起租最短", highlight: false },
+	{ key: "half", name: "半年", months: 6, note: "6 个月", factor: 0.9, label: "省 10%", highlight: false },
+	{ key: "year", name: "一年", months: 12, note: "12 个月", factor: 0.85, label: "最划算", highlight: true },
+	{ key: "three", name: "三年", months: 36, note: "36 个月", factor: 0.95, label: "长租", highlight: false },
+].map((p) => {
+	const total = round(MONTHLY * p.months * p.factor);
+	return { ...p, total, perMonth: round(total / p.months), krwTotal: toKrw(total), krwPerMonth: toKrw(total / p.months) };
+});
 
 const money = (n) => n.toLocaleString("zh-CN");
+
+// —— 收款码：文件存在才显示 ——
+const pub = path.join(process.cwd(), "public", "posts");
+const qrFile = (name) => fs.existsSync(path.join(pub, name));
+const qrs = [
+	{ file: "qr-wechat.png", label: "微信", ready: qrFile("qr-wechat.png") },
+	{ file: "qr-alipay.png", label: "支付宝", ready: qrFile("qr-alipay.png") },
+	{ file: "qr-kakaopay.png", label: "카카오페이", ready: qrFile("qr-kakaopay.png") },
+];
+const anyQr = qrs.some((q) => q.ready);
+const rateText = RATE.toFixed(2);
 ---
 
 <MainGridLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一季起租。">
@@ -90,7 +79,6 @@ const money = (n) => n.toLocaleString("zh-CN");
                                 fill="none" stroke="url(#rimGrad)" stroke-width="2.5" />
                         </g>
 
-                        <!-- 顶部通风槽的极淡示意 -->
                         <g opacity="0.16">
                             <circle cx="260" cy="276" r="132" fill="none" stroke="#8b9096" stroke-width="1" />
                             <circle cx="260" cy="276" r="104" fill="none" stroke="#8b9096" stroke-width="1" />
@@ -134,14 +122,11 @@ const money = (n) => n.toLocaleString("zh-CN");
                     </div>
 
                     <div class="flex flex-wrap items-center gap-4">
-                        <a href="#price"
+                        <a href="#order"
                             class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                            看价格
+                            立即下单
                         </a>
-                        <a href="mailto:2789791910@qq.com"
-                            class="text-sm text-75 hover:text-(--primary)">
-                            详询 →
-                        </a>
+                        <a href="#price" class="text-sm text-75 hover:text-(--primary)">看价格 →</a>
                     </div>
                 </div>
             </div>
@@ -156,7 +141,7 @@ const money = (n) => n.toLocaleString("zh-CN");
                     <h2 class="text-2xl font-bold text-90 m-0">租期与价格</h2>
                     <p class="text-75 text-sm mt-1 mb-0">月租 ¥{money(MONTHLY)}，租期越长，每月越划算。</p>
                 </div>
-                <span class="text-xs text-75">单位：人民币</span>
+                <span class="text-xs text-75">按 1 CNY ≈ {rateText} KRW 折算</span>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -165,9 +150,8 @@ const money = (n) => n.toLocaleString("zh-CN");
                         <div
                             class:list={[
                                 "rounded-xl border px-5 py-5",
-                                p.highlight
-                                    ? "border-(--primary) bg-(--btn-regular-bg)"
-                                    : "border-(--line) bg-(--btn-regular-bg)",
+                                p.highlight ? "border-(--primary)" : "border-(--line)",
+                                "bg-(--btn-regular-bg)",
                             ]}
                         >
                             <div class="flex items-center justify-between mb-3">
@@ -182,13 +166,13 @@ const money = (n) => n.toLocaleString("zh-CN");
                                 </span>
                             </div>
 
-                            <div class="text-3xl font-bold text-90 leading-none">
-                                ¥{money(p.total)}
-                            </div>
+                            <div class="text-3xl font-bold text-90 leading-none">¥{money(p.total)}</div>
+                            <div class="text-75 text-sm mt-1.5">₩{money(p.krwTotal)}</div>
                             <div class="text-75 text-xs mt-2">{p.note}</div>
 
                             <div class="mt-4 pt-3 border-t border-(--line) text-sm text-75">
                                 折合 <span class="text-90 font-semibold">¥{money(p.perMonth)}</span> / 月
+                                <span class="block text-xs mt-0.5">≈ ₩{money(p.krwPerMonth)} / 月</span>
                             </div>
                         </div>
                     ))
@@ -196,16 +180,89 @@ const money = (n) => n.toLocaleString("zh-CN");
             </div>
 
             <div class="mt-5 rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
-                两年期、三年期以上按需报价，可以谈。
-                长期用的话建议先租半年或一年，用顺了再转长租，不用一次压太多钱。
+                两年期、三年期以上按需报价，可以谈。长期用建议先租半年或一年，用顺了再转长租。
             </div>
+        </div>
+    </div>
 
-            <div class="mt-5 flex flex-wrap items-center gap-4">
-                <a href="mailto:2789791910@qq.com"
-                    class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                    咨询 / 下单
-                </a>
-                <span class="text-sm text-75">2789791910@qq.com</span>
+    <!-- ============ 下单 ============ -->
+    <div id="order" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h2 class="text-2xl font-bold text-90 mb-1">下单</h2>
+            <p class="text-75 text-sm mb-6">填完会生成一个订单号，转账时把订单号写在备注里，我核对到账后联系你发货。</p>
+
+            <form id="rentForm" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">姓名</span>
+                    <input id="name" required maxlength="20" placeholder="你的名字"
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">联系方式</span>
+                    <input id="contact" required placeholder="手机号 / 微信 / 邮箱 / KakaoTalk"
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">租期</span>
+                    <select id="plan" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none">
+                        {plans.map((p) => (
+                            <option value={p.key}>{"租" + p.name + "（" + p.note + "）¥" + money(p.total)}</option>
+                        ))}
+                        <option value="custom">两年及以上（详询）</option>
+                    </select>
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">期望开始日期</span>
+                    <input id="startDate" type="date" required
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
+                </label>
+
+                <label class="flex flex-col gap-1.5 md:col-span-2">
+                    <span class="text-sm text-75">备注（可选）</span>
+                    <textarea id="note" rows="2" maxlength="300" placeholder="用途、收货城市、是否需要预装软件等"
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></textarea>
+                </label>
+
+                <div class="md:col-span-2 flex flex-wrap items-center gap-4 mt-1">
+                    <button id="submitBtn" type="submit"
+                        class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
+                        提交订单
+                    </button>
+                    <span class="text-sm text-75">提交后请按提示转账</span>
+                </div>
+
+                <p id="msg" class="md:col-span-2 text-sm min-h-5" role="status" aria-live="polite"></p>
+            </form>
+
+            <!-- 提交成功后的付款指引 -->
+            <div id="payBox" class="hidden mt-6 rounded-xl border border-(--primary) px-5 py-5">
+                <div class="text-sm text-75 mb-1">订单已生成，订单号</div>
+                <div id="orderNo" class="text-2xl font-bold text-90 tracking-wider mb-4">--</div>
+                <div id="amountLine" class="text-sm text-90 mb-4"></div>
+
+                {
+                    anyQr ? (
+                        <div class="flex flex-wrap gap-6">
+                            {qrs.filter((q) => q.ready).map((q) => (
+                                <div class="text-center">
+                                    <img src={"/posts/" + q.file} alt={q.label + " 收款码"} class="w-40 rounded-lg border border-(--line)" />
+                                    <div class="text-xs text-75 mt-2">{q.label}</div>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
+                            收款码还没上传。先联系 <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a> 拿收款方式。
+                        </div>
+                    )
+                }
+
+                <p class="text-xs text-75 mt-4 mb-0">
+                    转账备注请写订单号；跨行/跨境到账可能有延迟，我核对后会联系你。
+                </p>
             </div>
         </div>
     </div>
@@ -218,9 +275,75 @@ const money = (n) => n.toLocaleString("zh-CN");
                 <li>最短租期一季（3 个月），按月计费。</li>
                 <li>租半年按 9 折，租一年按 85 折，折扣直接体现在总价里。</li>
                 <li>租三年按 95 折，总价一次算清。</li>
-                <li>两年期及以上的具体价格面议，可以按月付。</li>
+                <li>两年期及以上面议，可以按月付。</li>
                 <li>到期可以续租、转长租或直接归还。</li>
             </ul>
         </div>
     </div>
 </MainGridLayout>
+
+<script is:inline>
+    (function () {
+        if (window.__rentBound) return;
+        window.__rentBound = true;
+
+        var AMOUNTS = {};
+        function boot() {
+            var form = document.getElementById("rentForm");
+            if (!form || form.dataset.bound) return;
+            form.dataset.bound = "1";
+
+            form.addEventListener("submit", function (e) {
+                e.preventDefault();
+                var msg = document.getElementById("msg");
+                var btn = document.getElementById("submitBtn");
+                var payload = {
+                    name: document.getElementById("name").value,
+                    contact: document.getElementById("contact").value,
+                    plan: document.getElementById("plan").value,
+                    startDate: document.getElementById("startDate").value,
+                    note: document.getElementById("note").value,
+                };
+
+                btn.disabled = true;
+                msg.className = "md:col-span-2 text-sm min-h-5";
+                msg.textContent = "提交中…";
+
+                fetch("/rent/api/order", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(payload),
+                })
+                    .then(function (r) {
+                        return r.json();
+                    })
+                    .then(function (d) {
+                        if (!d.ok) {
+                            msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
+                            msg.textContent = d.error || "提交失败";
+                            btn.disabled = false;
+                            return;
+                        }
+                        msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
+                        msg.textContent = "订单已生成，请按下方指引付款。";
+                        document.getElementById("orderNo").textContent = d.orderNo;
+                        document.getElementById("amountLine").textContent =
+                            "请转账对应租期的金额，备注写上面这个订单号。";
+                        document.getElementById("payBox").classList.remove("hidden");
+                        document.getElementById("payBox").scrollIntoView({ behavior: "smooth", block: "center" });
+                        btn.disabled = false;
+                    })
+                    .catch(function () {
+                        msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
+                        msg.textContent = "网络错误，请重试";
+                        btn.disabled = false;
+                    });
+            });
+        }
+
+        document.addEventListener("astro:page-load", boot);
+        document.addEventListener("swup:contentReplaced", boot);
+        if (document.readyState !== "loading") boot();
+        else document.addEventListener("DOMContentLoaded", boot);
+    })();
+</script>

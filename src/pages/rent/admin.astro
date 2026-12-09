@@ -1,0 +1,152 @@
+---
+import MainGridLayout from "@/layouts/MainGridLayout.astro";
+---
+
+<MainGridLayout title="租赁订单" description="Mac mini 租赁订单后台。">
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
+        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
+            <div id="loading" class="text-75 text-sm py-10 text-center">读取中…</div>
+
+            <div id="panel" class="hidden">
+                <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
+                    <div>
+                        <h1 class="text-2xl font-bold text-90 m-0">租赁订单</h1>
+                        <p id="summary" class="text-75 text-sm mt-1 mb-0"></p>
+                    </div>
+                    <button id="reload" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm text-75">刷新</button>
+                </div>
+
+                <div class="overflow-x-auto rounded-xl border border-(--line)">
+                    <table class="w-full text-sm">
+                        <thead>
+                            <tr class="text-75 text-left border-b border-(--line)">
+                                <th class="py-2 px-3 whitespace-nowrap">时间</th>
+                                <th class="py-2 px-3 whitespace-nowrap">订单号</th>
+                                <th class="py-2 px-3 whitespace-nowrap">姓名</th>
+                                <th class="py-2 px-3 whitespace-nowrap">联系方式</th>
+                                <th class="py-2 px-3 whitespace-nowrap">租期</th>
+                                <th class="py-2 px-3 whitespace-nowrap">开始日期</th>
+                                <th class="py-2 px-3 whitespace-nowrap">状态</th>
+                                <th class="py-2 px-3 whitespace-nowrap">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="rows"></tbody>
+                    </table>
+                </div>
+
+                <p id="msg" class="text-sm min-h-5 mt-4" role="status" aria-live="polite"></p>
+            </div>
+        </div>
+    </div>
+</MainGridLayout>
+
+<script is:inline>
+    (function () {
+        function esc(s) {
+            return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+                return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+            });
+        }
+
+        function fmt(ts) {
+            if (!ts) return "";
+            return new Date(ts + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
+        }
+
+        function token() {
+            return new URLSearchParams(location.search).get("token") || "";
+        }
+
+        function load() {
+            fetch("/rent/api/orders?token=" + encodeURIComponent(token()))
+                .then(function (r) {
+                    return r.json().then(function (d) {
+                        return { status: r.status, data: d };
+                    });
+                })
+                .then(function (res) {
+                    var loading = document.getElementById("loading");
+                    if (!res.data.ok) {
+                        loading.textContent = res.status === 403 ? "口令不对" : res.data.error || "读取失败";
+                        return;
+                    }
+                    var d = res.data;
+                    document.getElementById("summary").textContent =
+                        "共 " + d.count + " 单，待确认 " + d.pending + " 单";
+
+                    document.getElementById("rows").innerHTML =
+                        d.orders.length === 0
+                            ? '<tr><td colspan="8" class="py-6 text-center text-75">还没有订单</td></tr>'
+                            : d.orders
+                                  .map(function (o) {
+                                      var paid = o.status === "paid";
+                                      return (
+                                          "<tr class='border-b border-(--line)'>" +
+                                          '<td class="py-2 px-3 text-75 whitespace-nowrap">' + esc(fmt(o.createdAt)) + "</td>" +
+                                          '<td class="py-2 px-3 text-90 font-mono">' + esc(o.id) + "</td>" +
+                                          '<td class="py-2 px-3 text-90">' + esc(o.name) + "</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(o.contact) + "</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(o.planName) + "</td>" +
+                                          '<td class="py-2 px-3 text-75">' + esc(o.startDate) + "</td>" +
+                                          '<td class="py-2 px-3">' +
+                                          (paid
+                                              ? '<span class="text-(--primary)">已到账</span>'
+                                              : '<span class="text-red-400">待确认</span>') +
+                                          "</td>" +
+                                          '<td class="py-2 px-3"><button type="button" class="btn-regular px-3 py-1 rounded-lg text-xs mark-btn" data-id="' +
+                                          esc(o.id) + '" data-status="' + (paid ? "pending" : "paid") + '">' +
+                                          (paid ? "标为未到账" : "标为已到账") +
+                                          "</button></td></tr>"
+                                      );
+                                  })
+                                  .join("");
+
+                    document.querySelectorAll(".mark-btn").forEach(function (b) {
+                        b.addEventListener("click", function () {
+                            var msg = document.getElementById("msg");
+                            b.disabled = true;
+                            fetch("/rent/api/paid?token=" + encodeURIComponent(token()), {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ id: b.dataset.id, status: b.dataset.status }),
+                            })
+                                .then(function (r) {
+                                    return r.json();
+                                })
+                                .then(function (d2) {
+                                    if (d2.ok) location.reload();
+                                    else {
+                                        msg.className = "text-sm min-h-5 mt-4 text-red-400";
+                                        msg.textContent = d2.error || "操作失败";
+                                        b.disabled = false;
+                                    }
+                                })
+                                .catch(function () {
+                                    b.disabled = false;
+                                });
+                        });
+                    });
+
+                    loading.classList.add("hidden");
+                    document.getElementById("panel").classList.remove("hidden");
+                })
+                .catch(function () {
+                    document.getElementById("loading").textContent = "网络错误";
+                });
+        }
+
+        var booted = false;
+        function boot() {
+            if (booted) return;
+            booted = true;
+            var r = document.getElementById("reload");
+            if (r) r.addEventListener("click", function () { location.reload(); });
+            load();
+        }
+
+        document.addEventListener("astro:page-load", boot);
+        document.addEventListener("swup:contentReplaced", boot);
+        if (document.readyState !== "loading") boot();
+        else document.addEventListener("DOMContentLoaded", boot);
+    })();
+</script>

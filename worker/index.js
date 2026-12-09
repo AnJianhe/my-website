@@ -25,12 +25,20 @@ import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js"
 import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
+import { handleRentApi } from "./rent/index.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		const path = url.pathname;
+
+		// ---------- Mac mini 租赁订单接口 ----------
+		if (path.startsWith("/rent/api/")) {
+			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
+			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
+			return handleRentApi(request, { KV: env.STATS, ADMIN_TOKEN: rentAdminToken });
+		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------
 		if (path.startsWith(EXAM_BASE + "/api/")) {
