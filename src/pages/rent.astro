@@ -6,12 +6,8 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 const title = "Mac mini M6 租赁";
 
 // —— 价格基准 ——
-// 月租 ¥899。折扣按整期总价算，四舍五入到元。
 const MONTHLY = 899;
-
-// 汇率：市场价 1 CNY ≈ 196.73 KRW，在此基础上加 0.5% 作为标价汇率。
-const RATE = 196.734212 * 1.005;
-
+const RATE = 196.734212 * 1.005; // 市场价加 0.5%
 const round = (n) => Math.round(n);
 const toKrw = (cny) => Math.round((cny * RATE) / 100) * 100;
 
@@ -22,20 +18,41 @@ const plans = [
 	{ key: "three", name: "三年", months: 36, note: "36 个月", factor: 0.95, label: "长租", highlight: false },
 ].map((p) => {
 	const total = round(MONTHLY * p.months * p.factor);
-	return { ...p, total, perMonth: round(total / p.months), krwTotal: toKrw(total), krwPerMonth: toKrw(total / p.months) };
+	return {
+		...p,
+		total,
+		perMonth: round(total / p.months),
+		krwTotal: toKrw(total),
+		krwPerMonth: toKrw(total / p.months),
+	};
 });
 
 const money = (n) => n.toLocaleString("zh-CN");
 
-// —— 收款码：文件存在才显示 ——
+// —— 收款码：public/posts/qr-<渠道>-<金额>.png ——
 const pub = path.join(process.cwd(), "public", "posts");
-const qrFile = (name) => fs.existsSync(path.join(pub, name));
-const qrs = [
-	{ file: "qr-wechat.png", label: "微信", ready: qrFile("qr-wechat.png") },
-	{ file: "qr-alipay.png", label: "支付宝", ready: qrFile("qr-alipay.png") },
-	{ file: "qr-kakaopay.png", label: "카카오페이", ready: qrFile("qr-kakaopay.png") },
+const qrReady = (name) => fs.existsSync(path.join(pub, name));
+
+const channels = [
+	{ key: "wechat", label: "微信" },
+	{ key: "alipay", label: "支付宝" },
 ];
-const anyQr = qrs.some((q) => q.ready);
+
+// 每个租期，各渠道是否有对应的定额码
+const qrGroups = plans.map((p) => ({
+	plan: p.key,
+	amount: p.total,
+	items: channels
+		.map((c) => ({ ...c, src: `/posts/qr-${c.key}-${p.total}.png`, ready: qrReady(`qr-${c.key}-${p.total}.png`) }))
+		.filter((c) => c.ready),
+}));
+
+// 兜底：通用码
+const anyQr = channels
+	.map((c) => ({ ...c, src: `/posts/qr-${c.key}-any.png`, ready: qrReady(`qr-${c.key}-any.png`) }))
+	.filter((c) => c.ready);
+
+const hasAnyQr = qrGroups.some((g) => g.items.length > 0) || anyQr.length > 0;
 const rateText = RATE.toFixed(2);
 ---
 
@@ -103,14 +120,14 @@ const rateText = RATE.toFixed(2);
                         这台机器放在韩国、走韩国住宅宽带、系统时区和语言都对得上。
                     </p>
 
-                    <div class="grid grid-cols-2 gap-x-4 gap-y-3 mb-8">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5 mb-8">
+                        <div class="text-sm">
+                            <div class="text-90 font-semibold">韩国本地实体机</div>
+                            <div class="text-75 text-xs mt-0.5">一台只给一个人，不与他人共用</div>
+                        </div>
                         <div class="text-sm">
                             <div class="text-90 font-semibold">韩国住宅宽带 IP</div>
                             <div class="text-75 text-xs mt-0.5">不是机房 IP，不是共享出口</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">一台一人</div>
-                            <div class="text-75 text-xs mt-0.5">设备干净，没有别人的账号留痕</div>
                         </div>
                         <div class="text-sm">
                             <div class="text-90 font-semibold">环境与韩国一致</div>
@@ -252,7 +269,7 @@ const rateText = RATE.toFixed(2);
     <div id="order" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
         <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
             <h2 class="text-2xl font-bold text-90 mb-1">下单</h2>
-            <p class="text-75 text-sm mb-6">填完会生成一个订单号，转账时把订单号写在备注里，我核对到账后联系你发货。</p>
+            <p class="text-75 text-sm mb-6">填完会生成订单号，然后按对应金额扫码付款，备注写订单号。</p>
 
             <form id="rentForm" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
                 <label class="flex flex-col gap-1.5">
@@ -285,7 +302,7 @@ const rateText = RATE.toFixed(2);
 
                 <label class="flex flex-col gap-1.5 md:col-span-2">
                     <span class="text-sm text-75">备注（可选）</span>
-                    <textarea id="note" rows="2" maxlength="300" placeholder="用途、收货城市、是否需要预装软件等"
+                    <textarea id="note" rows="2" maxlength="300" placeholder="用途、收货城市、是否需要预装其他软件等"
                         class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></textarea>
                 </label>
 
@@ -304,53 +321,66 @@ const rateText = RATE.toFixed(2);
                         class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
                         提交订单
                     </button>
-                    <span class="text-sm text-75">提交后请按提示转账</span>
+                    <span class="text-sm text-75">提交后立刻显示付款码</span>
                 </div>
 
                 <p id="msg" class="md:col-span-2 text-sm min-h-5" role="status" aria-live="polite"></p>
             </form>
 
-            <!-- 提交成功后的付款指引 -->
+            <!-- 付款区 -->
             <div id="payBox" class="hidden mt-6 rounded-xl border border-(--primary) px-5 py-5">
-                <div class="text-sm text-75 mb-1">订单已生成，订单号</div>
-                <div id="orderNo" class="text-2xl font-bold text-90 tracking-wider mb-4">--</div>
-                <div id="amountLine" class="text-sm text-90 mb-4"></div>
+                <div class="flex flex-wrap items-baseline gap-3 mb-1">
+                    <span class="text-sm text-75">订单号</span>
+                    <span id="orderNo" class="text-2xl font-bold text-90 tracking-wider">--</span>
+                </div>
+                <div id="amountLine" class="text-sm text-90 mb-5"></div>
 
                 {
-                    anyQr ? (
-                        <div class="flex flex-wrap gap-6">
-                            {qrs.filter((q) => q.ready).map((q) => (
-                                <div class="text-center">
-                                    <img src={"/posts/" + q.file} alt={q.label + " 收款码"} class="w-40 rounded-lg border border-(--line)" />
-                                    <div class="text-xs text-75 mt-2">{q.label}</div>
+                    qrGroups.map((g) => (
+                        <div class="qr-group hidden" data-plan={g.plan}>
+                            {g.items.length > 0 ? (
+                                <div class="flex flex-wrap gap-6">
+                                    {g.items.map((c) => (
+                                        <div class="text-center">
+                                            <img src={c.src} alt={c.label + " 收款码 ¥" + money(g.amount)} class="w-40 rounded-lg border border-(--line) bg-white" />
+                                            <div class="text-xs text-75 mt-2">{c.label} · ¥{money(g.amount)}</div>
+                                        </div>
+                                    ))}
                                 </div>
-                            ))}
+                            ) : (
+                                <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
+                                    这一档的收款码还没上传，请直接联系
+                                    <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>。
+                                </div>
+                            )}
                         </div>
-                    ) : (
-                        <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
-                            收款码还没上传。先联系 <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a> 拿收款方式。
+                    ))
+                }
+
+                <div class="qr-group hidden" data-plan="custom">
+                    <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
+                        两年及以上需要单独报价，先联系 <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a> 确认价格后再付款。
+                    </div>
+                </div>
+
+                {
+                    anyQr.length > 0 && (
+                        <div class="mt-5 pt-4 border-t border-(--line)">
+                            <div class="text-xs text-75 mb-3">通用收款码（金额不符时用这张，请自己填对金额）</div>
+                            <div class="flex flex-wrap gap-6">
+                                {anyQr.map((c) => (
+                                    <div class="text-center">
+                                        <img src={c.src} alt={c.label + " 通用收款码"} class="w-32 rounded-lg border border-(--line) bg-white" />
+                                        <div class="text-xs text-75 mt-2">{c.label}</div>
+                                    </div>
+                                ))}
+                            </div>
                         </div>
                     )
                 }
 
-                <p class="text-xs text-75 mt-4 mb-0">
-                    转账备注请写订单号；跨行/跨境到账可能有延迟，我核对后会联系你。
-                </p>
+                <p class="text-xs text-75 mt-4 mb-0">转账备注请写订单号；到账可能有延迟，我核对后会联系你。</p>
             </div>
-        </div>
-    </div>
-
-    <!-- ============ 说明 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-xl font-bold text-90 mb-4">怎么算</h2>
-            <ul class="text-75 text-sm leading-loose m-0 pl-5">
-                <li>最短租期一季（3 个月），按月计费。</li>
-                <li>租半年按 9 折，租一年按 85 折，折扣直接体现在总价里。</li>
-                <li>租三年按 95 折，总价一次算清。</li>
-                <li>两年期及以上面议，可以按月付。</li>
-                <li>到期可以续租、转长租或直接归还。</li>
-            </ul>
         </div>
     </div>
 
@@ -387,7 +417,7 @@ const rateText = RATE.toFixed(2);
             <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <a href="/rent/terms/" class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4 hover:border-(--primary) transition">
                     <div class="text-90 font-semibold mb-1">用户服务协议 →</div>
-                    <div class="text-75 text-sm leading-relaxed">服务内容、租期与费用、交付验收、使用红线、到期清空、退款规则。</div>
+                    <div class="text-75 text-sm leading-relaxed">服务内容、租期费用、交付验收、使用红线、到期清空、退款规则。</div>
                 </a>
                 <a href="/rent/privacy/" class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4 hover:border-(--primary) transition">
                     <div class="text-90 font-semibold mb-1">隐私声明 →</div>
@@ -400,14 +430,20 @@ const rateText = RATE.toFixed(2);
             </p>
         </div>
     </div>
-    </MainGridLayout>
+</MainGridLayout>
 
 <script is:inline>
     (function () {
         if (window.__rentBound) return;
         window.__rentBound = true;
 
-        var AMOUNTS = {};
+        function hide(el) {
+            el.classList.add("hidden");
+        }
+        function show(el) {
+            el.classList.remove("hidden");
+        }
+
         function boot() {
             var form = document.getElementById("rentForm");
             if (!form || form.dataset.bound) return;
@@ -418,16 +454,22 @@ const rateText = RATE.toFixed(2);
                 var msg = document.getElementById("msg");
                 var btn = document.getElementById("submitBtn");
                 var agree = document.getElementById("agree");
+
                 if (agree && !agree.checked) {
                     msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
                     msg.textContent = "请先勾选同意《用户服务协议》与《隐私声明》";
                     return;
                 }
 
+                var planSelect = document.getElementById("plan");
+                var plan = planSelect.value;
+                var planText = planSelect.options[planSelect.selectedIndex].text;
+                var amountText = planText.replace(/^.*）/, "").trim();
+
                 var payload = {
                     name: document.getElementById("name").value,
                     contact: document.getElementById("contact").value,
-                    plan: document.getElementById("plan").value,
+                    plan: plan,
                     startDate: document.getElementById("startDate").value,
                     note: document.getElementById("note").value,
                 };
@@ -451,13 +493,24 @@ const rateText = RATE.toFixed(2);
                             btn.disabled = false;
                             return;
                         }
+
                         msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
-                        msg.textContent = "订单已生成，请按下方指引付款。";
+                        msg.textContent = "订单已生成，请按下方收款码付款。";
+
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
-                            "请转账对应租期的金额，备注写上面这个订单号。";
-                        document.getElementById("payBox").classList.remove("hidden");
-                        document.getElementById("payBox").scrollIntoView({ behavior: "smooth", block: "center" });
+                            plan === "custom"
+                                ? "两年及以上需单独报价，请联系后再付款。"
+                                : "应付金额 " + amountText + "（转账备注写上面的订单号）";
+
+                        document.querySelectorAll(".qr-group").forEach(function (g) {
+                            if (g.dataset.plan === plan) show(g);
+                            else hide(g);
+                        });
+
+                        var box = document.getElementById("payBox");
+                        show(box);
+                        box.scrollIntoView({ behavior: "smooth", block: "center" });
                         btn.disabled = false;
                     })
                     .catch(function () {
