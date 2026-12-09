@@ -90,34 +90,35 @@ const rateText = RATE.toFixed(2);
                 <div>
                     <div class="inline-flex items-center gap-2 text-xs px-3 py-1 rounded-full border border-(--line) text-75 mb-4">
                         <span class="w-1.5 h-1.5 rounded-full bg-(--primary) inline-block"></span>
-                        韩国现货 · 只做 M6
+                        韩国实体机 · 一台只给一个人
                     </div>
 
                     <h1 class="text-3xl md:text-4xl font-bold text-90 leading-tight mb-3">
-                        Mac mini M6<br class="hidden md:block" />
-                        按月租，一季起
+                        在韩国的 Mac mini<br class="hidden md:block" />
+                        不是一台 VPN
                     </h1>
 
                     <p class="text-75 leading-relaxed mb-6">
-                        不用一次买断。剪片、渲染、跑模型、远程办公，够用就租，用完就还。
+                        你的 Claude 被封，大多不是因为用得多，而是因为环境不像一个韩国用户。
+                        这台机器放在韩国、走韩国住宅宽带、系统时区和语言都对得上。
                     </p>
 
                     <div class="grid grid-cols-2 gap-x-4 gap-y-3 mb-8">
                         <div class="text-sm">
-                            <div class="text-90 font-semibold">按月计费</div>
-                            <div class="text-75 text-xs mt-0.5">不预付、不押机</div>
+                            <div class="text-90 font-semibold">韩国住宅 IP</div>
+                            <div class="text-75 text-xs mt-0.5">不是机房、不是共享出口</div>
                         </div>
                         <div class="text-sm">
-                            <div class="text-90 font-semibold">一季起租</div>
-                            <div class="text-75 text-xs mt-0.5">最短 3 个月</div>
+                            <div class="text-90 font-semibold">一台一人</div>
+                            <div class="text-75 text-xs mt-0.5">设备干净，没有别人的账号留痕</div>
                         </div>
                         <div class="text-sm">
-                            <div class="text-90 font-semibold">韩国本地</div>
-                            <div class="text-75 text-xs mt-0.5">租期越长单价越低</div>
+                            <div class="text-90 font-semibold">环境一致</div>
+                            <div class="text-75 text-xs mt-0.5">Asia/Seoul 时区，与 IP 所在地相符</div>
                         </div>
                         <div class="text-sm">
-                            <div class="text-90 font-semibold">随租随还</div>
-                            <div class="text-75 text-xs mt-0.5">到期可直接转长租</div>
+                            <div class="text-90 font-semibold">预装 Claude Code</div>
+                            <div class="text-75 text-xs mt-0.5">开箱即用，不用自己配环境</div>
                         </div>
                     </div>
 
@@ -129,6 +130,60 @@ const rateText = RATE.toFixed(2);
                         <a href="#price" class="text-sm text-75 hover:text-(--primary)">看价格 →</a>
                     </div>
                 </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ 为什么挂在韩国才会被判定正常 ============ -->
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h2 class="text-2xl font-bold text-90 mb-1">为什么你自己挂 VPN，号还是会被封</h2>
+            <p class="text-75 text-sm mb-6">
+                Anthropic 的风控看的不是"你连在哪个国家"，而是"这个账号像不像一个真实用户"。
+                代理能换 IP，换不掉下面这几样。
+            </p>
+
+            <div class="overflow-x-auto rounded-xl border border-(--line)">
+                <table class="w-full text-sm">
+                    <thead>
+                        <tr class="text-75 text-left border-b border-(--line)">
+                            <th class="py-3 px-4 whitespace-nowrap">风控看什么</th>
+                            <th class="py-3 px-4 whitespace-nowrap">自己挂代理</th>
+                            <th class="py-3 px-4 whitespace-nowrap">这台韩国 Mac mini</th>
+                        </tr>
+                    </thead>
+                    <tbody class="text-75">
+                        <tr class="border-b border-(--line)">
+                            <td class="py-3 px-4 text-90">出口 IP</td>
+                            <td class="py-3 px-4">机房 IP 或多人共用的代理出口</td>
+                            <td class="py-3 px-4 text-90">韩国住宅宽带 IP，只有你在用</td>
+                        </tr>
+                        <tr class="border-b border-(--line)">
+                            <td class="py-3 px-4 text-90">时区与语言</td>
+                            <td class="py-3 px-4">常和 IP 所在地对不上</td>
+                            <td class="py-3 px-4 text-90">Asia/Seoul，与 IP 一致</td>
+                        </tr>
+                        <tr class="border-b border-(--line)">
+                            <td class="py-3 px-4 text-90">设备指纹</td>
+                            <td class="py-3 px-4">本机登过几个账号都会留痕</td>
+                            <td class="py-3 px-4 text-90">一台机器只给你一个人，干净</td>
+                        </tr>
+                        <tr>
+                            <td class="py-3 px-4 text-90">网络稳定性</td>
+                            <td class="py-3 px-4">节点掉线、IP 漂移，行为异常</td>
+                            <td class="py-3 px-4 text-90">固定设备固定网络，长期在线</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="mt-5 rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
+                <p class="m-0 mb-2 text-90 font-semibold">说清楚一句：我们不做"绝对不封"的承诺。</p>
+                <p class="m-0">
+                    Anthropic 的地区政策和风控一直在线调整，账号是否可用最终由平台决定，不由我们决定。
+                    我们能保证的是：这台机器在韩国、是真实的实体设备、IP 是住宅宽带、设备只有你一个人用。
+                    账号被封属于平台行为，机器本身照常可用。
+                </p>
             </div>
         </div>
     </div>
