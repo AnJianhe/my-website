@@ -1,23 +1,25 @@
 ---
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
-import { CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS, EXAM_MINUTES, QUESTIONS_PER_EXAM } from "../../../worker/exam/config.js";
+import { CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS, EXAM_MINUTES, QUESTIONS_PER_EXAM, TIME_OPTIONS, QUESTIONS_PER_MINUTE } from "../../../worker/exam/config.js";
 
 const title = "工作室入组考核";
 const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` : CONTACT_EMAIL;
 ---
 
-<MainGridLayout title={title} description="填信息、拿邀请码、选一个方向，限时答题。">
+<MainGridLayout title={title} description="先领取邀请码，再选择单科或「全才」综合考核。">
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
             <h1 class="text-3xl font-bold text-90 mb-2">工作室入组考核</h1>
             <p class="text-75 mb-7">
-                填一份基本信息，选一个你最有把握的方向，{EXAM_MINUTES} 分钟内完成 {QUESTIONS_PER_EXAM} 道选择题。最后一题会难一些。
+                单科：任选一个方向，{EXAM_MINUTES} 分钟答 {QUESTIONS_PER_EXAM} 道选择题。最后一题会难一些。
+                <br />
+                「全才」综合考核：从所有方向混合抽题，可选 {TIME_OPTIONS.join("、")} 分钟，每分钟 {QUESTIONS_PER_MINUTE} 道题。
             </p>
 
             <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) p-5 mb-6">
                 <h2 class="text-lg font-bold text-90 mb-2">先要一个邀请码</h2>
                 <p class="text-75 text-sm m-0">
-                    联系 <strong class="text-90">{contact}</strong>，说清想考哪个方向。一人一码，用掉即失效——这样能挡住随手刷题的。
+                    联系 <strong class="text-90">{contact}</strong>，告诉我想考哪个方向，或想选「全才」。一人一码，用掉即失效。
                 </p>
             </div>
 
