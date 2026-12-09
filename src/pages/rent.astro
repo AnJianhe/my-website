@@ -367,6 +367,63 @@ const rateText = RATE.toFixed(2);
             </p>
         </div>
     </div>
+
+    <!-- ============ 隐私声明 ============ -->
+    <div id="privacy" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h2 class="text-xl font-bold text-90 mb-1">隐私声明</h2>
+            <p class="text-75 text-sm mb-5">这一页写清楚：我们拿你的数据做什么，不做什么。</p>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-5">
+                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                    <div class="text-90 font-semibold mb-2">我们收集什么</div>
+                    <ul class="text-75 text-sm leading-relaxed m-0 pl-4">
+                        <li>下单时填写的姓名、联系方式、期望开始日期、备注</li>
+                        <li>订单记录与付款状态（用于对账和续费提醒）</li>
+                        <li>交付远程连接所需的机器信息</li>
+                    </ul>
+                </div>
+
+                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                    <div class="text-90 font-semibold mb-2">我们用来做什么</div>
+                    <ul class="text-75 text-sm leading-relaxed m-0 pl-4">
+                        <li>交付机器、安排租期、到期提醒</li>
+                        <li>处理续费、换机和售后</li>
+                        <li>除此之外不做别的用途</li>
+                    </ul>
+                </div>
+
+                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                    <div class="text-90 font-semibold mb-2">我们不会做什么</div>
+                    <ul class="text-75 text-sm leading-relaxed m-0 pl-4">
+                        <li>不查看、不导出你机器上的文件与账号内容</li>
+                        <li>不把你的姓名、联系方式卖给或转给第三方</li>
+                        <li>不在机器上预留后门或录制你的操作</li>
+                    </ul>
+                </div>
+
+                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                    <div class="text-90 font-semibold mb-2">数据怎么处理</div>
+                    <ul class="text-75 text-sm leading-relaxed m-0 pl-4">
+                        <li>租期内机器归你独享，我们不主动登录</li>
+                        <li>到期不续费：机器数据清空，机器收回</li>
+                        <li>订单记录保留用于对账，可来信要求删除</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div class="rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
+                <p class="m-0 mb-2"><span class="text-90 font-semibold">你需要知道的：</span>机器上的数据请自行备份，清空后无法恢复；机器由你本人使用，不得转租或转借他人。</p>
+                <p class="m-0">
+                    <span class="text-90 font-semibold">第三方服务：</span>你在机器上使用的 Claude、Codex、YouTube 等服务由各自的运营方提供，其数据收集与使用受对方条款约束，不在本声明范围内。
+                </p>
+            </div>
+
+            <p class="text-sm text-75 mt-4 mb-0">
+                关于隐私有疑问或需要删除订单信息，联系 <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>。
+            </p>
+        </div>
+    </div>
 </MainGridLayout>
 
 <script is:inline>
