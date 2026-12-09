@@ -12,10 +12,11 @@ const round = (n) => Math.round(n);
 const toKrw = (cny) => Math.round((cny * RATE) / 100) * 100;
 
 const plans = [
-	{ key: "quarter", name: "一季", months: 3, note: "3 个月", factor: 1, label: "起租最短", highlight: false },
-	{ key: "half", name: "半年", months: 6, note: "6 个月", factor: 0.9, label: "省 10%", highlight: false },
-	{ key: "year", name: "一年", months: 12, note: "12 个月", factor: 0.85, label: "最划算", highlight: true },
-	{ key: "three", name: "三年", months: 36, note: "36 个月", factor: 0.95, label: "长租", highlight: false },
+	{ key: "month", name: "单月", months: 1, note: "1 个月", factor: 1, label: "标准价", highlight: false },
+	{ key: "quarter", name: "一季", months: 3, note: "3 个月", factor: 0.98, label: "省 2%", highlight: false },
+	{ key: "half", name: "半年", months: 6, note: "6 个月", factor: 0.95, label: "省 5%", highlight: false },
+	{ key: "year", name: "一年", months: 12, note: "12 个月", factor: 0.9, label: "最划算", highlight: true },
+	{ key: "three", name: "三年", months: 36, note: "36 个月", factor: 0.85, label: "省 15%", highlight: false },
 ].map((p) => {
 	const total = round(MONTHLY * p.months * p.factor);
 	return {
@@ -56,7 +57,7 @@ const hasAnyQr = qrGroups.some((g) => g.items.length > 0) || anyQr.length > 0;
 const rateText = RATE.toFixed(2);
 ---
 
-<MainGridLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一季起租。">
+<MainGridLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一个月起租。">
     <!-- ============ 头图 + 卖点 ============ -->
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-6 md:px-10 py-8 md:py-10 relative w-full">
@@ -219,12 +220,12 @@ const rateText = RATE.toFixed(2);
             <div class="flex items-end justify-between flex-wrap gap-3 mb-6">
                 <div>
                     <h2 class="text-2xl font-bold text-90 m-0">租期与价格</h2>
-                    <p class="text-75 text-sm mt-1 mb-0">月租 ¥{money(MONTHLY)}，租期越长，每月越划算。</p>
+                    <p class="text-75 text-sm mt-1 mb-0">标准月租 ¥{money(MONTHLY)}，租期越长单价越低。</p>
                 </div>
                 <span class="text-xs text-75">按 1 CNY ≈ {rateText} KRW 折算</span>
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 {
                     plans.map((p) => (
                         <div
@@ -260,7 +261,7 @@ const rateText = RATE.toFixed(2);
             </div>
 
             <div class="mt-5 rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
-                两年期、三年期以上按需报价，可以谈。长期用建议先租半年或一年，用顺了再转长租。
+                一年以上可以谈，两年及以上按需报价。长期用建议先租半年或一年，用顺了再转长租。
             </div>
         </div>
     </div>
@@ -381,6 +382,20 @@ const rateText = RATE.toFixed(2);
 
                 <p class="text-xs text-75 mt-4 mb-0">转账备注请写订单号；到账可能有延迟，我核对后会联系你。</p>
             </div>
+        </div>
+    </div>
+
+    <!-- ============ 怎么算 ============ -->
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h2 class="text-xl font-bold text-90 mb-4">怎么算</h2>
+            <ul class="text-75 text-sm leading-loose m-0 pl-5">
+                <li>一个月起租，按月计费，标准月价 ¥899。</li>
+                <li>租一季按 98 折、半年 95 折、一年 9 折、三年 85 折，折扣已经算进上面的总价里。</li>
+                <li>三年期一次付清，按 85 折计价。</li>
+                <li>两年及以上可以单独谈。</li>
+                <li>到期可以续租、转长租或直接归还。</li>
+            </ul>
         </div>
     </div>
 
