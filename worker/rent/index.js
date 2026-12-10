@@ -6,6 +6,8 @@
  * 管理认证优先 Authorization: Bearer，兼容旧 ?token=（会泄露在日志中，应迁移）。
  * bind 接受 deliveredAt（带时区 ISO 时间）；返回一次 deviceToken，应安全交付给设备。
  * lease 使用 ?device=<公开设备号> 和 Authorization: Bearer <deviceToken>。
+ * POST /rent/api/track 是公开转化埋点：只接受白名单步骤，写 KV rt:（30 天），
+ * 同 IP 同步步骤 60 秒去重；任何失败都静默 204，绝不影响下单。
  */
 
 const ORDER_PREFIX = "ord:";
@@ -21,6 +23,15 @@ const PLANS = {
 };
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const NOTICE = "仅供参考；KV 最终一致，禁止用于自动锁定或可靠的即时状态判断。";
+
+/* ---------- 转化埋点（推广用，只统计事件，不介入下单） ---------- */
+
+const TRACK_PREFIX = "rt:";
+const TRACK_DEDUPE_PREFIX = "rtd:";
+const TRACK_STEPS = new Set(["view", "price", "cta", "form", "submit"]);
+const TRACK_TTL = 60 * 60 * 24 * 30; // 30 天，与 stats.js 的 v: 一致
+const TRACK_DEDUPE_TTL = 60; // KV expirationTtl 下限就是 60 秒，参考 stats.js 的 d:
+const TRACK_SOURCE_MAX = 64;
 
 function json(data, status = 200) {
 	return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -51,6 +62,44 @@ function randomHex(bytes) {
 async function hashToken(token) {
 	const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
 	return [...new Uint8Array(hash)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+function noContent() {
+	return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+}
+// 来源页只保留 pathname 并截断；不存完整 referer，也不落盘 IP/UA。
+function trackSource(value) {
+	if (typeof value !== "string") return "";
+	const path = value.split(/[?#]/, 1)[0];
+	return path.startsWith("/") ? path.slice(0, TRACK_SOURCE_MAX) : "";
+}
+// rt:<北京时间日期>:<时间戳 base36>:<随机>。日期段让后台能按天精确 list，
+// 避免像 v: 那样只看到按键排序的首批记录、拿不到今天的数据。
+function trackKey(now) {
+	const day = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+	return `${TRACK_PREFIX}${day}:${now.toString(36)}:${randomHex(4)}`;
+}
+// 同 IP 同步骤 60 秒内只记一次；IP 只参与计算去重键，不写入记录。
+function trackDedupeKey(ip, step) {
+	let hash = 0;
+	const signature = ip + "|" + step;
+	for (let i = 0; i < signature.length; i++) hash = (hash * 31 + signature.charCodeAt(i)) | 0;
+	return TRACK_DEDUPE_PREFIX + (hash >>> 0).toString(36);
+}
+// 任何失败都静默返回 204：埋点绝不能影响下单，也无法被用来判断订单是否成功。
+async function track(request, kv) {
+	try {
+		if (!kv || request.method !== "POST") return noContent();
+		const body = await readJson(request);
+		const step = body && typeof body === "object" && typeof body.s === "string" ? body.s : "";
+		if (!TRACK_STEPS.has(step)) return noContent();
+		const ip = request.headers.get("cf-connecting-ip") || "";
+		const dedupeKey = trackDedupeKey(ip, step);
+		if (await kv.get(dedupeKey)) return noContent();
+		await kv.put(dedupeKey, "1", { expirationTtl: TRACK_DEDUPE_TTL });
+		const now = Date.now();
+		await kv.put(trackKey(now), JSON.stringify({ t: now, s: step, p: trackSource(body.p) }), { expirationTtl: TRACK_TTL });
+	} catch { /* 静默：埋点失败不影响任何业务流程 */ }
+	return noContent();
 }
 function innerPath(pathname) {
 	const base = "/rent/api";
@@ -103,6 +152,8 @@ function publicOrder(order) {
 async function handle(request, env) {
 	const url = new URL(request.url), path = innerPath(url.pathname), kv = env.KV;
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, plans: Object.keys(PLANS) });
+	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
+	if (path === "/track" && request.method === "POST") return track(request, kv);
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		const body = await readJson(request);

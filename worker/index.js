@@ -44,6 +44,8 @@ export default {
 
 		// ---------- Mac mini 租赁订单接口 ----------
 		if (path.startsWith("/rent/api/")) {
+			// 转化埋点：公开、无鉴权、失败静默，不需要加载管理口令。
+			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
 			if (!["/rent/api/order", "/rent/api/health"].includes(path)) {

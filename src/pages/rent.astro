@@ -464,10 +464,70 @@ const rateText = RATE.toFixed(2);
             el.classList.remove("hidden");
         }
 
+        // —— 转化埋点：只上报步骤事件，不采集 IP/UA/完整 referer；任何异常都静默，绝不影响下单 ——
+        function trackStep(step) {
+            try {
+                if (navigator.doNotTrack === "1" || navigator.doNotTrack === "yes") return;
+                fetch("/rent/api/track", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ s: step, p: location.pathname }),
+                    credentials: "omit",
+                    keepalive: true,
+                }).catch(function () {});
+            } catch (e) {}
+        }
+
+        // 每个视图只发一次：view 立即发；price 等价格区进视口；cta/form 各自只发一次。
+        function setupFunnel(form) {
+            var sent = {};
+            function once(step) {
+                try {
+                    if (sent[step]) return;
+                    sent[step] = 1;
+                    trackStep(step);
+                } catch (e) {}
+            }
+
+            once("view");
+
+            try {
+                var price = document.getElementById("price");
+                if (price && typeof IntersectionObserver === "function") {
+                    var observer = new IntersectionObserver(function (entries) {
+                        try {
+                            for (var i = 0; i < entries.length; i++) {
+                                if (entries[i].isIntersecting) {
+                                    once("price");
+                                    observer.disconnect();
+                                    return;
+                                }
+                            }
+                        } catch (e) {}
+                    }, { threshold: 0.15 });
+                    observer.observe(price);
+                }
+            } catch (e) {}
+
+            try {
+                var cta = document.querySelector('a[href="#order"]');
+                if (cta) cta.addEventListener("click", function () { once("cta"); });
+            } catch (e) {}
+
+            try {
+                var first = form.querySelector("input, select, textarea");
+                if (first) first.addEventListener("focus", function () { once("form"); }, { once: true });
+            } catch (e) {}
+
+            return once;
+        }
+
         function boot() {
             var form = document.getElementById("rentForm");
             if (!form || form.dataset.bound) return;
             form.dataset.bound = "1";
+
+            var funnel = null;
 
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
@@ -532,6 +592,11 @@ const rateText = RATE.toFixed(2);
                         show(box);
                         box.scrollIntoView({ behavior: "smooth", block: "center" });
                         btn.disabled = false;
+
+                        // 埋点放最后且单独兜底：即使这里抛错也不影响上面已完成的成功流程。
+                        try {
+                            if (funnel) funnel("submit");
+                        } catch (e) {}
                     })
                     .catch(function () {
                         msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
@@ -539,6 +604,12 @@ const rateText = RATE.toFixed(2);
                         btn.disabled = false;
                     });
             });
+
+            try {
+                funnel = setupFunnel(form);
+            } catch (e) {
+                funnel = null;
+            }
         }
 
         document.addEventListener("astro:page-load", boot);

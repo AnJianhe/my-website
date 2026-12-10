@@ -2,6 +2,13 @@
 import { currentUser, json } from "../auth.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
+const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
+const FUNNEL_DAYS = 7;
+const FUNNEL_PREFIX = "rt:";
+const FUNNEL_DAY_PAGE_LIMIT = 1000;
+// 整个聚合请求最多读取的 key 数：list(7) + get(≤600) 仍在 Worker 付费版 1000 个子请求以内。
+const FUNNEL_MAX_KEYS = 600;
+const FUNNEL_NOTICE = "KV 最终一致，写入非原子；同 IP 同步骤 60 秒内去重，数字是近似值，不是精确报表。submit 是前端上报的事件，实际订单数以订单表（ord:）为准。";
 const idOk = (id) => typeof id === "string" && /^[a-f0-9]{16}$/.test(id);
 const deviceOk = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{6,64}$/.test(id);
 const safeOrder = (order) => { const { deviceTokenHash, ip, ...rest } = order; return rest; };
@@ -56,6 +63,81 @@ function instant(s) {
 }
 const fail = (error, status = 400) => json({ ok: false, error, notice: NOTICE }, status);
 
+/* ---------- 租赁转化（只读聚合，数据来自 worker/rent/index.js 的 rt: 埋点） ---------- */
+
+function beijingDay(timestamp) {
+	return new Date(timestamp + 8 * 3600000).toISOString().slice(0, 10);
+}
+// rates[i] 表示「上一步 → 这一步」的转化率；上一步为 0 时返回 null，前端显示为 —。
+function funnelRates(counts) {
+	return FUNNEL_STEPS.slice(1).map((step, index) => {
+		const previous = counts[FUNNEL_STEPS[index]];
+		return { from: FUNNEL_STEPS[index], to: step, pct: previous > 0 ? Math.round((counts[step] / previous) * 1000) / 10 : null };
+	});
+}
+// 按天分别 list：键里带日期，才能拿到今天的数据而不被最早的 1000 条占满。
+// budget 是整个请求共享的读取上限，从今天往前消耗，超出的日期标记为截断。
+async function countFunnelDay(kv, day, budget) {
+	const prefix = FUNNEL_PREFIX + day + ":";
+	const names = [];
+	let cursor;
+	let truncated = false;
+	while (budget.left > 0) {
+		const listed = await kv.list({ prefix, cursor, limit: Math.min(FUNNEL_DAY_PAGE_LIMIT, budget.left) });
+		const keys = listed.keys.map((key) => key.name);
+		if (keys.length === 0 && !listed.list_complete) { truncated = true; break; }
+		names.push(...keys);
+		budget.left -= keys.length;
+		if (listed.list_complete) break;
+		if (!listed.cursor || listed.cursor === cursor) { truncated = true; break; }
+		cursor = listed.cursor;
+		if (budget.left <= 0) truncated = true;
+	}
+	const counts = Object.fromEntries(FUNNEL_STEPS.map((step) => [step, 0]));
+	let sample = 0;
+	for (let i = 0; i < names.length; i += 20) {
+		const raws = await Promise.all(names.slice(i, i + 20).map((name) => kv.get(name)));
+		for (const raw of raws) {
+			if (!raw) continue;
+			let record;
+			try { record = JSON.parse(raw); } catch { continue; }
+			if (!record || typeof record !== "object" || !Number.isFinite(record.t) || !FUNNEL_STEPS.includes(record.s)) continue;
+			counts[record.s]++;
+			sample++;
+		}
+	}
+	return { counts, sample, truncated };
+}
+async function readFunnel(kv) {
+	const now = Date.now();
+	// 近 7 天含今日：today … today-6，按北京时间切天（与 stats.js 一致）；从今天往前读以保住最新数据。
+	const days = [];
+	for (let i = 0; i < FUNNEL_DAYS; i++) days.push(beijingDay(now - i * 86400000));
+	const budget = { left: FUNNEL_MAX_KEYS };
+	const perDay = [];
+	for (const day of days) perDay.push(await countFunnelDay(kv, day, budget));
+	const total = (keep) => Object.fromEntries(FUNNEL_STEPS.map((step) => [step, perDay.reduce((sum, day, index) => (keep(index) ? sum + day.counts[step] : sum), 0)]));
+	const todayCounts = total((index) => index === 0);
+	const weekCounts = total(() => true);
+	return {
+		generatedAt: new Date().toISOString(),
+		timezone: "Asia/Shanghai",
+		steps: FUNNEL_STEPS,
+		today: { date: days[0], counts: todayCounts, sample: perDay[0].sample },
+		last7: { from: days[days.length - 1], to: days[0], counts: weekCounts, sample: perDay.reduce((sum, day) => sum + day.sample, 0) },
+		rates: { today: funnelRates(todayCounts), last7: funnelRates(weekCounts) },
+		limits: {
+			retentionDays: 30,
+			days: FUNNEL_DAYS,
+			maxKeys: FUNNEL_MAX_KEYS,
+			dayPageLimit: FUNNEL_DAY_PAGE_LIMIT,
+			truncated: perDay.some((day) => day.truncated),
+			ordering: "kv-key",
+			approximate: true,
+		},
+	};
+}
+
 export async function handleRentAdmin(request, env) {
 	try {
 		const me = await currentUser(request, env);
@@ -77,6 +159,10 @@ export async function handleRentAdmin(request, env) {
 				byId.set(id, d);
 			}
 			return json({ ok: true, devices: [...byId.values()].map((d) => ({ ...d, status: "unknown" })), notice: NOTICE });
+		}
+		// 租赁转化：只读聚合，只返回 0 天/近 7 天的计数和转化率，不返回事件明细。
+		if (request.method === "GET" && path === "funnel") {
+			return json({ ok: true, ...(await readFunnel(kv)), notice: FUNNEL_NOTICE });
 		}
 		if (request.method !== "POST") return fail("接口不存在", 404);
 		if (request.headers.get("origin") !== url.origin) return fail("请求来源不合法", 403);

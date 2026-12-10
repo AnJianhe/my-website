@@ -37,6 +37,9 @@ const title = "管理";
                             <thead><tr class="text-75 text-left border-b border-(--line)"><th>订单</th><th>客户</th><th>租期</th><th>状态</th><th>设备 / 到期</th><th>备注</th><th>操作</th></tr></thead>
                             <tbody id="rent-orders"></tbody>
                         </table></div>
+                        <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
+                        <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
+                        <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
                     </div>
                 </section>
 
@@ -177,8 +180,40 @@ const title = "管理";
         }
         let orders = [];
         let devices = [];
+        // 租赁转化：只读聚合，失败只影响这一小块，不阻塞订单/设备面板。
+        function renderFunnel(data) {
+            const target = document.getElementById('rent-funnel');
+            if (!target) return;
+            const labels = {view:'打开页面', price:'滚到价格区', cta:'点「立即下单」', form:'开始填表', submit:'提交订单'};
+            const steps = Array.isArray(data.steps) && data.steps.length ? data.steps : ['view','price','cta','form','submit'];
+            const rateMap = (rates) => {
+                const map = {};
+                if (Array.isArray(rates)) for (const item of rates) if (item && typeof item.to === 'string') map[item.to] = item.pct;
+                return map;
+            };
+            const todayRates = rateMap(data.rates && data.rates.today);
+            const weekRates = rateMap(data.rates && data.rates.last7);
+            const countOf = (bucket, step) => {
+                const value = bucket && bucket.counts ? bucket.counts[step] : undefined;
+                return Number.isFinite(value) ? String(value) : '—';
+            };
+            const percent = value => Number.isFinite(value) ? value.toFixed(1).replace(/\.0$/, '') + '%' : '—';
+            const rows = steps.map(step => '<tr><td>' + escape(labels[step] || step) + '</td><td>' + countOf(data.today, step) + '</td><td>' + countOf(data.last7, step) + '</td><td>' + percent(todayRates[step]) + '</td><td>' + percent(weekRates[step]) + '</td></tr>').join('');
+            const range = data.last7 && data.last7.from && data.last7.to ? '统计区间：' + escape(data.last7.from) + ' 至 ' + escape(data.last7.to) + '（北京时间）' : '';
+            const samples = Number.isFinite(data.today && data.today.sample) && Number.isFinite(data.last7 && data.last7.sample)
+                ? '样本：今日 ' + data.today.sample + ' 条 / 近 7 天 ' + data.last7.sample + ' 条。'
+                : '';
+            const truncated = data.limits && data.limits.truncated ? '<p class="text-xs text-75 mt-2">埋点数量超过单次读取上限（最多 ' + escape(data.limits.maxKeys || 600) + ' 条），数字偏小。</p>' : '';
+            target.innerHTML = '<p class="text-xs text-75 mb-2">' + range + samples + '</p>'
+                + '<div class="table-scroll overflow-x-auto"><table class="admin-table w-full text-sm"><thead><tr class="text-75 text-left border-b border-(--line)"><th>步骤</th><th>今日</th><th>近 7 天（含今日）</th><th>今日转化率（相对上一步）</th><th>近 7 天转化率（相对上一步）</th></tr></thead><tbody>'
+                + rows + '</tbody></table></div>' + truncated;
+        }
         async function load() {
             status.textContent = '正在读取租赁数据…';
+            const funnelTask = api('funnel').then(renderFunnel).catch(error => {
+                const target = document.getElementById('rent-funnel');
+                if (target) target.textContent = '租赁转化加载失败：' + error.message + '。';
+            });
             try {
                 const [orderData, deviceData] = await Promise.all([api('orders'), api('devices')]);
                 if (!Array.isArray(orderData.orders) || !Array.isArray(deviceData.devices)) throw new Error('接口数据格式不符合约定');
@@ -197,6 +232,7 @@ const title = "管理";
                 document.getElementById('rent-orders').innerHTML = orders.map(o => '<tr><td>' + escape(o.id) + (o.isTest === true ? '<br>测试单' : '') + '</td><td>' + escape(o.name) + '<br>' + escape(o.contact) + '</td><td>' + escape(o.planName) + '</td><td>' + escape(o.status) + '</td><td>' + escape(o.deviceId || '—') + '<br>' + escape(date(o.expiresAt)) + '</td><td>' + escape(o.adminNote || '—') + '</td><td><div class="rent-actions"><button type="button" data-action="paid" data-id="' + escape(o.id) + '">' + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>' + (o.status === 'paid' && !o.deviceId && o.isTest !== true ? '<button type="button" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>' : '') + '<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button><button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>' + (o.isTest === true ? '<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>' : '<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>') + '</div></td></tr>').join('') || '<tr><td colspan="7">没有订单</td></tr>';
                 status.textContent = '数据来自租赁管理接口。时间按北京时间显示。';
                 content.classList.remove('hidden');
+                await funnelTask;
             } catch (error) {
                 content.classList.add('hidden');
                 status.textContent = '租赁管理加载失败或超时：' + error.message + '。请点击刷新重试。';
