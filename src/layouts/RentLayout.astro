@@ -50,11 +50,31 @@ const backgroundStyle = rentBackgroundImage
 					<a href="/rent/">租赁首页</a>
 					<a href="/rent/terms/">服务协议</a>
 					<a href="/rent/privacy/">隐私声明</a>
+					{/* 管理入口：默认隐藏，只有已登录的 admin / rent_admin 才会显示（见下方脚本）。
+					    前端隐藏不是安全边界，真正的权限由 /api/admin/rent/* 服务端校验。 */}
+					<a id="rent-admin-entry" href="/rent/admin/" class="rent-admin-entry" hidden>管理后台</a>
 				</nav>
 			</div>
 		</header>
 		<main class="rent-main"><slot /></main>
 		<footer class="rent-footer">Mac mini 远程租赁 · <a href="/rent/terms/">服务协议</a> · <a href="/rent/privacy/">隐私声明</a></footer>
+		<script is:inline>
+			// 只有已登录的管理员才把「管理后台」显示出来。
+			// 匿名访客看不到任何入口；未登录者即使直接访问 /rent/admin/ 也会被登录页拦住。
+			(function () {
+				var link = document.getElementById("rent-admin-entry");
+				if (!link || !window.fetch) return;
+				// 已经在管理页上就不必再显示返回自己的入口
+				if (location.pathname.replace(/\/+$/, "") === "/rent/admin") return;
+				fetch("/api/auth/me", { headers: { accept: "application/json" }, credentials: "same-origin" })
+					.then(function (r) { return r.json(); })
+					.then(function (d) {
+						if (!d || !d.ok || !d.user) return;
+						if (d.user.role === "admin" || d.user.role === "rent_admin") link.hidden = false;
+					})
+					.catch(function () {});
+			})();
+		</script>
 	</body>
 </html>
 
@@ -75,6 +95,8 @@ const backgroundStyle = rentBackgroundImage
 	.rent-brand { font-weight: 750; font-size: 1.1rem; color: var(--deep-text); }
 	nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .875rem; }
 	nav a, .rent-footer a { color: var(--btn-content); }
+	.rent-admin-entry { font-weight: 600; }
+	.rent-admin-entry[hidden] { display: none; }
 	a:hover { text-decoration: underline; }
 	.rent-main { width: min(1120px, calc(100% - 2rem)); margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1rem; }
 	.rent-footer { text-align: center; padding: .5rem 1rem 2rem; color: var(--content-meta); font-size: .875rem; }
