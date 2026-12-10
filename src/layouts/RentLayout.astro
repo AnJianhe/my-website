@@ -5,9 +5,15 @@ import "@/styles/variables.styl";
 interface Props {
 	title: string;
 	description: string;
+	/**
+	 * 是否启用 PWA 相关标签（manifest / theme-color / apple-touch-icon / 主屏幕 meta）。
+	 * 默认 false：租赁前台页面（/rent/、/rent/terms/、/rent/privacy/）保持原样，
+	 * 只有内部工具页 /rent/admin/ 传 true。
+	 */
+	pwa?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, pwa = false } = Astro.props;
 // 租赁页专用背景图：收到图片后填写 public 下的绝对路径，例如 /rent/background.jpg；留空为纯色。
 const rentBackgroundImage = "";
 const backgroundStyle = rentBackgroundImage
@@ -23,6 +29,18 @@ const backgroundStyle = rentBackgroundImage
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="description" content={description} />
 		<title>{title} | Mac mini 租赁</title>
+		{pwa && (
+			<Fragment>
+				{/* PWA：仅内部管理页启用，manifest / 图标 / SW 都在 public/rent/ 下，scope 限于 /rent/ */}
+				<link rel="manifest" href="/rent/manifest.webmanifest" />
+				<meta name="theme-color" content="#eaeff5" />
+				<meta name="mobile-web-app-capable" content="yes" />
+				<meta name="apple-mobile-web-app-capable" content="yes" />
+				<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+				<meta name="apple-mobile-web-app-title" content="租赁管理" />
+				<link rel="apple-touch-icon" href="/rent/icon-192.png" />
+			</Fragment>
+		)}
 	</head>
 	<body style={backgroundStyle}>
 		<header class="rent-header">

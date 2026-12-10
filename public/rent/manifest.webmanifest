@@ -1,0 +1,27 @@
+{
+	"id": "/rent/admin/",
+	"name": "Mac mini 租赁管理",
+	"short_name": "租赁管理",
+	"description": "Mac mini 远程租赁内部管理后台：设备台账、订单、确认到账、交付绑定、续期与转化统计。",
+	"lang": "zh-CN",
+	"start_url": "/rent/admin/",
+	"scope": "/rent/",
+	"display": "standalone",
+	"orientation": "any",
+	"background_color": "#eaeff5",
+	"theme_color": "#eaeff5",
+	"icons": [
+		{
+			"src": "/rent/icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png",
+			"purpose": "any maskable"
+		},
+		{
+			"src": "/rent/icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png",
+			"purpose": "any maskable"
+		}
+	]
+}
