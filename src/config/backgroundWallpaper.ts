@@ -74,10 +74,10 @@ export const backgroundWallpaper: BackgroundWallpaperConfig = {
 		zIndex: -1,
 		// 背景图几乎不透明，让图片看清楚
 		opacity: 1,
-		// 背景模糊降到最低（只做轻微柔化，方便文字阅读）
-		blur: 5.5,
+		// 背景模糊程度
+		blur: 9,
 		// 卡片透明度，越小越透
-		cardOpacity: 0.65,
+		cardOpacity: 0.85,
 	},
 
 	fullscreen: {

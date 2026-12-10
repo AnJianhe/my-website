@@ -95,7 +95,7 @@ export const siteConfig: SiteConfig = {
 	// 文章列表布局配置
 	postListLayout: {
 		defaultMode: "grid",
-		mobileDefaultMode: "list",
+		mobileDefaultMode: "grid",
 		showTags: true,
 		descriptionLines: 2,
 		allowSwitch: true,

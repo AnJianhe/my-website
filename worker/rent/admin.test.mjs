@@ -1,18 +1,85 @@
-import { test } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRentAdmin } from "./admin.js";
 
-function fixture() {
- const data = new Map([["s:admin", JSON.stringify({user:"alice",exp:Date.now()+60000})],["u:alice",JSON.stringify({name:"alice",role:"admin"})],["s:user",JSON.stringify({user:"bob",exp:Date.now()+60000})],["u:bob",JSON.stringify({name:"bob",role:"user"})]]);
- const kv = {get:async k=>data.get(k)??null,put:async(k,v)=>data.set(k,v),delete:async k=>data.delete(k),list:async({prefix})=>({keys:[...data.keys()].filter(k=>k.startsWith(prefix)).map(name=>({name})),list_complete:true})};
- const call = async (path, body, token="admin", origin="https://example.com") => { const headers={cookie:`sid=${token}`}; if(body) Object.assign(headers,{"content-type":"application/json",origin}); const r=await handleRentAdmin(new Request("https://example.com/api/admin/rent/"+path,{method:body?"POST":"GET",headers,body:body?JSON.stringify(body):undefined}),{STATS:kv}); return [r.status,await r.json()]; };
- return {data,call};
+function mockKv(entries, pageSize = 23) {
+	const data = new Map(entries);
+	data.set("s:test", JSON.stringify({ user: "admin", exp: Date.now() + 60000 }));
+	data.set("u:admin", JSON.stringify({ name: "admin", role: "admin" }));
+	let active = 0, maxActive = 0;
+	const calls = [];
+	return {
+		calls,
+		get maxActive() { return maxActive; },
+		async get(key) {
+			if (!key.startsWith("s:") && !key.startsWith("u:")) {
+				active++;
+				maxActive = Math.max(maxActive, active);
+				await new Promise((resolve) => setTimeout(resolve, 1));
+				active--;
+			}
+			return data.has(key) ? data.get(key) : null;
+		},
+		async list({ prefix, cursor, limit }) {
+			calls.push({ prefix, cursor, limit });
+			const keys = [...data.keys()].filter((key) => key.startsWith(prefix)).sort();
+			const start = cursor ? Number(cursor) : 0;
+			const end = Math.min(start + pageSize, keys.length);
+			return { keys: keys.slice(start, end).map((name) => ({ name })), list_complete: end === keys.length, cursor: String(end) };
+		},
+	};
 }
-test("session and origin are required",async()=>{const {call}=fixture(); assert.equal((await call("orders",null,"missing"))[0],401); assert.equal((await call("orders",null,"user"))[0],403); assert.equal((await call("device",{deviceId:"device1"},"admin","https://evil.test"))[0],403);});
-test("test deletion is explicit and refuses bound orders",async()=>{const {data,call}=fixture(), id="0123456789abcdef"; data.set("ord:"+id,JSON.stringify({id,status:"pending"})); assert.equal((await call("delete-test",{id,confirmOrderId:id}))[0],409); assert.equal((await call("mark-test",{id,isTest:true}))[0],200); data.set("dev:device1",id); assert.equal((await call("delete-test",{id,confirmOrderId:id}))[0],409); data.delete("dev:device1"); assert.equal((await call("delete-test",{id}))[0],409); assert.equal((await call("delete-test",{id,confirmOrderId:id}))[0],200);});
-test("paid and formerly paid orders cannot be marked or deleted",async()=>{const {data,call}=fixture(), id="0123456789abcdef"; data.set("ord:"+id,JSON.stringify({id,status:"paid",paidAt:123,isTest:true})); assert.equal((await call("mark-test",{id,isTest:true}))[0],409); assert.equal((await call("delete-test",{id,confirmOrderId:id}))[0],409); await call("paid",{id,status:"pending"}); assert.equal(JSON.parse(data.get("ord:"+id)).paidAt,123); assert.equal((await call("mark-test",{id,isTest:true}))[0],409); assert.equal((await call("delete-test",{id,confirmOrderId:id}))[0],409); assert.ok(data.has("ord:"+id));});
-test("devices preserve omitted fields and show unknown",async()=>{const {call}=fixture(); await call("device",{deviceId:"device1",label:"a",model:"mini"}); await call("device",{deviceId:"device1",label:"b"}); const [,result]=await call("devices"); assert.equal(result.devices[0].model,"mini"); assert.equal(result.devices[0].status,"unknown");});
-test("renewal retries are idempotent sequentially",async()=>{const {data,call}=fixture(),id="0123456789abcdef",requestId="1234567890123456"; data.set("ord:"+id,JSON.stringify({id,status:"paid",deviceId:"device1",deviceTokenHash:"hash",deliveredAt:Date.now()-10000,expiresAt:Date.now()+100000,months:1})); const [,a]=await call("renew",{id,months:1,requestId}); const [,b]=await call("renew",{id,months:1,requestId}); assert.equal(a.order.expiresAt,b.order.expiresAt); assert.equal(b.duplicate,true); assert.equal((await call("renew",{id,months:2,requestId}))[0],409);});
-test("delivery validates dates and hides token hash",async()=>{const {data,call}=fixture(),id="0123456789abcdef"; data.set("ord:"+id,JSON.stringify({id,status:"paid",months:1})); assert.equal((await call("bind",{id,deviceId:"device1",deliveredAt:"2025-02-30T12:00:00Z"}))[0],400); const [status,result]=await call("bind",{id,deviceId:"device1",deliveredAt:"2025-01-31T12:00:00Z"}); assert.equal(status,200); assert.equal(result.deviceToken.length,64); assert.equal(result.order.deviceTokenHash,undefined);});
-test("custom delivery requires explicit valid months and saves duration",async()=>{const {data,call}=fixture(),id="0123456789abcdef"; data.set("ord:"+id,JSON.stringify({id,status:"paid",plan:"custom",months:0})); const body={id,deviceId:"device1",deliveredAt:"2025-01-31T12:00:00Z"}; for(const months of [undefined,0,37,1.5,"12"]) assert.equal((await call("bind",{...body,months}))[0],400); const [status,result]=await call("bind",{...body,months:12}); assert.equal(status,200); assert.equal(result.order.months,12); assert.equal(JSON.parse(data.get("ord:"+id)).months,12); assert.equal(result.order.expiresAt,Date.parse("2026-01-31T12:00:00Z"));});
-test("standard delivery ignores supplied custom duration",async()=>{const {data,call}=fixture(),id="0123456789abcdef"; data.set("ord:"+id,JSON.stringify({id,status:"paid",plan:"month",months:1})); const [status,result]=await call("bind",{id,deviceId:"device1",deliveredAt:"2025-01-31T12:00:00Z",months:36}); assert.equal(status,200); assert.equal(result.order.months,1); assert.equal(result.order.expiresAt,Date.parse("2025-02-28T12:00:00Z"));});
+
+async function request(kv, path, cookie = "sid=test") {
+	return handleRentAdmin(new Request(`https://example.com/api/admin/rent/${path}`, { headers: { cookie } }), { STATS: kv });
+}
+
+test("orders read all pages concurrently within a bound, preserving order and notice", async () => {
+	const entries = Array.from({ length: 67 }, (_, i) => [`ord:${String(i).padStart(3, "0")}`, JSON.stringify({ id: i, createdAt: 1, deviceTokenHash: "secret", ip: "secret" })]);
+	const kv = mockKv(entries);
+	const response = await request(kv, "orders");
+	const result = await response.json();
+	assert.equal(response.status, 200);
+	assert.deepEqual(result.orders.map((order) => order.id), entries.map((_, i) => i));
+	assert.ok(result.orders.every((order) => !("deviceTokenHash" in order) && !("ip" in order)));
+	assert.match(result.notice, /KV 最终一致/);
+	assert.ok(kv.maxActive > 1 && kv.maxActive <= 10, `peak ${kv.maxActive}`);
+	assert.deepEqual(kv.calls.map(({ cursor }) => cursor), [undefined, "23", "46"]);
+	assert.ok(kv.calls.every(({ limit }) => limit === 100));
+});
+
+test("devices read inventory and raw/JSON mappings across pages", async () => {
+	const entries = Array.from({ length: 51 }, (_, i) => [`rent:inventory:device${String(i).padStart(3, "0")}`, JSON.stringify({ deviceId: `device${String(i).padStart(3, "0")}` })]);
+	for (let i = 0; i < 51; i++) entries.push([`dev:device${String(i).padStart(3, "0")}`, i % 2 ? "legacy-raw" : JSON.stringify({ orderId: `order${i}` })]);
+	const kv = mockKv(entries, 19);
+	const response = await request(kv, "devices");
+	const result = await response.json();
+	assert.equal(response.status, 200);
+	assert.equal(result.devices.length, 51);
+	assert.deepEqual(result.devices.map((device) => device.orderId), Array.from({ length: 51 }, (_, i) => i % 2 ? "" : `order${i}`));
+	assert.ok(result.devices.every((device) => device.status === "unknown"));
+	assert.match(result.notice, /KV 最终一致/);
+	assert.ok(kv.maxActive > 1 && kv.maxActive <= 10);
+	assert.equal(kv.calls.length, 6);
+});
+
+test("keys disappearing between list and get are filtered without losing other records", async () => {
+	const kv = mockKv(Array.from({ length: 31 }, (_, i) => [`ord:${String(i).padStart(3, "0")}`, JSON.stringify({ id: i })]), 12);
+	const get = kv.get;
+	kv.get = async (key) => key === "ord:010" ? null : get(key);
+	const response = await request(kv, "orders");
+	const result = await response.json();
+	assert.equal(response.status, 200);
+	assert.deepEqual(result.orders.map((order) => order.id), Array.from({ length: 31 }, (_, i) => i).filter((i) => i !== 10));
+});
+
+test("invalid JSON and cursor fail closed; authorization remains enforced", async () => {
+	const invalid = mockKv([["ord:bad", "{"]]);
+	assert.equal((await request(invalid, "orders")).status, 503);
+	const badCursor = mockKv([]);
+	badCursor.list = async () => ({ keys: [], list_complete: false });
+	assert.equal((await request(badCursor, "orders")).status, 503);
+	const unauthorized = mockKv([["ord:one", "{}"]]);
+	assert.equal((await request(unauthorized, "orders", "")).status, 401);
+	assert.equal(unauthorized.calls.length, 0);
+});

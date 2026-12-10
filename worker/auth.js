@@ -226,6 +226,7 @@ const P_LIMIT = 300;
 async function handleCreatePost(request, env) {
 	const user = await currentUser(request, env);
 	if (!user) return json({ ok: false, error: "请先登录" }, 401);
+	if (user.role === "rent_admin") return json({ ok: false, error: "没有文章权限" }, 403);
 
 	const body = await readJson(request);
 	if (!body) return json({ ok: false, error: "请求格式错误" }, 400);
@@ -291,12 +292,13 @@ async function handleSetRole(request, env) {
 	const me = await currentUser(request, env);
 	if (!me) return json({ ok: false, error: "请先登录" }, 401);
 	if (me.role !== "admin") return json({ ok: false, error: "只有管理员能改权限" }, 403);
+	if (request.headers.get("origin") !== new URL(request.url).origin) return json({ ok: false, error: "请求来源不合法" }, 403);
 
 	const body = await readJson(request);
 	if (!body) return json({ ok: false, error: "请求格式错误" }, 400);
 
 	const name = String(body.name || "").trim();
-	const role = String(body.role || "") === "admin" ? "admin" : "user";
+	const role = body.role === "rent_admin" ? "rent_admin" : body.role === "admin" ? "admin" : "user";
 	if (!name) return json({ ok: false, error: "缺少用户名" }, 400);
 	if (cleanName(name) === cleanName(me.name) && role !== "admin") {
 		return json({ ok: false, error: "不能取消自己的管理员权限" }, 400);

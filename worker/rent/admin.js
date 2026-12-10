@@ -14,11 +14,18 @@ async function list(kv, prefix) {
 	const records = []; let cursor;
 	do {
 		const page = await kv.list({ prefix, cursor, limit: 100 });
-		for (const key of page.keys) {
-			if (prefix === "dev:") {
-				const raw = await kv.get(key.name);
-				if (raw !== null) { let value; try { value = JSON.parse(raw); } catch { value = raw; } records.push({ key: key.name, value }); }
-			} else records.push({ key: key.name, value: await read(kv, key.name) });
+		// Bound in-flight KV requests while preserving the list order and every page.
+		for (let i = 0; i < page.keys.length; i += 10) {
+			const batch = await Promise.all(page.keys.slice(i, i + 10).map(async (key) => {
+				if (prefix === "dev:") {
+					const raw = await kv.get(key.name);
+					if (raw === null) return { key: key.name, value: null };
+					let value; try { value = JSON.parse(raw); } catch { value = raw; }
+					return { key: key.name, value };
+				}
+				return { key: key.name, value: await read(kv, key.name) };
+			}));
+			records.push(...batch);
 		}
 		if (page.list_complete) break;
 		if (!page.cursor || page.cursor === cursor) throw new Error("invalid cursor");
@@ -53,7 +60,7 @@ export async function handleRentAdmin(request, env) {
 	try {
 		const me = await currentUser(request, env);
 		if (!me) return fail("请先登录", 401);
-		if (me.role !== "admin") return fail("只有管理员能操作", 403);
+		if (me.role !== "admin" && me.role !== "rent_admin") return fail("只有管理员能操作", 403);
 		const url = new URL(request.url), path = url.pathname.slice("/api/admin/rent/".length), kv = env.STATS;
 		if (!kv) return fail("服务端未配置存储", 503);
 		if (request.method === "GET" && path === "orders") {

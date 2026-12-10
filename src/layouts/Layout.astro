@@ -1739,6 +1739,10 @@ function disableAnimation() {
 					location.href = "/login/";
 					return;
 				}
+				if (data.user && data.user.role === "rent_admin") {
+					location.href = "/admin/";
+					return;
+				}
 			} catch (e) {
 				location.href = "/login/";
 				return;
@@ -1828,84 +1832,115 @@ function disableAnimation() {
 		}
 
 		/* ---------- 管理 ---------- */
+		async function adminGet(url) {
+			var last;
+			for (var attempt = 0; attempt < 2; attempt++) {
+				var controller = new AbortController();
+				var timer = setTimeout(function () { controller.abort(); }, 8000);
+				try {
+					var response = await fetch(url, { signal: controller.signal, cache: "no-store" });
+					if (response.status >= 500 && attempt === 0) continue;
+					var data = await response.json();
+					if (!response.ok) throw new Error(data.error || "请求失败 (" + response.status + ")");
+					return data;
+				} catch (error) {
+					last = error;
+					if (attempt || (error.message && error.message.indexOf("请求失败 (") === 0)) throw error;
+				} finally { clearTimeout(timer); }
+			}
+			throw last;
+		}
+
 		async function initAdmin() {
 			var root = el("adminRoot");
 			if (!root || root.dataset.ready) return;
 			root.dataset.ready = "1";
-
-			var res;
-			try {
-				res = await fetch("/api/admin/overview");
-			} catch (e) {
-				return;
-			}
-			if (!res.ok) {
-				location.href = res.status === 401 ? "/login/" : "/blog/";
-				return;
-			}
-			var data = await res.json();
-
 			var loading = el("loading");
-			var panel = el("panel");
-			if (loading) loading.classList.add("hidden");
-			if (panel) panel.classList.remove("hidden");
-
-			var used = data.invites.filter(function (i) { return i.used; }).length;
-			if (el("summary")) {
-				el("summary").textContent =
-					"已注册 " + data.users.length + " 人 · 邀请码已用 " + used + " / " + data.invites.length;
+			try {
+				var me = await adminGet("/api/auth/me");
+				if (!me.ok) { location.href = "/login/"; return; }
+				if (!me.user || (me.user.role !== "admin" && me.user.role !== "rent_admin")) {
+					location.href = "/blog/"; return;
+				}
+				root.dataset.adminRole = me.user.role;
+				if (me.user.role === "admin") el("site-admin").classList.remove("hidden");
+				if (loading) loading.classList.add("hidden");
+				el("panel").classList.remove("hidden");
+				document.dispatchEvent(new CustomEvent("admin:ready", { detail: { root: root, role: me.user.role } }));
+				if (me.user.role !== "admin") return;
+				loadOverview(root);
+			} catch (error) {
+				root.dataset.ready = "";
+				loading.textContent = "权限检查失败或超时，请检查网络后重试。 ";
+				var retry = document.createElement("button");
+				retry.type = "button";
+				retry.className = "btn-regular px-3 py-1 rounded-lg";
+				retry.textContent = "重试";
+				retry.addEventListener("click", function () { loading.textContent = "检查权限…"; initAdmin(); });
+				loading.appendChild(retry);
 			}
+		}
 
-			if (el("users")) {
-				el("users").innerHTML = data.users
-					.map(function (u) {
-						return (
-							'<tr class="border-b border-(--line)">' +
-							'<td class="py-2 pr-4 text-90">' + u.name + "</td>" +
-							'<td class="py-2 pr-4 text-75">' + u.role + "</td>" +
-							'<td class="py-2 pr-4 text-75">' + fmtDate(u.createdAt) + "</td>" +
-							'<td class="py-2"><button class="role-btn btn-regular px-3 py-1.5 rounded-lg text-xs" data-name="' +
-							u.name + '" data-role="' + (u.role === "admin" ? "user" : "admin") + '">' +
-							(u.role === "admin" ? "降为普通" : "设为管理员") + "</button></td></tr>"
-						);
-					})
-					.join("");
-			}
-
-			if (el("invites")) {
-				el("invites").innerHTML = data.invites
-					.map(function (i, n) {
-						return (
-							'<tr class="border-b border-(--line)">' +
-							'<td class="py-2 pr-4 text-75">' + (n + 1) + "</td>" +
-							'<td class="py-2 pr-4 text-75">' + i.role + "</td>" +
-							'<td class="py-2 text-75">' + (i.used ? "已用（" + i.usedBy + "）" : "未使用") + "</td></tr>"
-						);
-					})
-					.join("");
-			}
-
-			Array.prototype.forEach.call(document.querySelectorAll(".role-btn"), function (b) {
-				b.addEventListener("click", async function () {
-					var msg = el("msg");
-					b.disabled = true;
-					var r2 = await fetch("/api/admin/role", {
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ name: b.dataset.name, role: b.dataset.role }),
+		async function loadOverview(root) {
+			var summary = root.querySelector("#summary");
+			summary.textContent = "正在读取用户和邀请码…";
+			try {
+				var data = await adminGet("/api/admin/overview");
+				if (!Array.isArray(data.users) || !Array.isArray(data.invites)) throw new Error("数据格式错误");
+				var used = data.invites.filter(function (i) { return i.used; }).length;
+				summary.textContent = "已注册 " + data.users.length + " 人 · 邀请码已用 " + used + " / " + data.invites.length;
+				var users = root.querySelector("#users");
+				users.replaceChildren();
+				data.users.forEach(function (u) {
+					var tr = document.createElement("tr");
+					tr.className = "border-b border-(--line)";
+					[u.name, u.role, fmtDate(u.createdAt)].forEach(function (value) {
+						var td = document.createElement("td"); td.className = "py-2 pr-4 text-75"; td.textContent = value; tr.appendChild(td);
 					});
-					var d = await r2.json();
-					if (d.ok) {
-						msg.className = "text-sm min-h-5 mt-4 text-(--primary)";
-						msg.textContent = "已更新 " + d.user.name + " → " + d.user.role;
-						setTimeout(function () { location.reload(); }, 600);
-					} else {
-						msg.className = "text-sm min-h-5 mt-4 text-red-400";
-						msg.textContent = d.error || "失败";
-						b.disabled = false;
-					}
+					var td = document.createElement("td");
+					var select = document.createElement("select");
+					select.className = "rounded-lg px-2 py-1.5 text-xs";
+					select.setAttribute("aria-label", "选择 " + u.name + " 的角色");
+					[["user", "普通用户"], ["rent_admin", "租赁管理员"], ["admin", "全站管理员"]].forEach(function (option) {
+						var item = document.createElement("option"); item.value = option[0]; item.textContent = option[1]; select.appendChild(item);
+					});
+					if (["user", "rent_admin", "admin"].indexOf(u.role) < 0) {
+						var unknown = document.createElement("option"); unknown.value = ""; unknown.textContent = "未知角色"; select.appendChild(unknown); select.value = "";
+					} else select.value = u.role;
+					var button = document.createElement("button");
+					button.type = "button";
+					button.className = "btn-regular px-3 py-1.5 rounded-lg text-xs ml-2";
+					button.textContent = "设置角色";
+					button.addEventListener("click", async function () {
+						var role = select.value;
+						if (!role || role === u.role) return;
+						var label = select.options[select.selectedIndex].textContent;
+						if (!confirm("确认将 " + u.name + " 的角色改为「" + label + "」？")) return;
+						button.disabled = true; select.disabled = true;
+						var msg = root.querySelector("#msg");
+						try {
+							var response = await fetch("/api/admin/role", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: u.name, role: role }) });
+							var result = await response.json();
+							if (!response.ok || !result.ok) throw new Error(result.error || "失败");
+							if (!result.user || result.user.role !== role) throw new Error("服务端返回的角色与请求不一致，可能尚未支持该角色");
+							msg.textContent = "已更新 " + result.user.name + " → " + result.user.role;
+							loadOverview(root);
+						} catch (error) { msg.textContent = "操作未确认，请先核对结果：" + error.message; button.disabled = false; select.disabled = false; }
+					});
+					td.appendChild(select); td.appendChild(button); tr.appendChild(td); users.appendChild(tr);
 				});
-			});
+				var invites = root.querySelector("#invites"); invites.replaceChildren();
+				data.invites.forEach(function (invite, index) {
+					var tr = document.createElement("tr"); tr.className = "border-b border-(--line)";
+					[index + 1, invite.role, invite.used ? "已用（" + invite.usedBy + "）" : "未使用"].forEach(function (value) {
+						var td = document.createElement("td"); td.className = "py-2 pr-4 text-75"; td.textContent = value; tr.appendChild(td);
+					}); invites.appendChild(tr);
+				});
+			} catch (error) {
+				summary.textContent = "用户和邀请码加载失败或超时：" + error.message + " ";
+				var retry = document.createElement("button"); retry.type = "button"; retry.className = "btn-regular px-3 py-1 rounded-lg"; retry.textContent = "重试";
+				retry.addEventListener("click", function () { loadOverview(root); }); summary.appendChild(retry);
+			}
 		}
 
 		function initAuthPages() {

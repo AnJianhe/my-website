@@ -80,13 +80,13 @@ let bannerTitleEnabled = $state(true);
 const defaultBannerTitleEnabled = getDefaultBannerTitleEnabled();
 let bannerCarouselEnabled = $state(true);
 const defaultBannerCarouselEnabled = getDefaultBannerCarouselEnabled();
-let sakuraEnabled = $state(true);
+let sakuraEnabled = $state(getStoredSakuraEnabled());
 const defaultSakuraEnabled = getDefaultSakuraEnabled();
-let overlayOpacity = $state(getDefaultOverlayOpacity());
+let overlayOpacity = $state(getStoredOverlayOpacity());
 const defaultOverlayOpacity = getDefaultOverlayOpacity();
-let overlayBlur = $state(getDefaultOverlayBlur());
+let overlayBlur = $state(getStoredOverlayBlur());
 const defaultOverlayBlur = getDefaultOverlayBlur();
-let overlayCardOpacity = $state(getDefaultOverlayCardOpacity());
+let overlayCardOpacity = $state(getStoredOverlayCardOpacity());
 const defaultOverlayCardOpacity = getDefaultOverlayCardOpacity();
 
 const isWallpaperSwitchable = backgroundWallpaper.switchable ?? true;

@@ -96,19 +96,18 @@ export default {
 			if (me.role !== "admin") return json({ ok: false, error: "只有管理员能看" }, 403);
 
 			const invites = await loadInvites(env);
-			const merged = [];
-			for (const inv of invites) {
-				const usedRaw = await env.STATS.get("i:" + inv.hash);
-				const used = usedRaw ? JSON.parse(usedRaw) : null;
-				merged.push({ role: inv.role, used: !!used, usedBy: used ? used.user : "" });
-			}
+			const inviteValues = await readKvInBatches(env.STATS, invites.map((inv) => "i:" + inv.hash));
+			const merged = invites.map((inv, i) => {
+				const used = inviteValues[i] ? JSON.parse(inviteValues[i]) : null;
+				return { role: inv.role, used: !!used, usedBy: used ? used.user : "" };
+			});
 
 			const users = [];
 			let cursor;
 			for (let i = 0; i < 4; i++) {
 				const page = await env.STATS.list({ prefix: "u:", cursor, limit: 100 });
-				for (const k of page.keys) {
-					const raw = await env.STATS.get(k.name);
+				const values = await readKvInBatches(env.STATS, page.keys.map((k) => k.name));
+				for (const raw of values) {
 					if (raw) {
 						try {
 							const u = JSON.parse(raw);
@@ -171,6 +170,16 @@ ${urls}
 		return env.ASSETS.fetch(request);
 	},
 };
+
+// Keep KV reads bounded while preserving the input order of each page.
+async function readKvInBatches(kv, keys) {
+	const values = [];
+	const batchSize = 10;
+	for (let i = 0; i < keys.length; i += batchSize) {
+		values.push(...(await Promise.all(keys.slice(i, i + batchSize).map((key) => kv.get(key)))));
+	}
+	return values;
+}
 
 /** 定时任务：每 4 小时把已发布文章写回 GitHub，成功后清理已同步记录 */
 export async function scheduled(event, env, ctx) {
