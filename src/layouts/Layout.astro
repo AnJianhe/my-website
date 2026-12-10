@@ -1702,7 +1702,10 @@ function disableAnimation() {
 				if (data.ok) {
 					setMsg(form, form.id === "reg-form" ? "注册成功，正在去登录…" : "登录成功，正在跳转…", true);
 					setTimeout(function () {
-						location.href = form.id === "reg-form" ? "/login/" : "/blog/";
+						var target = "/blog/";
+						if (form.id === "reg-form") target = "/login/";
+						else if (data.user && data.user.role === "rent_admin") target = "/rent/admin/";
+						location.href = target;
 					}, 700);
 				} else {
 					setMsg(form, data.error || "失败", false);
@@ -1740,7 +1743,7 @@ function disableAnimation() {
 					return;
 				}
 				if (data.user && data.user.role === "rent_admin") {
-					location.href = "/admin/";
+					location.href = "/rent/admin/";
 					return;
 				}
 			} catch (e) {
@@ -1862,6 +1865,8 @@ function disableAnimation() {
 				if (!me.user || (me.user.role !== "admin" && me.user.role !== "rent_admin")) {
 					location.href = "/blog/"; return;
 				}
+				// rent_admin 有独立后台，不再进入博客管理页。
+				if (me.user.role === "rent_admin") { location.href = "/rent/admin/"; return; }
 				root.dataset.adminRole = me.user.role;
 				if (me.user.role === "admin") el("site-admin").classList.remove("hidden");
 				if (loading) loading.classList.add("hidden");
@@ -1901,7 +1906,7 @@ function disableAnimation() {
 					var select = document.createElement("select");
 					select.className = "rounded-lg px-2 py-1.5 text-xs";
 					select.setAttribute("aria-label", "选择 " + u.name + " 的角色");
-					[["user", "普通用户"], ["rent_admin", "租赁管理员"], ["admin", "全站管理员"]].forEach(function (option) {
+					[["user", "普通用户"], ["rent_admin", "租赁后台管理员"], ["admin", "全站管理员"]].forEach(function (option) {
 						var item = document.createElement("option"); item.value = option[0]; item.textContent = option[1]; select.appendChild(item);
 					});
 					if (["user", "rent_admin", "admin"].indexOf(u.role) < 0) {

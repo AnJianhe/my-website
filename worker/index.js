@@ -34,11 +34,6 @@ export default {
 		const url = new URL(request.url);
 		const path = url.pathname;
 
-		// 旧租赁后台统一迁移到博客管理，不携带旧 URL 口令。
-		if (path === "/rent/admin" || path === "/rent/admin/") {
-			return Response.redirect(url.origin + "/admin/", 302);
-		}
-
 		// 博客管理员租赁后台（独立于旧口令接口）
 		if (path.startsWith("/api/admin/rent/")) return handleRentAdmin(request, env);
 

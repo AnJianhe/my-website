@@ -1,152 +1,338 @@
 ---
-import MainGridLayout from "@/layouts/MainGridLayout.astro";
+import RentLayout from "@/layouts/RentLayout.astro";
 ---
 
-<MainGridLayout title="租赁订单" description="Mac mini 租赁订单后台。">
+<RentLayout title="租赁管理" description="Mac mini 租赁管理后台。">
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <div id="loading" class="text-75 text-sm py-10 text-center">读取中…</div>
+            <div id="rentRoot">
+                <div id="loading" class="text-75 text-sm py-10 text-center">检查权限…</div>
 
-            <div id="panel" class="hidden">
-                <div class="flex flex-wrap items-end justify-between gap-3 mb-5">
-                    <div>
-                        <h1 class="text-2xl font-bold text-90 m-0">租赁订单</h1>
-                        <p id="summary" class="text-75 text-sm mt-1 mb-0"></p>
-                    </div>
-                    <button id="reload" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm text-75">刷新</button>
+                <div id="panel" class="hidden">
+                    <section aria-labelledby="rent-title" class="mb-8">
+                        <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
+                            <h1 id="rent-title" class="text-2xl font-bold text-90 m-0">租赁管理</h1>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button id="rent-refresh" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm">刷新</button>
+                                <button id="rent-logout" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm">退出登录</button>
+                            </div>
+                        </div>
+                        <p id="rent-status" role="status" aria-live="polite" class="text-sm text-75 mb-3">正在读取租赁数据…</p>
+                        <div id="rent-credential" class="hidden mb-4 rounded-xl border border-(--line) p-4" role="alert">
+                            <p class="font-bold">设备凭据仅显示一次</p>
+                            <p class="text-sm text-75">请立即安全保存并交付给设备，关闭或离开页面后无法再次查看。不要通过不安全渠道传递。</p>
+                            <textarea id="rent-device-token" readonly rows="3" class="w-full rounded-lg p-2 text-sm" aria-label="设备凭据"></textarea>
+                            <button id="rent-dismiss-token" type="button" class="btn-regular px-3 py-2 rounded-lg text-sm">已安全保存，关闭</button>
+                        </div>
+                        <div id="rent-content" class="hidden">
+                            <div id="rent-alerts" class="mb-4"></div>
+                            <div class="flex justify-between items-center gap-3 mb-2"><h3 class="font-bold text-90">设备台账</h3><button id="rent-add-device" type="button" class="btn-regular px-3 py-1 rounded-lg text-sm">新增设备</button></div>
+                            <div class="table-scroll overflow-x-auto mb-4"><table class="admin-table w-full text-sm">
+                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>编号</th><th>配置</th><th>在线状态</th><th>当前客户</th><th>交付</th><th>到期</th><th>操作</th></tr></thead>
+                                <tbody id="rent-devices"></tbody>
+                            </table></div>
+                            <h3 class="font-bold text-90 mb-2">订单</h3>
+                            <div class="table-scroll overflow-x-auto"><table class="admin-table w-full text-sm">
+                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>订单</th><th>客户</th><th>租期</th><th>状态</th><th>设备 / 到期</th><th>备注</th><th>操作</th></tr></thead>
+                                <tbody id="rent-orders"></tbody>
+                            </table></div>
+                            <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
+                            <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
+                            <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
+                        </div>
+                    </section>
                 </div>
-
-                <div class="overflow-x-auto rounded-xl border border-(--line)">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="text-75 text-left border-b border-(--line)">
-                                <th class="py-2 px-3 whitespace-nowrap">时间</th>
-                                <th class="py-2 px-3 whitespace-nowrap">订单号</th>
-                                <th class="py-2 px-3 whitespace-nowrap">姓名</th>
-                                <th class="py-2 px-3 whitespace-nowrap">联系方式</th>
-                                <th class="py-2 px-3 whitespace-nowrap">租期</th>
-                                <th class="py-2 px-3 whitespace-nowrap">开始日期</th>
-                                <th class="py-2 px-3 whitespace-nowrap">状态</th>
-                                <th class="py-2 px-3 whitespace-nowrap">操作</th>
-                            </tr>
-                        </thead>
-                        <tbody id="rows"></tbody>
-                    </table>
-                </div>
-
-                <p id="msg" class="text-sm min-h-5 mt-4" role="status" aria-live="polite"></p>
             </div>
         </div>
     </div>
-</MainGridLayout>
+</RentLayout>
+
+<style>
+    :global(.table-scroll) { border: 1px solid var(--line); border-radius: 0.75rem; }
+    :global(.admin-table) { min-width: 28rem; }
+    :global(.admin-table th) { padding: 0.75rem 1rem; white-space: nowrap; }
+    :global(.admin-table td) { padding: 0.75rem 1rem; vertical-align: middle; }
+    :global(.rent-actions) { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+</style>
 
 <script is:inline>
-    (function () {
-        function esc(s) {
-            return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-                return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+(function () {
+    let root = null;
+
+    function el(id) {
+        return document.getElementById(id);
+    }
+
+    // 先鉴权：只有 admin / rent_admin 可以看面板；未登录去登录页，其他角色回博客。
+    async function initAuth() {
+        root = el('rentRoot');
+        if (!root || root.dataset.authReady) return;
+        root.dataset.authReady = '1';
+        const loading = el('loading');
+        try {
+            const response = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
+            const data = await response.json();
+            if (!response.ok || !data.ok || !data.user) {
+                location.href = '/login/';
+                return;
+            }
+            const role = data.user.role;
+            if (role !== 'admin' && role !== 'rent_admin') {
+                location.href = '/blog/';
+                return;
+            }
+            root.dataset.adminRole = role;
+            if (loading) loading.classList.add('hidden');
+            el('panel').classList.remove('hidden');
+            await initRentalAdmin();
+        } catch (error) {
+            root.dataset.authReady = '';
+            if (!loading) return;
+            loading.textContent = '权限检查失败或超时，请检查网络后重试。 ';
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.className = 'btn-regular px-3 py-1 rounded-lg';
+            retry.textContent = '重试';
+            retry.addEventListener('click', function () {
+                loading.textContent = '检查权限…';
+                initAuth();
             });
+            loading.appendChild(retry);
         }
+    }
 
-        function fmt(ts) {
-            if (!ts) return "";
-            return new Date(ts + 8 * 3600 * 1000).toISOString().slice(0, 16).replace("T", " ");
-        }
-
-        function token() {
-            return new URLSearchParams(location.search).get("token") || "";
-        }
-
-        function load() {
-            fetch("/rent/api/orders?token=" + encodeURIComponent(token()))
-                .then(function (r) {
-                    return r.json().then(function (d) {
-                        return { status: r.status, data: d };
-                    });
-                })
-                .then(function (res) {
-                    var loading = document.getElementById("loading");
-                    if (!res.data.ok) {
-                        loading.textContent = res.status === 403 ? "口令不对" : res.data.error || "读取失败";
-                        return;
+    async function initRentalAdmin() {
+        if (!root || root.dataset.rentReady) return;
+        root.dataset.rentReady = '1';
+        const status = document.getElementById('rent-status');
+        const content = document.getElementById('rent-content');
+        const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        const date = value => {
+            if (!value) return '—';
+            const d = new Date(value);
+            return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
+        };
+        async function api(path, body) {
+            const isGet = body === undefined;
+            let last;
+            for (let attempt = 0; attempt < (isGet ? 2 : 1); attempt++) {
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 8000);
+                try {
+                    const response = await fetch('/api/admin/rent/' + path, isGet
+                        ? {signal:controller.signal, cache:'no-store'}
+                        : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body), signal:controller.signal});
+                    if (isGet && response.status >= 500 && attempt === 0) continue;
+                    let data;
+                    try { data = await response.json(); } catch { throw new Error('接口返回格式错误'); }
+                    if (!response.ok || !data.ok) {
+                        const error = new Error(data.error || ('请求失败 (' + response.status + ')'));
+                        error.httpStatus = response.status;
+                        throw error;
                     }
-                    var d = res.data;
-                    document.getElementById("summary").textContent =
-                        "共 " + d.count + " 单，待确认 " + d.pending + " 单";
-
-                    document.getElementById("rows").innerHTML =
-                        d.orders.length === 0
-                            ? '<tr><td colspan="8" class="py-6 text-center text-75">还没有订单</td></tr>'
-                            : d.orders
-                                  .map(function (o) {
-                                      var paid = o.status === "paid";
-                                      return (
-                                          "<tr class='border-b border-(--line)'>" +
-                                          '<td class="py-2 px-3 text-75 whitespace-nowrap">' + esc(fmt(o.createdAt)) + "</td>" +
-                                          '<td class="py-2 px-3 text-90 font-mono">' + esc(o.id) + "</td>" +
-                                          '<td class="py-2 px-3 text-90">' + esc(o.name) + "</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(o.contact) + "</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(o.planName) + "</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(o.startDate) + "</td>" +
-                                          '<td class="py-2 px-3">' +
-                                          (paid
-                                              ? '<span class="text-(--primary)">已到账</span>'
-                                              : '<span class="text-red-400">待确认</span>') +
-                                          "</td>" +
-                                          '<td class="py-2 px-3"><button type="button" class="btn-regular px-3 py-1 rounded-lg text-xs mark-btn" data-id="' +
-                                          esc(o.id) + '" data-status="' + (paid ? "pending" : "paid") + '">' +
-                                          (paid ? "标为未到账" : "标为已到账") +
-                                          "</button></td></tr>"
-                                      );
-                                  })
-                                  .join("");
-
-                    document.querySelectorAll(".mark-btn").forEach(function (b) {
-                        b.addEventListener("click", function () {
-                            var msg = document.getElementById("msg");
-                            b.disabled = true;
-                            fetch("/rent/api/paid?token=" + encodeURIComponent(token()), {
-                                method: "POST",
-                                headers: { "content-type": "application/json" },
-                                body: JSON.stringify({ id: b.dataset.id, status: b.dataset.status }),
-                            })
-                                .then(function (r) {
-                                    return r.json();
-                                })
-                                .then(function (d2) {
-                                    if (d2.ok) location.reload();
-                                    else {
-                                        msg.className = "text-sm min-h-5 mt-4 text-red-400";
-                                        msg.textContent = d2.error || "操作失败";
-                                        b.disabled = false;
-                                    }
-                                })
-                                .catch(function () {
-                                    b.disabled = false;
-                                });
-                        });
-                    });
-
-                    loading.classList.add("hidden");
-                    document.getElementById("panel").classList.remove("hidden");
-                })
-                .catch(function () {
-                    document.getElementById("loading").textContent = "网络错误";
-                });
+                    return data;
+                } catch (error) {
+                    last = error;
+                    if (!isGet || attempt || error.httpStatus) throw error;
+                } finally { clearTimeout(timer); }
+            }
+            throw last;
         }
-
-        var booted = false;
-        function boot() {
-            if (booted) return;
-            booted = true;
-            var r = document.getElementById("reload");
-            if (r) r.addEventListener("click", function () { location.reload(); });
-            load();
+        let orders = [];
+        let devices = [];
+        // 租赁转化：只读聚合，失败只影响这一小块，不阻塞订单/设备面板。
+        function renderFunnel(data) {
+            const target = document.getElementById('rent-funnel');
+            if (!target) return;
+            const labels = {view:'打开页面', price:'滚到价格区', cta:'点「立即下单」', form:'开始填表', submit:'提交订单'};
+            const steps = Array.isArray(data.steps) && data.steps.length ? data.steps : ['view','price','cta','form','submit'];
+            const rateMap = (rates) => {
+                const map = {};
+                if (Array.isArray(rates)) for (const item of rates) if (item && typeof item.to === 'string') map[item.to] = item.pct;
+                return map;
+            };
+            const todayRates = rateMap(data.rates && data.rates.today);
+            const weekRates = rateMap(data.rates && data.rates.last7);
+            const countOf = (bucket, step) => {
+                const value = bucket && bucket.counts ? bucket.counts[step] : undefined;
+                return Number.isFinite(value) ? String(value) : '—';
+            };
+            const percent = value => Number.isFinite(value) ? value.toFixed(1).replace(/\.0$/, '') + '%' : '—';
+            const rows = steps.map(step => '<tr><td>' + escape(labels[step] || step) + '</td><td>' + countOf(data.today, step) + '</td><td>' + countOf(data.last7, step) + '</td><td>' + percent(todayRates[step]) + '</td><td>' + percent(weekRates[step]) + '</td></tr>').join('');
+            const range = data.last7 && data.last7.from && data.last7.to ? '统计区间：' + escape(data.last7.from) + ' 至 ' + escape(data.last7.to) + '（北京时间）' : '';
+            const samples = Number.isFinite(data.today && data.today.sample) && Number.isFinite(data.last7 && data.last7.sample)
+                ? '样本：今日 ' + data.today.sample + ' 条 / 近 7 天 ' + data.last7.sample + ' 条。'
+                : '';
+            const truncated = data.limits && data.limits.truncated ? '<p class="text-xs text-75 mt-2">埋点数量超过单次读取上限（最多 ' + escape(data.limits.maxKeys || 600) + ' 条），数字偏小。</p>' : '';
+            target.innerHTML = '<p class="text-xs text-75 mb-2">' + range + samples + '</p>'
+                + '<div class="table-scroll overflow-x-auto"><table class="admin-table w-full text-sm"><thead><tr class="text-75 text-left border-b border-(--line)"><th>步骤</th><th>今日</th><th>近 7 天（含今日）</th><th>今日转化率（相对上一步）</th><th>近 7 天转化率（相对上一步）</th></tr></thead><tbody>'
+                + rows + '</tbody></table></div>' + truncated;
         }
+        async function load() {
+            status.textContent = '正在读取租赁数据…';
+            const funnelTask = api('funnel').then(renderFunnel).catch(error => {
+                const target = document.getElementById('rent-funnel');
+                if (target) target.textContent = '租赁转化加载失败：' + error.message + '。';
+            });
+            try {
+                const [orderData, deviceData] = await Promise.all([api('orders'), api('devices')]);
+                if (!Array.isArray(orderData.orders) || !Array.isArray(deviceData.devices)) throw new Error('接口数据格式不符合约定');
+                orders = orderData.orders;
+                devices = deviceData.devices;
+                const now = Date.now();
+                const due = orders.filter(o => o.status === 'paid' && Number(o.expiresAt) > now && Number(o.expiresAt) <= now + 3 * 86400000);
+                document.getElementById('rent-alerts').innerHTML = due.length
+                    ? '<p class="text-sm text-red-400">未来 72 小时到期：' + due.map(o => escape(o.id)).join('、') + '。仅在此页面提示，不发送消息。</p>'
+                    : '<p class="text-sm text-75">未来 72 小时没有待到期订单（按本机时间计算）；仅在此页面提示，不发送消息。</p>';
+                document.getElementById('rent-devices').innerHTML = deviceData.devices.map(d => {
+                    const o = orders.find(item => item.id === d.orderId);
+                    const online = d.online === 'online' ? '在线' : d.online === 'offline' ? '离线' : '未知';
+                    return '<tr><td>' + escape(d.deviceId) + '</td><td>' + escape([d.label,d.model,d.serial,d.note].filter(Boolean).join(' / ') || '—') + '</td><td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + '</td><td>' + escape(o?.name || '—') + '</td><td>' + escape(date(o?.deliveredAt)) + '</td><td>' + escape(date(o?.expiresAt)) + '</td><td><button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button></td></tr>';
+                }).join('') || '<tr><td colspan="7">没有设备记录</td></tr>';
+                document.getElementById('rent-orders').innerHTML = orders.map(o => '<tr><td>' + escape(o.id) + (o.isTest === true ? '<br>测试单' : '') + '</td><td>' + escape(o.name) + '<br>' + escape(o.contact) + '</td><td>' + escape(o.planName) + '</td><td>' + escape(o.status) + '</td><td>' + escape(o.deviceId || '—') + '<br>' + escape(date(o.expiresAt)) + '</td><td>' + escape(o.adminNote || '—') + '</td><td><div class="rent-actions"><button type="button" data-action="paid" data-id="' + escape(o.id) + '">' + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>' + (o.status === 'paid' && !o.deviceId && o.isTest !== true ? '<button type="button" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>' : '') + '<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button><button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>' + (o.isTest === true ? '<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>' : '<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>') + '</div></td></tr>').join('') || '<tr><td colspan="7">没有订单</td></tr>';
+                status.textContent = '数据来自租赁管理接口。时间按北京时间显示。';
+                content.classList.remove('hidden');
+                await funnelTask;
+            } catch (error) {
+                content.classList.add('hidden');
+                status.textContent = '租赁管理加载失败或超时：' + error.message + '。请点击刷新重试。';
+            }
+        }
+        root.addEventListener('click', async event => {
+            const button = event.target.closest('button[data-action]');
+            if (!button || !root.contains(button)) return;
+            const id = button.dataset.id;
+            const order = orders.find(o => o.id === id);
+            let path, body;
+            if (button.dataset.action === 'note') {
+                const note = prompt('订单备注', order?.adminNote || '');
+                if (note === null) return;
+                path = 'note'; body = {id, adminNote:note};
+            } else if (button.dataset.action === 'renew') {
+                const key = 'rent-renew-pending:' + id;
+                let pending;
+                try {
+                    const saved = localStorage.getItem(key);
+                    if (saved) {
+                        pending = JSON.parse(saved);
+                        if (pending.id !== id || !Number.isInteger(pending.months) || pending.months < 1 || pending.months > 36 || typeof pending.requestId !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(pending.requestId)) throw new Error('待确认记录无效');
+                    }
+                } catch (error) { status.textContent = '无法读取待确认续期记录，请人工核对并排查本地存储：' + error.message; return; }
+                if (pending) {
+                    if (!confirm('订单 ' + id + ' 有一笔 ' + pending.months + ' 个月的待确认续期。将使用原请求编号重试，不创建新续期。继续？')) return;
+                } else {
+                    const input = prompt('续期月数（1–36 整月）');
+                    if (input === null) return;
+                    const months = Number(input);
+                    if (!Number.isInteger(months) || months < 1 || months > 36) { status.textContent = '请输入 1–36 的整月数。'; return; }
+                    if (!confirm('确认订单 ' + id + ' 续期 ' + months + ' 个月？')) return;
+                    try {
+                        pending = {id, months, requestId:crypto.randomUUID()};
+                        localStorage.setItem(key, JSON.stringify(pending));
+                        if (localStorage.getItem(key) !== JSON.stringify(pending)) throw new Error('本地记录校验失败');
+                    } catch (error) { status.textContent = '无法保存续期请求，未发送：' + error.message; return; }
+                }
+                path = 'renew'; body = pending;
+            } else if (button.dataset.action === 'mark-test') {
+                if (!confirm('确认订单 ' + id + ' 是测试单？标记后才可删除。')) return;
+                path = 'mark-test'; body = {id, isTest:true};
+            } else if (button.dataset.action === 'delete') {
+                if (!order || order.isTest !== true || !confirm('确定删除测试单 ' + id + '？此操作不可撤销。')) return;
+                path = 'delete-test'; body = {id, confirmOrderId:id};
+            } else if (button.dataset.action === 'paid') {
+                if (!order) return;
+                const next = order.status === 'paid' ? 'pending' : 'paid';
+                if (!confirm('确认将订单 ' + id + ' 标记为' + (next === 'paid' ? '已到账' : '未到账') + '？请先核实实际付款。')) return;
+                path = 'paid'; body = {id, status:next};
+            } else if (button.dataset.action === 'bind') {
+                if (!document.getElementById('rent-credential').classList.contains('hidden')) { status.textContent = '请先安全保存并关闭当前设备凭据，再进行下一次绑定。'; return; }
+                if (!order || order.status !== 'paid' || order.deviceId || order.isTest === true) return;
+                const deviceId = prompt('输入交付设备编号（6–64 位字母、数字、下划线或横线）');
+                if (deviceId === null) return;
+                if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId.trim())) { status.textContent = '设备编号格式不正确。'; return; }
+                const deliveredAt = prompt('输入实际交付时间（必须带时区，例如 2026-12-09T12:00:00+08:00）');
+                if (deliveredAt === null) return;
+                if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(deliveredAt) || !Number.isFinite(Date.parse(deliveredAt)) || Date.parse(deliveredAt) > Date.now()) { status.textContent = '请输入带时区的有效实际交付时间，且不能晚于当前时间。'; return; }
+                let months;
+                if (order.plan === 'custom') {
+                    const input = prompt('自定义套餐：请输入实际租期（月数，1–36 整月）');
+                    if (input === null) return;
+                    months = Number(input);
+                    if (!Number.isInteger(months) || months < 1 || months > 36) { status.textContent = '自定义套餐租期必须为 1–36 的整月数。'; return; }
+                }
+                if (!confirm('确认订单 ' + id + ' 于 ' + deliveredAt + ' 交付设备 ' + deviceId.trim() + (months ? '，租期 ' + months + ' 个月' : '') + '？设备凭据仅显示一次，请准备安全保存。')) return;
+                path = 'bind'; body = {id, deviceId:deviceId.trim(), deliveredAt};
+                if (months !== undefined) body.months = months;
+            } else if (button.dataset.action === 'device') {
+                const device = devices.find(d => d.deviceId === id);
+                if (!device) return;
+                const label = prompt('设备名称 / 配置（留空清除）', device.label || '');
+                if (label === null) return;
+                const model = prompt('型号（留空清除）', device.model || '');
+                if (model === null) return;
+                const serial = prompt('序列号（留空清除）', device.serial || '');
+                if (serial === null) return;
+                const note = prompt('设备备注（留空清除）', device.note || '');
+                if (note === null) return;
+                path = 'device'; body = {deviceId:id, label, model, serial, note};
+            } else return;
+            button.disabled = true;
+            try {
+                const result = await api(path, body);
+                if (path === 'renew') {
+                    try { localStorage.removeItem('rent-renew-pending:' + id); }
+                    catch { status.textContent = '续期已确认，但无法清除本地待确认记录；后续重试仅应使用同一请求编号。'; return; }
+                }
+                if (path === 'bind') {
+                    if (typeof result.deviceToken !== 'string' || !result.deviceToken) throw new Error('绑定响应缺少设备凭据');
+                    document.getElementById('rent-device-token').value = result.deviceToken;
+                    document.getElementById('rent-credential').classList.remove('hidden');
+                }
+                await load();
+            }
+            catch (error) { status.textContent = '操作未确认：' + error.message + '。交付绑定响应中断时凭据可能已生成但无法再次查看，请人工核对，不要自动重试。续期的待确认请求已保存在本浏览器，可用原请求编号重试；请勿跨浏览器重复操作。'; }
+            finally { button.disabled = false; }
+        });
+        document.getElementById('rent-dismiss-token').addEventListener('click', () => {
+            document.getElementById('rent-device-token').value = '';
+            document.getElementById('rent-credential').classList.add('hidden');
+        });
+        document.getElementById('rent-refresh').addEventListener('click', load);
+        document.getElementById('rent-add-device').addEventListener('click', async () => {
+            const deviceId = prompt('设备编号');
+            if (deviceId === null) return;
+            const label = prompt('设备配置');
+            if (label === null) return;
+            try { await api('device', {deviceId:deviceId.trim(), label}); await load(); }
+            catch (error) { status.textContent = '保存未确认：' + error.message; }
+        });
+        await load();
+    }
 
-        document.addEventListener("astro:page-load", boot);
-        document.addEventListener("swup:contentReplaced", boot);
-        if (document.readyState !== "loading") boot();
-        else document.addEventListener("DOMContentLoaded", boot);
-    })();
+    function bindLogout() {
+        const button = el('rent-logout');
+        if (!button || button.dataset.bound) return;
+        button.dataset.bound = '1';
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            try {
+                await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' } });
+            } catch (error) { /* 即使请求失败也离开页面 */ }
+            location.href = '/blog/';
+        });
+    }
+
+    let booted = false;
+    function boot() {
+        if (booted) return;
+        booted = true;
+        bindLogout();
+        initAuth();
+    }
+
+    document.addEventListener('astro:page-load', boot);
+    document.addEventListener('swup:contentReplaced', boot);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+    else boot();
+})();
 </script>
