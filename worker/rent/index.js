@@ -11,22 +11,11 @@
  */
 
 import { notifyNewOrder } from "./notify.js";
+import { allPrices, planLabel, priceFor } from "./pricing.js";
 
 const ORDER_PREFIX = "ord:";
 const DEVICE_PREFIX = "dev:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
-const PLANS = {
-	month: { name: "单月", months: 1 },
-	quarter: { name: "一季", months: 3 },
-	half: { name: "半年", months: 6 },
-	year: { name: "一年", months: 12 },
-	three: { name: "三年", months: 36 },
-	// 含 Claude 账号的月付组合（账号按 Anthropic 官网价折 6.6 计入）
-	bundle_pro: { name: "含 Pro 账号", months: 1 },
-	bundle_max: { name: "含 Max 账号", months: 1 },
-	bundle_ultra: { name: "含 Ultra 账号", months: 1 },
-	custom: { name: "两年及以上（详询）", months: 0 },
-};
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const NOTICE = "仅供参考；KV 最终一致，禁止用于自动锁定或可靠的即时状态判断。";
 
@@ -157,7 +146,7 @@ function publicOrder(order) {
 
 async function handle(request, env) {
 	const url = new URL(request.url), path = innerPath(url.pathname), kv = env.KV;
-	if (path === "/health") return json({ ok: true, kvBound: !!kv, plans: Object.keys(PLANS) });
+	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
 	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
 	if (path === "/track" && request.method === "POST") return track(request, kv);
 	if (path === "/order" && request.method === "POST") {
@@ -165,20 +154,25 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		if (!body || typeof body !== "object") return json({ ok: false, error: "请求格式错误" }, 400);
 		const name = String(body.name || "").trim(), contact = String(body.contact || "").trim();
-		const plan = String(body.plan || "").trim(), startDate = String(body.startDate || "").trim();
+		const startDate = String(body.startDate || "").trim();
+		const platform = String(body.platform || "").trim();
+		const tier = String(body.tier || "").trim();
+		const months = Number(body.months);
 		const note = String(body.note || "").trim().slice(0, 300);
 		if (name.length < 2 || name.length > 20) return json({ ok: false, error: "姓名请填 2–20 个字" }, 400);
 		if (contact.length < 3 || contact.length > 60) return json({ ok: false, error: "请填写有效的联系方式" }, 400);
-		if (!Object.hasOwn(PLANS, plan)) return json({ ok: false, error: "请选择租期" }, 400);
+		// 价格只认服务端这张表，前端传什么金额都不采信
+		const amount = priceFor(platform, tier, months);
+		if (amount === null) return json({ ok: false, error: "请选择有效的套餐" }, 400);
 		if (!validDateString(startDate)) return json({ ok: false, error: "请选择有效的期望开始日期" }, 400);
 		const id = randomHex(8);
-		const order = { id, name, contact, plan, planName: PLANS[plan].name, months: PLANS[plan].months, startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, platform, tier, months, amount, plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		await putOrder(kv, order);
 		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id });
+		return json({ ok: true, orderNo: id, amount, planName: order.planName });
 	}
 	if (path === "/lease" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储", notice: NOTICE }, 500);

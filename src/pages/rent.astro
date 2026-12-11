@@ -2,6 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import RentLayout from "@/layouts/RentLayout.astro";
+// 价目表与后端共用同一份，避免页面显示的价格和下单接口算出来的对不上
+import { DURATIONS, PLATFORMS, planLabel, priceFor } from "../../worker/rent/pricing.js";
 
 const title = "Mac mini M6 租赁";
 
@@ -11,38 +13,48 @@ const RATE = 196.734212 * 1.005; // 市场价加 0.5%
 const round = (n) => Math.round(n);
 const toKrw = (cny) => Math.round((cny * RATE) / 100) * 100;
 
-// 总价直接写死（不再用系数算），尾数统一收成 99，方便按固定金额出收款码
-const plans = [
-	{ key: "month", name: "单月", months: 1, note: "1 个月", total: 899, label: "标准价", highlight: false },
-	{ key: "quarter", name: "一季", months: 3, note: "3 个月", total: 2599, label: "省 4%", highlight: false },
-	{ key: "half", name: "半年", months: 6, note: "6 个月", total: 5099, label: "省 5%", highlight: false },
-	{ key: "year", name: "一年", months: 12, note: "12 个月", total: 9699, label: "最划算", highlight: true },
-	{ key: "three", name: "三年", months: 36, note: "36 个月", total: 27499, label: "省 15%", highlight: false },
-].map((p) => ({
-	...p,
-	perMonth: round(p.total / p.months),
-	krwTotal: toKrw(p.total),
-	krwPerMonth: toKrw(p.total / p.months),
-}));
+// 纯机器租金的展示卡片（价格来自共用价目表）
+const machines = DURATIONS.map((d) => {
+	const total = priceFor("none", "", d.months);
+	const perMonth = round(total / d.months);
+	const save = Math.round((1 - perMonth / MONTHLY) * 100);
+	return {
+		...d,
+		total,
+		perMonth,
+		krwTotal: toKrw(total),
+		krwPerMonth: toKrw(perMonth),
+		note: `${d.months} 个月`,
+		label: d.months === 12 ? "最划算" : save > 0 ? `省 ${save}%` : "标准价",
+		highlight: d.months === 12,
+	};
+});
 
-// 含 Claude 账号的月付组合：机器 ¥899 + 官网账号价（按 6.6 折算）
-const bundles = [
-	{ key: "bundle_pro", name: "含 Pro 账号", months: 1, note: "1 个月", total: 999, label: "主推", highlight: true },
-	{ key: "bundle_max", name: "含 Max 账号", months: 1, note: "1 个月", total: 1559, label: "", highlight: false },
-	{ key: "bundle_ultra", name: "含 Ultra 账号", months: 1, note: "1 个月", total: 2229, label: "", highlight: false },
-].map((p) => ({
-	...p,
-	perMonth: p.total,
-	krwTotal: toKrw(p.total),
-	krwPerMonth: toKrw(p.total),
-}));
-
-const allPlans = [...plans, ...bundles];
+// 全部 45 个组合，交给前端做级联选择和实时报价
+const combos: Array<{ p: string; t: string; m: number; price: number; label: string }> = [];
+for (const p of PLATFORMS) {
+	for (const t of p.tiers) {
+		for (const d of DURATIONS) {
+			combos.push({
+				p: p.key,
+				t: t.key,
+				m: d.months,
+				price: priceFor(p.key, t.key, d.months),
+				label: planLabel(p.key, t.key, d.months),
+			});
+		}
+	}
+}
 
 const money = (n) => n.toLocaleString("zh-CN");
 
-// —— 收款码：public/posts/qr-<渠道>-<金额>.png ——
+// —— 收款码：public/posts/qr-<渠道>-<金额>.jpg ——
 const pub = path.join(process.cwd(), "public", "posts");
+
+const channels = [
+	{ key: "alipay", label: "支付宝" },
+	{ key: "wechat", label: "微信" },
+];
 
 /** 找到 public/posts 下实际存在的收款码（png / jpg / webp 都认） */
 const qrSrc = (base) => {
@@ -52,24 +64,17 @@ const qrSrc = (base) => {
 	return null;
 };
 
-const channels = [
-	{ key: "wechat", label: "微信" },
-	{ key: "alipay", label: "支付宝" },
-];
-
-// 每个租期对应的定额码
-const qrGroups = allPlans.map((p) => ({
-	plan: p.key,
-	amount: p.total,
-	items: channels
-		.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-${p.total}`) }))
-		.filter((c) => c.src),
-}));
-
-// 兜底：通用码
+// 构建时扫一遍目录，把「渠道 + 金额」映射成图片路径；没有对应固定码的金额走通用码
+const qrMap = {};
+for (const f of fs.readdirSync(pub)) {
+	const m = /^qr-(alipay|wechat)-(.+)\.(png|jpe?g|webp)$/i.exec(f);
+	if (m) qrMap[`${m[1].toLowerCase()}:${m[2]}`] = `/posts/${f}`;
+}
 const anyQr = channels.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-any`) })).filter((c) => c.src);
 
-const hasAnyQr = qrGroups.some((g) => g.items.length > 0) || anyQr.length > 0;
+// 交给浏览器的数据（选择项、45 个价格、收款码位置）
+const clientData = { platforms: PLATFORMS, durations: DURATIONS, combos, qrMap, anyQr };
+
 const rateText = RATE.toFixed(2);
 ---
 
@@ -243,7 +248,7 @@ const rateText = RATE.toFixed(2);
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 {
-                    plans.map((p) => (
+                    machines.map((p) => (
                         <div
                             class:list={[
                                 "rounded-xl border px-5 py-5",
@@ -302,21 +307,33 @@ const rateText = RATE.toFixed(2);
                 </label>
 
                 <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">租期</span>
-                    <select id="plan" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none">
-                        <optgroup label="纯机器">
-                            {plans.map((p) => (
-                                <option value={p.key}>{"租" + p.name + "（" + p.note + "）¥" + money(p.total)}</option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="含 Claude 账号（按月）">
-                            {bundles.map((p) => (
-                                <option value={p.key}>{p.name + "（月付）¥" + money(p.total)}</option>
-                            ))}
-                        </optgroup>
-                        <option value="custom">两年及以上（详询）</option>
+                    <span class="text-sm text-75">要不要代订阅</span>
+                    <select id="subs" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none">
+                        <option value="none">不需要，只租机器</option>
+                        <option value="yes">需要，顺便开好账号</option>
                     </select>
                 </label>
+
+                <label id="platformWrap" class="flex flex-col gap-1.5 hidden">
+                    <span class="text-sm text-75">哪个平台</span>
+                    <select id="platform" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
+                </label>
+
+                <label id="tierWrap" class="flex flex-col gap-1.5 hidden">
+                    <span class="text-sm text-75">哪一档</span>
+                    <select id="tier" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
+                </label>
+
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">租多久</span>
+                    <select id="months" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
+                </label>
+
+                <div class="md:col-span-2 rounded-xl border border-(--primary) px-5 py-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <span class="text-sm text-75">合计</span>
+                    <span id="quotePrice" class="text-3xl font-bold text-90">¥--</span>
+                    <span id="quoteNote" class="text-sm text-75"></span>
+                </div>
 
                 <label class="flex flex-col gap-1.5">
                     <span class="text-sm text-75">期望开始日期</span>
@@ -353,57 +370,23 @@ const rateText = RATE.toFixed(2);
 
             <!-- 付款区 -->
             <div id="payBox" class="hidden mt-6 rounded-xl border border-(--primary) px-5 py-5">
-                <div class="flex flex-wrap items-baseline gap-3 mb-1">
-                    <span class="text-sm text-75">订单号</span>
-                    <span id="orderNo" class="text-2xl font-bold text-90 tracking-wider">--</span>
-                </div>
-                <div id="amountLine" class="text-sm text-90 mb-5"></div>
-
-                {
-                    qrGroups.map((g) => (
-                        <div class="qr-group hidden" data-plan={g.plan}>
-                            {g.items.length > 0 ? (
-                                <div class="flex flex-wrap gap-6">
-                                    {g.items.map((c) => (
-                                        <div class="text-center">
-                                            <img src={c.src} alt={c.label + " 收款码 ¥" + money(g.amount)} class="w-40 rounded-lg border border-(--line) bg-white" />
-                                            <div class="text-xs text-75 mt-2">{c.label} · ¥{money(g.amount)}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            ) : (
-                                <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
-                                    这一档的收款码还没上传，请直接联系
-                                    <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>。
-                                </div>
-                            )}
-                        </div>
-                    ))
-                }
-
-                <div class="qr-group hidden" data-plan="custom">
-                    <div class="text-sm text-75 rounded-lg border border-(--line) px-4 py-3">
-                        两年及以上需要单独报价，先联系 <a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a> 确认价格后再付款。
-                    </div>
+                <!-- 订单编号区：客户截图用，别被样式改动影响可读性 -->
+                <div class="rounded-xl border-2 border-dashed border-(--primary) px-5 py-4 bg-(--btn-regular-bg)">
+                    <div class="text-xs text-75">订单编号</div>
+                    <div id="orderNo" class="text-3xl font-bold text-90 tracking-[0.15em] font-mono mt-1">--</div>
+                    <div id="amountLine" class="text-sm text-90 mt-2"></div>
                 </div>
 
-                {
-                    anyQr.length > 0 && (
-                        <div class="mt-5 pt-4 border-t border-(--line)">
-                            <div class="text-xs text-75 mb-3">通用收款码（金额不符时用这张，请自己填对金额）</div>
-                            <div class="flex flex-wrap gap-6">
-                                {anyQr.map((c) => (
-                                    <div class="text-center">
-                                        <img src={c.src} alt={c.label + " 通用收款码"} class="w-32 rounded-lg border border-(--line) bg-white" />
-                                        <div class="text-xs text-75 mt-2">{c.label}</div>
-                                    </div>
-                                ))}
-                            </div>
-                        </div>
-                    )
-                }
+                <p class="text-red-500 font-bold text-sm mt-4 mb-0 leading-relaxed">
+                    ⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。
+                </p>
+                <p class="text-sm text-75 mt-1.5 mb-0 leading-relaxed">
+                    建议把上面这块<strong class="text-90">截图保存</strong>（含订单编号和金额），付款后连同截图发给我们，核对更快。
+                </p>
 
-                <p class="text-xs text-75 mt-4 mb-0">转账备注请写订单号；到账可能有延迟，我核对后会联系你。</p>
+                <div id="qrArea" class="mt-5"></div>
+
+                <p class="text-xs text-75 mt-4 mb-0">到账可能有延迟，我核对后会联系你。</p>
             </div>
         </div>
     </div>
@@ -469,6 +452,8 @@ const rateText = RATE.toFixed(2);
         </div>
     </div>
 </RentLayout>
+
+<script type="application/json" id="rentData" set:html={JSON.stringify(clientData)}></script>
 
 <script is:inline>
     (function () {
@@ -547,6 +532,135 @@ const rateText = RATE.toFixed(2);
 
             var funnel = null;
 
+            // ---- 级联选择：要不要代订阅 → 平台 → 档位 → 租期 ----
+            var D = JSON.parse(document.getElementById("rentData").textContent);
+
+            var subsSel = document.getElementById("subs");
+            var platformSel = document.getElementById("platform");
+            var tierSel = document.getElementById("tier");
+            var monthsSel = document.getElementById("months");
+            var platformWrap = document.getElementById("platformWrap");
+            var tierWrap = document.getElementById("tierWrap");
+            var quotePrice = document.getElementById("quotePrice");
+            var quoteNote = document.getElementById("quoteNote");
+
+            var paidPlatforms = D.platforms.filter(function (p) { return p.key !== "none"; });
+
+            paidPlatforms.forEach(function (p) {
+                var o = document.createElement("option");
+                o.value = p.key;
+                o.textContent = p.name;
+                platformSel.appendChild(o);
+            });
+
+            D.durations.forEach(function (d) {
+                var o = document.createElement("option");
+                o.value = String(d.months);
+                o.textContent = d.name;
+                monthsSel.appendChild(o);
+            });
+
+            function fillTiers() {
+                var p = paidPlatforms.find(function (x) { return x.key === platformSel.value; });
+                tierSel.innerHTML = "";
+                if (!p) return;
+                p.tiers.forEach(function (t) {
+                    var o = document.createElement("option");
+                    o.value = t.key;
+                    o.textContent = t.name + (t.official ? "（官网 " + t.official + "）" : "");
+                    tierSel.appendChild(o);
+                });
+            }
+
+            function currentCombo() {
+                var withAccount = subsSel.value === "yes";
+                var platform = withAccount ? platformSel.value : "none";
+                var tier = withAccount ? tierSel.value : "";
+                var months = Number(monthsSel.value);
+                var combo = D.combos.find(function (c) {
+                    return c.p === platform && c.t === tier && c.m === months;
+                });
+                return combo || null;
+            }
+
+            function refreshQuote() {
+                var withAccount = subsSel.value === "yes";
+                platformWrap.classList.toggle("hidden", !withAccount);
+                tierWrap.classList.toggle("hidden", !withAccount);
+                var combo = currentCombo();
+                if (!combo) {
+                    quotePrice.textContent = "¥--";
+                    quoteNote.textContent = "";
+                    return;
+                }
+                quotePrice.textContent = "¥" + combo.price.toLocaleString("zh-CN");
+                quoteNote.textContent = combo.label + "，按月折合 ¥" + Math.round(combo.price / combo.m) + "/月";
+            }
+
+            subsSel.addEventListener("change", function () {
+                if (subsSel.value === "yes" && !tierSel.options.length) fillTiers();
+                refreshQuote();
+            });
+            platformSel.addEventListener("change", function () {
+                fillTiers();
+                refreshQuote();
+            });
+            tierSel.addEventListener("change", refreshQuote);
+            monthsSel.addEventListener("change", refreshQuote);
+
+            fillTiers();
+            refreshQuote();
+
+            // 有对应定额码就用定额码；没有就用通用码，并提示客户自己填金额
+            function renderQr(amount) {
+                var area = document.getElementById("qrArea");
+                area.innerHTML = "";
+                var fixed = D.qrMap["alipay:" + amount];
+                var wrap = document.createElement("div");
+                wrap.className = "flex flex-wrap items-start gap-6";
+
+                if (fixed) {
+                    var box = document.createElement("div");
+                    box.className = "text-center";
+                    var img = document.createElement("img");
+                    img.src = fixed;
+                    img.alt = "支付宝收款码 ¥" + amount;
+                    img.className = "w-44 rounded-lg border border-(--line) bg-white";
+                    var cap = document.createElement("div");
+                    cap.className = "text-xs text-75 mt-2";
+                    cap.textContent = "支付宝 · ¥" + Number(amount).toLocaleString("zh-CN");
+                    box.appendChild(img);
+                    box.appendChild(cap);
+                    wrap.appendChild(box);
+                } else if (D.anyQr.length) {
+                    D.anyQr.forEach(function (c) {
+                        var box = document.createElement("div");
+                        box.className = "text-center";
+                        var img = document.createElement("img");
+                        img.src = c.src;
+                        img.alt = c.label + " 收款码";
+                        img.className = "w-44 rounded-lg border border-(--line) bg-white";
+                        var cap = document.createElement("div");
+                        cap.className = "text-xs text-75 mt-2";
+                        cap.textContent = c.label;
+                        box.appendChild(img);
+                        box.appendChild(cap);
+                        wrap.appendChild(box);
+                    });
+                    var tip = document.createElement("div");
+                    tip.className = "text-sm font-bold text-red-500 leading-relaxed self-center";
+                    tip.textContent = "扫码后请手动输入金额 ¥" + Number(amount).toLocaleString("zh-CN");
+                    wrap.appendChild(tip);
+                } else {
+                    var none = document.createElement("div");
+                    none.className = "text-sm text-75";
+                    none.textContent = "收款码暂未配置，请联系 2789791910@qq.com";
+                    wrap.appendChild(none);
+                }
+
+                area.appendChild(wrap);
+            }
+
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
                 var msg = document.getElementById("msg");
@@ -559,15 +673,19 @@ const rateText = RATE.toFixed(2);
                     return;
                 }
 
-                var planSelect = document.getElementById("plan");
-                var plan = planSelect.value;
-                var planText = planSelect.options[planSelect.selectedIndex].text;
-                var amountText = planText.replace(/^.*）/, "").trim();
+                var combo = currentCombo();
+                if (!combo) {
+                    msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
+                    msg.textContent = "请选择完整的套餐";
+                    return;
+                }
 
                 var payload = {
                     name: document.getElementById("name").value,
                     contact: document.getElementById("contact").value,
-                    plan: plan,
+                    platform: combo.p,
+                    tier: combo.t,
+                    months: combo.m,
                     startDate: document.getElementById("startDate").value,
                     note: document.getElementById("note").value,
                 };
@@ -597,14 +715,9 @@ const rateText = RATE.toFixed(2);
 
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
-                            plan === "custom"
-                                ? "两年及以上需单独报价，请联系后再付款。"
-                                : "应付金额 " + amountText + "（转账备注写上面的订单号）";
+                            "应付 ¥" + Number(d.amount).toLocaleString("zh-CN") + "　" + (d.planName || "");
 
-                        document.querySelectorAll(".qr-group").forEach(function (g) {
-                            if (g.dataset.plan === plan) show(g);
-                            else hide(g);
-                        });
+                        renderQr(d.amount);
 
                         var box = document.getElementById("payBox");
                         show(box);
