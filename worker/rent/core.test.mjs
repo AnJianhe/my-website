@@ -191,3 +191,27 @@ test("recordMetrics 把指标与风险写进设备记录", async () => {
 	assert.equal(rec.risk.level, "P0");
 	assert.equal(rec.metrics.cpu, 10);
 });
+
+test("recordMetrics 同时写每日摘要，供事后追溯", async () => {
+	const kv = mockKv([["dev:mini-01", JSON.stringify({ tokenHash: "x", orderId: "" })]]);
+	await recordMetrics(kv, "mini-01", { cpu: 50, netTx: 1000, procs: ["node"] });
+	await recordMetrics(kv, "mini-01", { cpu: 95, netTx: 4000, procs: ["node"] });
+
+	const dayKeys = [...kv.data.keys()].filter((k) => k.startsWith("met:mini-01:"));
+	assert.equal(dayKeys.length, 1, "每天只写一条摘要");
+	const day = JSON.parse(kv.data.get(dayKeys[0]));
+	assert.equal(day.reports, 2);
+	assert.equal(day.maxCpu, 95, "取当日最高 CPU");
+	assert.equal(day.totalTx, 4000, "累计上行取差值");
+	assert.deepEqual(day.codes, [], "没触发规则时不记进程快照");
+});
+
+test("触发规则时每日摘要记录命中的规则码", async () => {
+	const kv = mockKv([["dev:mini-01", JSON.stringify({ tokenHash: "x", orderId: "" })]]);
+	await recordMetrics(kv, "mini-01", { cpu: 10, procs: ["nmap"] });
+	const dayKey = [...kv.data.keys()].find((k) => k.startsWith("met:mini-01:"));
+	const day = JSON.parse(kv.data.get(dayKey));
+	assert.equal(day.ruleHits, 1);
+	assert.ok(day.codes.includes("attack-tool"));
+	assert.ok(day.procs.includes("nmap"), "命中规则时记进程名");
+});

@@ -14,6 +14,11 @@ const DENY_PROCS = [
 
 const GB = 1024 * 1024 * 1024;
 
+/** 北京时间的日期字符串 YYYY-MM-DD */
+function beijingDay(ts) {
+	return new Date(Number(ts) + 8 * 3600000).toISOString().slice(0, 10);
+}
+
 /**
  * 根据一次上报评估风险。
  * metrics 形如：
@@ -116,6 +121,37 @@ export async function recordMetrics(kv, deviceId, metrics) {
 	rec.cpuStreak = verdict.cpuStreak;
 	rec.risk = { level: verdict.level, codes: verdict.codes, detail: verdict.detail, at: now };
 	rec.lastSeenAt = now;
+
+	// —— 每日摘要（留存 200 天，用于事后追溯，满足《网络安全法》6 个月要求）——
+	const dayKey = "met:" + deviceId + ":" + beijingDay(now);
+	let day = null;
+	try {
+		const rawDay = await kv.get(dayKey);
+		day = rawDay ? JSON.parse(rawDay) : null;
+	} catch {
+		day = null;
+	}
+	if (!day || typeof day !== "object") {
+		day = { deviceId, day: beijingDay(now), maxCpu: 0, totalTx: 0, reports: 0, ruleHits: 0, codes: [], procs: [] };
+	}
+	const prevTx = Number(rec.lastNetTx) || 0;
+	const curTx = Number(metrics.netTx) || 0;
+	if (curTx > prevTx) day.totalTx = (Number(day.totalTx) || 0) + (curTx - prevTx);
+	rec.lastNetTx = curTx;
+
+	day.reports = (Number(day.reports) || 0) + 1;
+	day.maxCpu = Math.max(Number(day.maxCpu) || 0, Number(metrics.cpu) || 0);
+	if (verdict.level !== "ok") {
+		day.ruleHits = (Number(day.ruleHits) || 0) + 1;
+		for (const code of verdict.codes) if (!day.codes.includes(code)) day.codes.push(code);
+		// 只有命中规则时才记进程名快照，平时不记，省空间
+		if (Array.isArray(metrics.procs) && day.procs.length < 80) {
+			day.procs = [...new Set([...day.procs, ...metrics.procs.slice(0, 40)])].slice(0, 80);
+		}
+	}
+	day.updatedAt = now;
+	await kv.put(dayKey, JSON.stringify(day), { expirationTtl: 60 * 60 * 24 * 200 });
+
 	await kv.put(key, JSON.stringify(rec));
 
 	if (verdict.level === "ok") return { risk: rec.risk, alert: null };
