@@ -77,16 +77,14 @@ const clientData = { platforms: PLATFORMS, durations: DURATIONS, combos, qrMap, 
 
 const rateText = RATE.toFixed(2);
 ---
-
 <RentLayout title={title} description="韩国 Mac mini M6 租赁，按月计费，一个月起租。">
-    <!-- ============ 头图 + 卖点 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-10 py-8 md:py-10 relative w-full">
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-8 md:gap-10 items-center">
+    <div class="store">
 
-                <!-- 左：Mac mini 俯视图 -->
-                <div class="flex items-center justify-center">
-                    <svg viewBox="0 0 520 520" class="w-full max-w-[420px] h-auto" role="img" aria-label="Mac mini M6 俯视图">
+        <!-- ============ 1. Hero：一句话 + 卖点 + 唯一主 CTA ============ -->
+        <section class="sec">
+            <div class="card-base hero">
+                <div class="hero-visual">
+                    <svg viewBox="0 0 520 520" class="w-full h-auto" role="img" aria-label="Mac mini M6 俯视图">
                         <defs>
                             <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
                                 <stop offset="0%" stop-color="#f2f3f5" />
@@ -125,444 +123,1488 @@ const rateText = RATE.toFixed(2);
                     </svg>
                 </div>
 
-                <!-- 右：文案 -->
-                <div>
-                    <div class="inline-flex items-center gap-2 text-xs px-3 py-1 rounded-full border border-(--line) text-75 mb-4">
-                        <span class="w-1.5 h-1.5 rounded-full bg-(--primary) inline-block"></span>
-                        韩国实体机 · 一台只给一个人
-                    </div>
+                <div class="hero-copy">
+                    <p class="eyebrow"><span class="dot"></span>韩国实体机 · 一台只给一个人</p>
 
-                    <h1 class="text-3xl md:text-4xl font-bold text-90 leading-tight mb-3">
-                        在韩国的 Mac mini<br class="hidden md:block" />
-                        不是一台 VPN
-                    </h1>
+                    <h1 class="hero-title">在韩国的 Mac mini<br />不是一台 VPN</h1>
 
-                    <p class="text-75 leading-relaxed mb-6">
+                    <p class="hero-lead">
                         你的 Claude 被封，大多不是因为用得多，而是因为环境不像一个韩国用户。
                         这台机器放在韩国、走韩国住宅宽带、系统时区和语言都对得上。
                     </p>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3.5 mb-8">
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">韩国本地实体机</div>
-                            <div class="text-75 text-xs mt-0.5">一台只给一个人，不与他人共用</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">韩国住宅宽带 IP</div>
-                            <div class="text-75 text-xs mt-0.5">不是机房 IP，不是共享出口</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">环境与韩国一致</div>
-                            <div class="text-75 text-xs mt-0.5">时区、语言、系统设置全部对得上</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">预装三件套</div>
-                            <div class="text-75 text-xs mt-0.5">Claude Code、Claude 桌面端、Codex</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">能上 YouTube</div>
-                            <div class="text-75 text-xs mt-0.5">韩国本地网络，不用额外折腾</div>
-                        </div>
-                        <div class="text-sm">
-                            <div class="text-90 font-semibold">远程连，不用装 VPN</div>
-                            <div class="text-75 text-xs mt-0.5">UU 远程 / ToDesk，连上就用</div>
-                        </div>
-                    </div>
+                    <ul class="usp">
+                        <li><b>韩国本地实体机</b><span>一台只给一个人，不与他人共用</span></li>
+                        <li><b>韩国住宅宽带 IP</b><span>不是机房 IP，不是共享出口</span></li>
+                        <li><b>环境与韩国一致</b><span>时区、语言、系统设置全部对得上</span></li>
+                        <li><b>预装三件套</b><span>Claude Code、Claude 桌面端、Codex</span></li>
+                        <li><b>能上 YouTube</b><span>韩国本地网络，不用额外折腾</span></li>
+                        <li><b>远程连，不用装 VPN</b><span>UU 远程 / ToDesk，连上就用</span></li>
+                    </ul>
 
-                    <div class="flex flex-wrap items-center gap-4">
-                        <a href="#order"
-                            class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                            立即下单
-                        </a>
-                        <a href="#price" class="text-sm text-75 hover:text-(--primary)">看价格 →</a>
+                    <div class="hero-cta">
+                        <a href="#order" class="btn btn-primary btn-lg">立即下单</a>
+                        <a href="#price" class="link-quiet">看价格 →</a>
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
+        </section>
 
-    <!-- ============ 实时库存 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-6 relative w-full">
-            <div class="flex flex-wrap items-center gap-x-10 gap-y-4">
-                <div class="flex items-baseline gap-2">
-                    <span class="text-75 text-sm">机器总数</span>
-                    <b id="stockTotal" class="text-2xl text-90">—</b>
-                    <span class="text-75 text-sm">台</span>
+        <!-- ============ 2. 库存看板：关键数字先于文字 ============ -->
+        <section class="sec">
+            <div id="stockBar" class="card-base stock">
+                <div class="stock-grid">
+                    <div class="stat stat-hero">
+                        <span class="stat-label">剩余可租</span>
+                        <span class="stat-line">
+                            <b id="stockAvailable" class="stat-num num">—</b>
+                            <span class="stat-unit">台</span>
+                        </span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">机器总数</span>
+                        <span class="stat-line">
+                            <b id="stockTotal" class="stat-num stat-num--sm num">—</b>
+                            <span class="stat-unit">台</span>
+                        </span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">使用中</span>
+                        <span class="stat-line">
+                            <b id="stockInUse" class="stat-num stat-num--sm num">—</b>
+                            <span class="stat-unit">台</span>
+                        </span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">最近空出</span>
+                        <b id="stockNext" class="stat-next num">—</b>
+                    </div>
+                    <span id="stockUpdated" class="stock-updated"></span>
                 </div>
-                <div class="flex items-baseline gap-2">
-                    <span class="text-75 text-sm">使用中</span>
-                    <b id="stockInUse" class="text-2xl text-(--primary)">—</b>
-                    <span class="text-75 text-sm">台</span>
-                </div>
-                <div class="flex items-baseline gap-2">
-                    <span class="text-75 text-sm">剩余可租</span>
-                    <b id="stockAvailable" class="text-2xl text-90">—</b>
-                    <span class="text-75 text-sm">台</span>
-                </div>
-                <div class="flex items-baseline gap-2">
-                    <span class="text-75 text-sm">最近空出</span>
-                    <b id="stockNext" class="text-lg text-90">—</b>
-                </div>
-                <span id="stockUpdated" class="text-xs text-75 ml-auto"></span>
+                <p id="stockNote" class="stock-note"></p>
             </div>
-            <p id="stockNote" class="text-xs text-75 mt-3 mb-0"></p>
-        </div>
-    </div>
+        </section>
 
-    <!-- ============ 预订单付款 ============ -->
-    <div id="payLater" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-xl font-bold text-90 mb-2">已经下过单？在这里付款</h2>
-            <p class="text-75 text-sm mb-5">输入订单号，可以付定金锁位，也可以直接付全款。</p>
+        <!-- ============ 3. 已经下过单？付款 ============ -->
+        <section id="payLater" class="sec">
+            <div class="card-base pad">
+                <header class="sec-head">
+                    <h2 class="sec-title">已经下过单？</h2>
+                    <p class="sec-lead">输入订单号，可以付定金锁位，也可以直接付全款。</p>
+                </header>
 
-            <div class="flex flex-wrap items-center gap-3">
-                <input id="lookupNo" placeholder="输入 16 位订单号" maxlength="16" autocomplete="off"
-                    class="btn-regular px-4 py-2.5 rounded-lg text-90 outline-none tracking-wider font-mono uppercase" />
-                <button id="lookupBtn" type="button"
-                    class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                    查询订单
-                </button>
-                <span id="lookupMsg" class="text-sm min-h-4" role="status" aria-live="polite"></span>
-            </div>
+                <div class="row-inline">
+                    <div class="field">
+                        <label class="label" for="lookupNo">订单号</label>
+                        <input id="lookupNo" placeholder="输入 16 位订单号" maxlength="16" autocomplete="off"
+                            class="input input--mono" />
+                    </div>
+                    <div class="field">
+                        <label class="label" for="lookupEmail">下单时填的邮箱<span class="label-soft">（看凭据要填）</span></label>
+                        <input id="lookupEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
+                    </div>
+                    <button id="lookupBtn" type="button" class="btn btn-outline row-cta">查询订单</button>
+                </div>
+                <span id="lookupMsg" role="status" aria-live="polite"></span>
 
-            <div id="lookupResult" class="hidden mt-6">
-                <div class="rounded-xl border border-(--primary) px-5 py-4">
-                    <div class="text-xs text-75">订单编号</div>
-                    <div id="lkNo" class="text-2xl font-bold text-90 tracking-[0.15em] font-mono mt-1">--</div>
-                    <div id="lkInfo" class="text-sm text-90 mt-2"></div>
+                <div class="subpanel">
+                    <h3 class="sub-title">订单号丢了？<span class="sub-soft">用下单时的邮箱找回来</span></h3>
+                    <div class="row-inline">
+                        <div class="field">
+                            <label class="label" for="findEmail">下单邮箱</label>
+                            <input id="findEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
+                        </div>
+                        <button id="findBtn" type="button" class="btn btn-soft row-cta">找回订单</button>
+                    </div>
+                    <span id="findMsg" role="status" aria-live="polite"></span>
+                    <div id="findResult" class="find-result"></div>
                 </div>
 
-                <div class="mt-4 flex flex-wrap gap-3">
-                    <button id="payDeposit" type="button"
-                        class="transition px-5 py-2.5 rounded-lg border border-(--primary) text-(--primary) font-semibold hover:opacity-90 active:scale-95">
-                        付定金 ¥199
-                    </button>
-                    <button id="payFull" type="button"
-                        class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                        付全款
-                    </button>
-                </div>
-                <p class="text-xs text-75 mt-2 mb-0">付了定金，交付时从全款里扣掉 ¥199。</p>
+                <div id="lookupResult" class="hidden result">
+                    <span class="label">订单编号</span>
+                    <div id="lkNo" class="result-no num">--</div>
+                    <div id="lkInfo" class="result-info"></div>
+                    <div id="lkProgress" class="result-progress"></div>
+                    <div id="lkCredential" class="hidden credential"></div>
 
-                <div id="lkQr" class="mt-5"></div>
+                    <div class="result-actions">
+                        <button id="payDeposit" type="button" class="btn btn-outline">付定金 ¥199</button>
+                        <button id="payFull" type="button" class="btn btn-primary">付全款</button>
+                    </div>
+                    <p class="hint">付了定金，交付时从全款里扣掉 ¥199。</p>
 
-                <div id="lkUpload" class="hidden mt-5 pt-4 border-t border-(--line)">
-                    <div class="text-sm font-semibold text-90 mb-1">付完款，把截图传上来</div>
-                    <p class="text-xs text-75 mb-3">上传后我核对到账，会尽快联系你。</p>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <input id="lkReceiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="text-sm" />
-                        <span id="lkReceiptMsg" class="text-sm min-h-4"></span>
+                    <div id="lkQr" class="qr-slot"></div>
+
+                    <div id="lkUpload" class="hidden upload">
+                        <h4 class="upload-title">付完款，把截图传上来</h4>
+                        <p class="hint">上传后我核对到账，会尽快联系你。</p>
+                        <div class="upload-row">
+                            <input id="lkReceiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="file" />
+                            <span id="lkReceiptMsg"></span>
+                        </div>
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
+        </section>
 
-    <!-- ============ 为什么挂在韩国才会被判定正常 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-2xl font-bold text-90 mb-1">为什么你自己挂 VPN，号还是会被封</h2>
-            <p class="text-75 text-sm mb-6">
-                Anthropic 的风控看的不是"你连在哪个国家"，而是"这个账号像不像一个真实用户"。
-                代理能换 IP，换不掉下面这几样。
-            </p>
+        <!-- ============ 4. 为什么挂在韩国才是真实用户 ============ -->
+        <section class="sec">
+            <div class="card-base pad">
+                <header class="sec-head">
+                    <h2 class="sec-title">为什么你自己挂 VPN，号还是会被封</h2>
+                    <p class="sec-lead">
+                        Anthropic 的风控看的不是“你连在哪个国家”，而是“这个账号像不像一个真实用户”。
+                        代理能换 IP，换不掉下面这几样。
+                    </p>
+                </header>
 
-            <div class="overflow-x-auto rounded-xl border border-(--line)">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="text-75 text-left border-b border-(--line)">
-                            <th class="py-3 px-4 whitespace-nowrap">风控看什么</th>
-                            <th class="py-3 px-4 whitespace-nowrap">自己挂代理</th>
-                            <th class="py-3 px-4 whitespace-nowrap">这台韩国 Mac mini</th>
-                        </tr>
-                    </thead>
-                    <tbody class="text-75">
-                        <tr class="border-b border-(--line)">
-                            <td class="py-3 px-4 text-90">出口 IP</td>
-                            <td class="py-3 px-4">机房 IP 或多人共用的代理出口</td>
-                            <td class="py-3 px-4 text-90">韩国住宅宽带 IP，只有你在用</td>
-                        </tr>
-                        <tr class="border-b border-(--line)">
-                            <td class="py-3 px-4 text-90">时区与语言</td>
-                            <td class="py-3 px-4">常和 IP 所在地对不上</td>
-                            <td class="py-3 px-4 text-90">Asia/Seoul，与 IP 一致</td>
-                        </tr>
-                        <tr class="border-b border-(--line)">
-                            <td class="py-3 px-4 text-90">设备指纹</td>
-                            <td class="py-3 px-4">本机登过几个账号都会留痕</td>
-                            <td class="py-3 px-4 text-90">一台机器只给你一个人，干净</td>
-                        </tr>
-                        <tr>
-                            <td class="py-3 px-4 text-90">网络稳定性</td>
-                            <td class="py-3 px-4">节点掉线、IP 漂移，行为异常</td>
-                            <td class="py-3 px-4 text-90">固定设备固定网络，长期在线</td>
-                        </tr>
-                    </tbody>
-                </table>
+                <!-- 桌面：三列对比表；手机：每行一张小卡（标签在上、两列对比在下） -->
+                <div class="cmp" role="table" aria-label="风控指标对比">
+                    <div class="cmp-head" role="row">
+                        <span role="columnheader">风控看什么</span>
+                        <span role="columnheader">自己挂代理</span>
+                        <span role="columnheader">这台韩国 Mac mini</span>
+                    </div>
+
+                    <div class="cmp-row" role="row">
+                        <div class="cmp-key" role="rowheader">出口 IP</div>
+                        <div class="cmp-cell cmp-cell--bad" role="cell">
+                            <span class="cmp-tag">自己挂代理</span>
+                            <span>机房 IP 或多人共用的代理出口</span>
+                        </div>
+                        <div class="cmp-cell cmp-cell--good" role="cell">
+                            <span class="cmp-tag">这台 Mac mini</span>
+                            <span>韩国住宅宽带 IP，只有你在用</span>
+                        </div>
+                    </div>
+
+                    <div class="cmp-row" role="row">
+                        <div class="cmp-key" role="rowheader">时区与语言</div>
+                        <div class="cmp-cell cmp-cell--bad" role="cell">
+                            <span class="cmp-tag">自己挂代理</span>
+                            <span>常和 IP 所在地对不上</span>
+                        </div>
+                        <div class="cmp-cell cmp-cell--good" role="cell">
+                            <span class="cmp-tag">这台 Mac mini</span>
+                            <span>Asia/Seoul，与 IP 一致</span>
+                        </div>
+                    </div>
+
+                    <div class="cmp-row" role="row">
+                        <div class="cmp-key" role="rowheader">设备指纹</div>
+                        <div class="cmp-cell cmp-cell--bad" role="cell">
+                            <span class="cmp-tag">自己挂代理</span>
+                            <span>本机登过几个账号都会留痕</span>
+                        </div>
+                        <div class="cmp-cell cmp-cell--good" role="cell">
+                            <span class="cmp-tag">这台 Mac mini</span>
+                            <span>一台机器只给你一个人，干净</span>
+                        </div>
+                    </div>
+
+                    <div class="cmp-row" role="row">
+                        <div class="cmp-key" role="rowheader">网络稳定性</div>
+                        <div class="cmp-cell cmp-cell--bad" role="cell">
+                            <span class="cmp-tag">自己挂代理</span>
+                            <span>节点掉线、IP 漂移，行为异常</span>
+                        </div>
+                        <div class="cmp-cell cmp-cell--good" role="cell">
+                            <span class="cmp-tag">这台 Mac mini</span>
+                            <span>固定设备固定网络，长期在线</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="note-block">
+                    <p class="note-title">说清楚一句：我们不做“绝对不封”的承诺。</p>
+                    <p class="note-body">
+                        Anthropic 的地区政策和风控一直在线调整，账号是否可用最终由平台决定，不由我们决定。
+                        我们能保证的是：这台机器在韩国、是真实的实体设备、IP 是住宅宽带、设备只有你一个人用。
+                        账号被封属于平台行为，机器本身照常可用。
+                    </p>
+                </div>
             </div>
+        </section>
 
-            <div class="mt-5 rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
-                <p class="m-0 mb-2 text-90 font-semibold">说清楚一句：我们不做"绝对不封"的承诺。</p>
-                <p class="m-0">
-                    Anthropic 的地区政策和风控一直在线调整，账号是否可用最终由平台决定，不由我们决定。
-                    我们能保证的是：这台机器在韩国、是真实的实体设备、IP 是住宅宽带、设备只有你一个人用。
-                    账号被封属于平台行为，机器本身照常可用。
+        <!-- ============ 5. 租期与价格：价格是第一眼信息 ============ -->
+        <section id="price" class="sec">
+            <div class="card-base pad">
+                <header class="sec-head sec-head--row">
+                    <div>
+                        <h2 class="sec-title">租期与价格</h2>
+                        <p class="sec-lead">标准月租 ¥{money(MONTHLY)}，租期越长单价越低。</p>
+                    </div>
+                    <span class="rate-note">按 1 CNY ≈ {rateText} KRW 折算</span>
+                </header>
+
+                <div class="price-grid">
+                    {
+                        machines.map((p) => (
+                            <div class:list={["price-card", p.highlight && "price-card--hl"]}>
+                                <div class="price-top">
+                                    <span class="price-name">{p.name}</span>
+                                    <span class:list={["badge", p.highlight && "badge--hl"]}>{p.label}</span>
+                                </div>
+                                <div class="price-main num">¥{money(p.total)}</div>
+                                <div class="price-krw num">₩{money(p.krwTotal)}</div>
+                                <div class="price-foot">
+                                    折合 <b class="num">¥{money(p.perMonth)}</b> / 月
+                                    <span class="price-foot-krw num">≈ ₩{money(p.krwPerMonth)} / 月</span>
+                                </div>
+                            </div>
+                        ))
+                    }
+                </div>
+
+                <p class="hint block-hint">一年以上可以谈，两年及以上按需报价。长期用建议先租半年或一年，用顺了再转长租。</p>
+            </div>
+        </section>
+
+        <!-- ============ 6. 下单 ============ -->
+        <section id="order" class="sec">
+            <div class="card-base pad">
+                <header class="sec-head">
+                    <h2 class="sec-title">下单</h2>
+                    <p class="sec-lead">填完会生成订单号，然后按对应金额扫码付款，备注写订单号。</p>
+                </header>
+
+                <form id="rentForm" class="order-form">
+                    <div class="form-grid">
+                        <div class="field">
+                            <label class="label" for="name">姓名</label>
+                            <input id="name" required maxlength="20" placeholder="你的名字" class="input" />
+                        </div>
+                        <div class="field">
+                            <label class="label" for="contact">联系方式</label>
+                            <input id="contact" required placeholder="手机号 / 微信 / 邮箱 / KakaoTalk" class="input" />
+                        </div>
+                    </div>
+
+                    <!-- 产品要求：邮箱必填必须最醒目（琥珀色） -->
+                    <div class="field field--amber">
+                        <label class="label label--amber" for="email">邮箱（必填）</label>
+                        <input id="email" type="email" required placeholder="name@example.com" autocomplete="email"
+                            class="input input--amber" />
+                        <p class="amber-note">
+                            我们确认好你的付款之后，机器信息和连接凭据会<span class="amber-strong">自动通过邮件发送到这个邮箱</span>。
+                            邮箱填错就收不到，请仔细核对。
+                        </p>
+                    </div>
+
+                    <h3 class="sub-title sub-title--group">租期与套餐</h3>
+
+                    <div class="form-grid">
+                        <div class="field">
+                            <label class="label" for="subs">要不要代订阅</label>
+                            <select id="subs" class="input">
+                                <option value="none">不需要，只租机器</option>
+                                <option value="yes">需要，顺便开好账号</option>
+                            </select>
+                        </div>
+                        <div id="platformWrap" class="field hidden">
+                            <label class="label" for="platform">哪个平台</label>
+                            <select id="platform" class="input"></select>
+                        </div>
+                        <div id="tierWrap" class="field hidden">
+                            <label class="label" for="tier">哪一档</label>
+                            <select id="tier" class="input"></select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="months">租多久</label>
+                            <select id="months" class="input"></select>
+                        </div>
+                        <div class="field">
+                            <label class="label" for="startDate">期望开始日期</label>
+                            <input id="startDate" type="date" required class="input" />
+                        </div>
+                        <div class="field">
+                            <label class="label" for="promoCode">优惠码<span class="label-soft">（有就填）</span></label>
+                            <input id="promoCode" placeholder="例如 XMAS7QK2" maxlength="20" autocomplete="off"
+                                class="input input--mono" />
+                            <span id="promoHint"></span>
+                        </div>
+                    </div>
+
+                    <div class="quote">
+                        <span class="quote-label">合计</span>
+                        <span id="quotePrice" class="quote-price num">¥--</span>
+                        <span id="quoteNote" class="quote-note"></span>
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="note">备注<span class="label-soft">（可选）</span></label>
+                        <textarea id="note" rows="2" maxlength="300" placeholder="用途、收货城市、是否需要预装其他软件等"
+                            class="input input--textarea"></textarea>
+                    </div>
+
+                    <label class="agree">
+                        <input id="agree" type="checkbox" />
+                        <span>
+                            我已阅读并同意
+                            <a href="/rent/terms/">《用户服务协议》</a>
+                            与
+                            <a href="/rent/privacy/">《隐私声明》</a>
+                        </span>
+                    </label>
+
+                    <div id="soldOutBar" class="hidden soldout">
+                        <b>现在没有现货 —— 可以先预定，我们给你保留。</b><br />
+                        <span id="soldOutText"></span>
+                    </div>
+
+                    <div class="submit-row">
+                        <button id="submitBtn" type="submit" class="btn btn-primary btn-lg">提交订单</button>
+                        <span id="submitHint" class="hint">提交后立刻显示付款码</span>
+                    </div>
+
+                    <p id="msg" role="status" aria-live="polite"></p>
+                </form>
+
+                <!-- 付款区 -->
+                <div id="payBox" class="hidden paybox">
+                    <!-- 订单编号区：客户截图用，别被样式改动影响可读性 -->
+                    <div class="ticket">
+                        <span class="label">订单编号</span>
+                        <div id="orderNo" class="ticket-no num">--</div>
+                        <div id="amountLine" class="ticket-amount"></div>
+                    </div>
+
+                    <div id="payHints">
+                        <p class="warn">⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。</p>
+                        <p class="hint">
+                            建议把上面这块<b>截图保存</b>（含订单编号和金额），付款后连同截图发给我们，核对更快。
+                        </p>
+                    </div>
+
+                    <div id="qrArea" class="qr-slot"></div>
+
+                    <div id="receiptBox" class="upload">
+                        <h4 class="upload-title">付完款后，把付款截图传上来</h4>
+                        <p class="hint">上传后我核对到账，会尽快联系你确认交付。</p>
+                        <div class="upload-row">
+                            <input id="receiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="file" />
+                            <span id="receiptMsg"></span>
+                        </div>
+                    </div>
+
+                    <p class="hint">到账可能有延迟，我核对后会联系你。</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ 7. 怎么算 + 到期与续费（次级信息，合并降噪） ============ -->
+        <section class="sec">
+            <div class="card-base pad">
+                <div class="duo">
+                    <div>
+                        <h2 class="sec-title">怎么算</h2>
+                        <ul class="bullets">
+                            <li>一个月起租，按月计费，标准月价 ¥899。</li>
+                            <li>租一季按 98 折、半年 95 折、一年 9 折、三年 85 折，折扣已经算进上面的总价里。</li>
+                            <li>三年期一次付清，按 85 折计价。</li>
+                            <li>两年及以上可以单独谈。</li>
+                            <li>到期可以续租、转长租或直接归还。</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h2 class="sec-title">到期与续费</h2>
+                        <div class="renew">
+                            <div class="renew-item">
+                                <b>到期前 3 天</b>
+                                <p>我们会联系你，由你决定续不续，不会自动扣款。</p>
+                            </div>
+                            <div class="renew-item">
+                                <b>决定续费</b>
+                                <p>从原到期日往后顺延，机器和数据都保留。</p>
+                            </div>
+                            <div class="renew-item">
+                                <b>不续费</b>
+                                <p>到期后机器数据自动清空，机器收回。</p>
+                            </div>
+                        </div>
+                        <p class="hint">机器上的东西请自己备份到网盘或别处。到期不续费会清空，清空之后找不回来。</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ 8. 协议与隐私 ============ -->
+        <section id="privacy" class="sec">
+            <div class="card-base pad">
+                <header class="sec-head">
+                    <h2 class="sec-title">协议与隐私</h2>
+                    <p class="sec-lead">下单即视为你已阅读并同意下面两份文件。</p>
+                </header>
+
+                <div class="proto">
+                    <a href="/rent/terms/">
+                        <b>用户服务协议 →</b>
+                        <span>服务内容、租期费用、交付验收、使用红线、到期清空、退款规则。</span>
+                    </a>
+                    <a href="/rent/privacy/">
+                        <b>隐私声明 →</b>
+                        <span>我们收集什么、用来做什么、保留多久、你有哪些权利。</span>
+                    </a>
+                </div>
+
+                <p class="hint">
+                    三句话版本：<b>不看你机器里的东西</b>、<b>不卖你的联系方式</b>、<b>到期不续费就清空数据，请自己备份</b>。
                 </p>
             </div>
-        </div>
-    </div>
-
-    <!-- ============ 价格 ============ -->
-    <div id="price" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <div class="flex items-end justify-between flex-wrap gap-3 mb-6">
-                <div>
-                    <h2 class="text-2xl font-bold text-90 m-0">租期与价格</h2>
-                    <p class="text-75 text-sm mt-1 mb-0">标准月租 ¥{money(MONTHLY)}，租期越长单价越低。</p>
-                </div>
-                <span class="text-xs text-75">按 1 CNY ≈ {rateText} KRW 折算</span>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                {
-                    machines.map((p) => (
-                        <div
-                            class:list={[
-                                "rounded-xl border px-5 py-5",
-                                p.highlight ? "border-(--primary)" : "border-(--line)",
-                                "bg-(--btn-regular-bg)",
-                            ]}
-                        >
-                            <div class="flex items-center justify-between mb-3">
-                                <span class="text-90 font-bold">{p.name}</span>
-                                <span
-                                    class:list={[
-                                        "text-xs px-2 py-0.5 rounded-full",
-                                        p.highlight ? "bg-(--primary) text-white" : "text-75 border border-(--line)",
-                                    ]}
-                                >
-                                    {p.label}
-                                </span>
-                            </div>
-
-                            <div class="text-3xl font-bold text-90 leading-none">¥{money(p.total)}</div>
-                            <div class="text-75 text-sm mt-1.5">₩{money(p.krwTotal)}</div>
-                            <div class="text-75 text-xs mt-2">{p.note}</div>
-
-                            <div class="mt-4 pt-3 border-t border-(--line) text-sm text-75">
-                                折合 <span class="text-90 font-semibold">¥{money(p.perMonth)}</span> / 月
-                                <span class="block text-xs mt-0.5">≈ ₩{money(p.krwPerMonth)} / 月</span>
-                            </div>
-                        </div>
-                    ))
-                }
-            </div>
-
-            <div class="mt-5 rounded-xl border border-(--line) px-5 py-4 text-sm text-75 leading-relaxed">
-                一年以上可以谈，两年及以上按需报价。长期用建议先租半年或一年，用顺了再转长租。
-            </div>
-        </div>
-    </div>
-
-    <!-- ============ 下单 ============ -->
-    <div id="order" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-2xl font-bold text-90 mb-1">下单</h2>
-            <p class="text-75 text-sm mb-6">填完会生成订单号，然后按对应金额扫码付款，备注写订单号。</p>
-
-            <form id="rentForm" class="grid grid-cols-1 md:grid-cols-2 gap-4 max-w-3xl">
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">姓名</span>
-                    <input id="name" required maxlength="20" placeholder="你的名字"
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
-                </label>
-
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">联系方式</span>
-                    <input id="contact" required placeholder="手机号 / 微信 / 邮箱 / KakaoTalk"
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
-                </label>
-
-                <label class="flex flex-col gap-1.5 md:col-span-2">
-                    <span class="text-sm font-semibold text-amber-600">邮箱（必填）</span>
-                    <input id="email" type="email" required placeholder="name@example.com" autocomplete="email"
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none border-2 border-amber-400/70 focus:border-amber-500" />
-                    <span class="text-xs text-amber-600 leading-relaxed">
-                        我们确认好你的付款之后，机器信息和连接凭据会<span class="font-semibold">自动通过邮件发送到这个邮箱</span>。
-                        邮箱填错就收不到，请仔细核对。
-                    </span>
-                </label>
-
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">要不要代订阅</span>
-                    <select id="subs" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none">
-                        <option value="none">不需要，只租机器</option>
-                        <option value="yes">需要，顺便开好账号</option>
-                    </select>
-                </label>
-
-                <label id="platformWrap" class="flex flex-col gap-1.5 hidden">
-                    <span class="text-sm text-75">哪个平台</span>
-                    <select id="platform" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
-                </label>
-
-                <label id="tierWrap" class="flex flex-col gap-1.5 hidden">
-                    <span class="text-sm text-75">哪一档</span>
-                    <select id="tier" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
-                </label>
-
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">租多久</span>
-                    <select id="months" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
-                </label>
-
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">优惠码（有就填）</span>
-                    <input id="promoCode" placeholder="例如 XMAS7QK2" maxlength="20" autocomplete="off"
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none uppercase tracking-wider" />
-                    <span id="promoHint" class="text-xs min-h-4 text-75"></span>
-                </label>
-
-                <div class="md:col-span-2 rounded-xl border border-(--primary) px-5 py-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                    <span class="text-sm text-75">合计</span>
-                    <span id="quotePrice" class="text-3xl font-bold text-90">¥--</span>
-                    <span id="quoteNote" class="text-sm text-75"></span>
-                </div>
-
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">期望开始日期</span>
-                    <input id="startDate" type="date" required
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none" />
-                </label>
-
-                <label class="flex flex-col gap-1.5 md:col-span-2">
-                    <span class="text-sm text-75">备注（可选）</span>
-                    <textarea id="note" rows="2" maxlength="300" placeholder="用途、收货城市、是否需要预装其他软件等"
-                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></textarea>
-                </label>
-
-                <label class="md:col-span-2 flex items-start gap-2.5 text-sm text-75 cursor-pointer">
-                    <input id="agree" type="checkbox" class="mt-0.5 accent-(--primary)" />
-                    <span>
-                        我已阅读并同意
-                        <a href="/rent/terms/" class="text-(--primary)">《用户服务协议》</a>
-                        与
-                        <a href="/rent/privacy/" class="text-(--primary)">《隐私声明》</a>
-                    </span>
-                </label>
-
-                <div class="md:col-span-2 flex flex-wrap items-center gap-4 mt-1">
-                    <button id="submitBtn" type="submit"
-                        class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                        提交订单
-                    </button>
-                    <span id="submitHint" class="text-sm text-75">提交后立刻显示付款码</span>
-                </div>
-
-                <div id="soldOutBar" class="md:col-span-2 hidden rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">
-                    <b class="text-90">现在没有现货 —— 可以先预定，我们给你保留。</b><br>
-                    <span id="soldOutText" class="text-75"></span>
-                </div>
-
-                <p id="msg" class="md:col-span-2 text-sm min-h-5" role="status" aria-live="polite"></p>
-            </form>
-
-            <!-- 付款区 -->
-            <div id="payBox" class="hidden mt-6 rounded-xl border border-(--primary) px-5 py-5">
-                <!-- 订单编号区：客户截图用，别被样式改动影响可读性 -->
-                <div class="rounded-xl border-2 border-dashed border-(--primary) px-5 py-4 bg-(--btn-regular-bg)">
-                    <div class="text-xs text-75">订单编号</div>
-                    <div id="orderNo" class="text-3xl font-bold text-90 tracking-[0.15em] font-mono mt-1">--</div>
-                    <div id="amountLine" class="text-sm text-90 mt-2"></div>
-                </div>
-
-                <div id="payHints">
-                    <p class="text-red-500 font-bold text-sm mt-4 mb-0 leading-relaxed">
-                        ⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。
-                    </p>
-                    <p class="text-sm text-75 mt-1.5 mb-0 leading-relaxed">
-                        建议把上面这块<strong class="text-90">截图保存</strong>（含订单编号和金额），付款后连同截图发给我们，核对更快。
-                    </p>
-                </div>
-
-                <div id="qrArea" class="mt-5"></div>
-
-                <div id="receiptBox" class="mt-5 pt-4 border-t border-(--line)">
-                    <div class="text-sm font-semibold text-90 mb-1">付完款后，把付款截图传上来</div>
-                    <p class="text-xs text-75 mb-3">上传后我核对到账，会尽快联系你确认交付。</p>
-                    <div class="flex flex-wrap items-center gap-3">
-                        <input id="receiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="text-sm" />
-                        <span id="receiptMsg" class="text-sm min-h-4"></span>
-                    </div>
-                </div>
-
-                <p class="text-xs text-75 mt-4 mb-0">到账可能有延迟，我核对后会联系你。</p>
-            </div>
-        </div>
-    </div>
-
-    <!-- ============ 怎么算 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-xl font-bold text-90 mb-4">怎么算</h2>
-            <ul class="text-75 text-sm leading-loose m-0 pl-5">
-                <li>一个月起租，按月计费，标准月价 ¥899。</li>
-                <li>租一季按 98 折、半年 95 折、一年 9 折、三年 85 折，折扣已经算进上面的总价里。</li>
-                <li>三年期一次付清，按 85 折计价。</li>
-                <li>两年及以上可以单独谈。</li>
-                <li>到期可以续租、转长租或直接归还。</li>
-            </ul>
-        </div>
-    </div>
-
-    <!-- ============ 到期与续费 ============ -->
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-xl font-bold text-90 mb-4">到期与续费</h2>
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
-                    <div class="text-90 font-semibold mb-1">到期前 3 天</div>
-                    <div class="text-75 text-sm leading-relaxed">我们会联系你，由你决定续不续，不会自动扣款。</div>
-                </div>
-                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
-                    <div class="text-90 font-semibold mb-1">决定续费</div>
-                    <div class="text-75 text-sm leading-relaxed">从原到期日往后顺延，机器和数据都保留。</div>
-                </div>
-                <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
-                    <div class="text-90 font-semibold mb-1">不续费</div>
-                    <div class="text-75 text-sm leading-relaxed">到期后机器数据自动清空，机器收回。</div>
-                </div>
-            </div>
-            <p class="text-sm text-75 mt-4 mb-0 leading-relaxed">
-                机器上的东西请自己备份到网盘或别处。到期不续费会清空，清空之后找不回来。
-            </p>
-        </div>
-    </div>
-
-    <!-- ============ 协议与隐私 ============ -->
-    <div id="privacy" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
-            <h2 class="text-xl font-bold text-90 mb-1">协议与隐私</h2>
-            <p class="text-75 text-sm mb-5">下单即视为你已阅读并同意下面两份文件。</p>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <a href="/rent/terms/" class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4 hover:border-(--primary) transition">
-                    <div class="text-90 font-semibold mb-1">用户服务协议 →</div>
-                    <div class="text-75 text-sm leading-relaxed">服务内容、租期费用、交付验收、使用红线、到期清空、退款规则。</div>
-                </a>
-                <a href="/rent/privacy/" class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4 hover:border-(--primary) transition">
-                    <div class="text-90 font-semibold mb-1">隐私声明 →</div>
-                    <div class="text-75 text-sm leading-relaxed">我们收集什么、用来做什么、保留多久、你有哪些权利。</div>
-                </a>
-            </div>
-
-            <p class="text-sm text-75 mt-4 mb-0 leading-relaxed">
-                三句话版本：<span class="text-90">不看你机器里的东西</span>、<span class="text-90">不卖你的联系方式</span>、<span class="text-90">到期不续费就清空数据，请自己备份</span>。
-            </p>
-        </div>
+        </section>
     </div>
 </RentLayout>
+
+<style is:global>
+    /* ==================================================================
+       /rent/ 下单页视觉系统
+       - 只保留 4 个字号档位：display / title / body / caption
+       - 间距刻度：组内 8 / 12 / 16，组间 28 / 40
+       - 颜色：主题色(primary) + 琥珀(琥珀=需要注意) + 红(错误) + 中性灰
+       - 关键数字统一 tabular-nums
+       ================================================================== */
+    .store {
+        /* 字号档位（相邻档位 ≥ 1.25 倍） */
+        --fs-display: 2.375rem; /* 38 */
+        --fs-title: 1.75rem; /* 28 */
+        --fs-body: 1.0625rem; /* 17 */
+        --fs-cap: 0.8125rem; /* 13 */
+        --fs-num-xl: 3rem; /* 48：库存主数字 */
+
+        /* 间距刻度 */
+        --sp-1: 0.5rem; /* 8  */
+        --sp-2: 0.75rem; /* 12 */
+        --sp-3: 1rem; /* 16 */
+        --sp-4: 1.75rem; /* 28：组间 */
+        --sp-5: 2.5rem; /* 40：大段之间 */
+        --sec-gap: 2.5rem;
+        --card-pad: 2rem;
+        --pad-x: 2.5rem;
+        --radius: 0.875rem;
+
+        /* 文字色阶（跟随主题深浅） */
+        --ink-1: var(--deep-text);
+        --ink-2: color-mix(in oklab, var(--deep-text) 74%, transparent);
+        --ink-3: color-mix(in oklab, var(--deep-text) 53%, transparent);
+
+        /* 琥珀：只用于「必须注意」的信息（邮箱必填、连接凭据） */
+        --amber-ink: #b45309;
+        --amber-line: #f59e0b;
+        --amber-tint: rgba(245, 158, 11, 0.1);
+
+        /* 主 CTA：主题色压深一点，保证白字对比度 */
+        --cta-bg: color-mix(in oklab, var(--primary) 84%, #17121f);
+        --cta-bg-hover: color-mix(in oklab, var(--primary) 70%, #17121f);
+
+        display: block;
+    }
+
+    @media (max-width: 700px) {
+        .store {
+            --fs-display: 1.875rem; /* 30 */
+            --fs-title: 1.375rem; /* 22 */
+            --fs-body: 1.0625rem; /* 17：手机上正文不缩水，档位比也守得住 1.25 */
+            --fs-cap: 0.8125rem; /* 13 */
+            --fs-num-xl: 2.25rem; /* 36 */
+            --sp-4: 1.25rem;
+            --sp-5: 1.75rem;
+            --sec-gap: 1.75rem;
+            --card-pad: 1.25rem;
+            --pad-x: 1.25rem;
+        }
+    }
+
+    .dark .store {
+        --amber-ink: #fbbf24;
+        --amber-tint: rgba(251, 191, 36, 0.12);
+    }
+
+    /* JS 用 classList.toggle("hidden") 控制显隐的区块，这里兜底防止被组件样式覆盖 */
+    .store .hidden {
+        display: none !important;
+    }
+
+    /* ---------- 区块骨架 ---------- */
+    .store .sec + .sec {
+        margin-top: var(--sec-gap);
+    }
+    .store .pad {
+        padding: var(--card-pad) var(--pad-x);
+    }
+    .store .sec-head {
+        margin-bottom: var(--sp-4);
+    }
+    .store .sec-head--row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: var(--sp-2) var(--sp-4);
+    }
+    .store .sec-title {
+        margin: 0;
+        font-size: var(--fs-title);
+        font-weight: 800;
+        line-height: 1.22;
+        letter-spacing: -0.01em;
+        color: var(--ink-1);
+    }
+    .store .sec-lead {
+        max-width: 44em;
+        margin: var(--sp-2) 0 0;
+        font-size: var(--fs-body);
+        line-height: 1.65;
+        color: var(--ink-2);
+    }
+    .store .label {
+        display: block;
+        font-size: var(--fs-cap);
+        font-weight: 650;
+        letter-spacing: 0.01em;
+        color: var(--ink-2);
+    }
+    .store .label-soft {
+        font-weight: 500;
+        color: var(--ink-3);
+    }
+    .store .hint {
+        margin: var(--sp-2) 0 0;
+        font-size: var(--fs-cap);
+        line-height: 1.65;
+        color: var(--ink-3);
+    }
+    .store .block-hint {
+        margin-top: var(--sp-4);
+        padding-top: var(--sp-3);
+        border-top: 1px solid var(--line-color);
+    }
+    .store .num {
+        font-variant-numeric: tabular-nums;
+        font-feature-settings: "tnum" 1;
+        letter-spacing: -0.01em;
+    }
+
+    /* ---------- 按钮：44px 起，主 CTA 唯一醒目 ---------- */
+    .store .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.45rem;
+        min-height: 44px;
+        padding: 0.6rem 1.1rem;
+        border: 1px solid transparent;
+        border-radius: 0.75rem;
+        font: inherit;
+        font-size: var(--fs-body);
+        font-weight: 700;
+        line-height: 1.2;
+        white-space: nowrap;
+        text-decoration: none;
+        cursor: pointer;
+        transition:
+            background-color 0.15s ease,
+            border-color 0.15s ease,
+            opacity 0.15s ease,
+            transform 0.1s ease;
+    }
+    .store .btn:active {
+        transform: scale(0.975);
+    }
+    .store .btn:focus-visible {
+        outline: 3px solid color-mix(in oklab, var(--primary) 55%, transparent);
+        outline-offset: 2px;
+    }
+    .store .btn:disabled {
+        opacity: 0.55;
+        cursor: progress;
+        transform: none;
+    }
+    .store .btn-primary {
+        background: var(--cta-bg);
+        color: #fff;
+        box-shadow: 0 12px 24px -18px color-mix(in oklab, var(--primary) 85%, black);
+    }
+    .store .btn-primary:hover {
+        background: var(--cta-bg-hover);
+    }
+    .store .btn-lg {
+        min-height: 52px;
+        padding: 0.85rem 1.6rem;
+        font-size: 1.0625rem;
+        letter-spacing: 0.01em;
+    }
+    .store .btn-outline {
+        background: transparent;
+        border-color: color-mix(in oklab, var(--primary) 42%, var(--line-color));
+        color: var(--ink-1);
+    }
+    .store .btn-outline:hover {
+        background: var(--btn-regular-bg);
+    }
+    .store .btn-soft {
+        background: var(--btn-regular-bg);
+        color: var(--ink-1);
+    }
+    .store .btn-soft:hover {
+        background: var(--btn-regular-bg-hover);
+    }
+    .store .link-quiet {
+        font-size: var(--fs-body);
+        color: var(--ink-2);
+        text-decoration: none;
+        border-bottom: 1px solid color-mix(in oklab, var(--deep-text) 24%, transparent);
+        padding-bottom: 2px;
+    }
+    .store .link-quiet:hover {
+        color: var(--primary);
+        border-color: currentColor;
+    }
+
+    /* ---------- 输入控件 ---------- */
+    .store .input {
+        width: 100%;
+        min-height: 46px;
+        padding: 0.55rem 0.8rem;
+        border: 1px solid color-mix(in oklab, var(--deep-text) 20%, transparent);
+        border-radius: 0.7rem;
+        background: var(--card-bg);
+        color: var(--ink-1);
+        font: inherit;
+        font-size: var(--fs-body);
+        line-height: 1.35;
+        outline: none;
+        transition:
+            border-color 0.15s ease,
+            background-color 0.15s ease,
+            box-shadow 0.15s ease;
+    }
+    .store .input:focus {
+        border-color: var(--primary);
+        background: var(--card-bg);
+        box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 20%, transparent);
+    }
+    .store .input::placeholder {
+        color: color-mix(in oklab, var(--deep-text) 42%, transparent);
+    }
+    .store .input--mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    .store .input--textarea {
+        min-height: 0;
+        resize: vertical;
+    }
+    .store .field {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+        gap: 0.4rem;
+    }
+    .store .form-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-3) var(--sp-4);
+    }
+    @media (min-width: 768px) {
+        .store .form-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    .store .row-inline {
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-2);
+    }
+    .store .row-inline .field {
+        flex: 1 1 0;
+    }
+    @media (min-width: 720px) {
+        .store .row-inline {
+            flex-direction: row;
+            align-items: flex-end;
+        }
+        .store .row-cta {
+            flex: 0 0 auto;
+        }
+    }
+    .store .order-form {
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-3);
+    }
+
+    /* ---------- Hero ---------- */
+    .store .hero {
+        display: grid;
+        gap: var(--sp-4);
+        padding: var(--card-pad) var(--pad-x);
+    }
+    @media (min-width: 860px) {
+        .store .hero {
+            grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+            align-items: center;
+            gap: 3rem;
+        }
+    }
+    .store .hero-visual {
+        display: flex;
+        justify-content: center;
+    }
+    .store .hero-visual svg {
+        width: 100%;
+        max-width: 220px;
+        height: auto;
+    }
+    @media (min-width: 860px) {
+        .store .hero-visual svg {
+            max-width: 400px;
+        }
+    }
+    .store .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0 var(--sp-3);
+        padding: 0.28rem 0.7rem;
+        border: 1px solid var(--line-color);
+        border-radius: 999px;
+        font-size: var(--fs-cap);
+        font-weight: 600;
+        color: var(--ink-2);
+    }
+    .store .eyebrow .dot {
+        display: inline-block;
+        width: 0.4rem;
+        height: 0.4rem;
+        border-radius: 50%;
+        background: var(--primary);
+    }
+    .store .hero-title {
+        margin: 0;
+        font-size: var(--fs-display);
+        font-weight: 800;
+        line-height: 1.16;
+        letter-spacing: -0.02em;
+        color: var(--ink-1);
+    }
+    .store .hero-lead {
+        max-width: 34em;
+        margin: var(--sp-3) 0 0;
+        font-size: var(--fs-body);
+        line-height: 1.7;
+        color: var(--ink-2);
+    }
+    .store .usp {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-2) var(--sp-4);
+        margin: var(--sp-4) 0 0;
+        padding: 0;
+        list-style: none;
+    }
+    @media (min-width: 560px) {
+        .store .usp {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    .store .usp li {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        padding-left: 1.05rem;
+    }
+    .store .usp li::before {
+        content: "";
+        position: absolute;
+        top: 0.5em;
+        left: 0;
+        width: 0.375rem;
+        height: 0.375rem;
+        border-radius: 50%;
+        background: var(--primary);
+        opacity: 0.85;
+    }
+    .store .usp b {
+        font-size: var(--fs-body);
+        font-weight: 700;
+        line-height: 1.35;
+        color: var(--ink-1);
+    }
+    .store .usp span {
+        font-size: var(--fs-cap);
+        line-height: 1.5;
+        color: var(--ink-3);
+    }
+    .store .hero-cta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-3) var(--sp-4);
+        margin-top: var(--sp-5);
+    }
+
+    /* ---------- 库存：数字最大 ---------- */
+    .store .stock {
+        padding: var(--card-pad) var(--pad-x);
+    }
+    .store .stock-grid {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: var(--sp-3) 2rem;
+    }
+    .store .stat {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+    }
+    .store .stat-hero {
+        padding-right: 2rem;
+        border-right: 1px solid var(--line-color);
+    }
+    .store .stat-label {
+        font-size: var(--fs-cap);
+        font-weight: 600;
+        color: var(--ink-3);
+    }
+    .store .stat-line {
+        display: flex;
+        align-items: baseline;
+        gap: 0.35rem;
+    }
+    .store .stat-num {
+        font-size: var(--fs-num-xl);
+        font-weight: 800;
+        line-height: 1;
+        color: var(--primary);
+    }
+    .store .stat-num--sm {
+        font-size: var(--fs-title);
+        color: var(--ink-1);
+    }
+    .store .stat-unit {
+        font-size: var(--fs-cap);
+        color: var(--ink-3);
+    }
+    .store .stat-next {
+        margin-top: 0.1rem;
+        font-size: var(--fs-title);
+        font-weight: 700;
+        line-height: 1.2;
+        color: var(--ink-1);
+    }
+    .store .stock-updated {
+        margin-left: auto;
+        font-size: var(--fs-cap);
+        color: var(--ink-3);
+    }
+    .store .stock-note {
+        margin: var(--sp-3) 0 0;
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--ink-2);
+    }
+    @media (max-width: 700px) {
+        .store .stat-hero {
+            width: 100%;
+            padding-right: 0;
+            padding-bottom: var(--sp-3);
+            border-right: 0;
+            border-bottom: 1px solid var(--line-color);
+        }
+        .store .stock-updated {
+            margin-left: 0;
+            width: 100%;
+        }
+    }
+
+    /* ---------- 查订单 / 付款 ---------- */
+    .store .subpanel {
+        margin-top: var(--sp-4);
+        padding: var(--sp-3);
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+        background: color-mix(in oklab, var(--btn-regular-bg) 55%, transparent);
+    }
+    .store .sub-title {
+        margin: 0 0 var(--sp-2);
+        font-size: var(--fs-body);
+        font-weight: 700;
+        line-height: 1.4;
+        color: var(--ink-1);
+    }
+    .store .sub-title--group {
+        margin: var(--sp-2) 0 0;
+    }
+    .store .sub-soft {
+        margin-left: 0.5rem;
+        font-size: var(--fs-cap);
+        font-weight: 500;
+        color: var(--ink-3);
+    }
+    .store .find-result {
+        margin-top: var(--sp-2);
+        font-size: var(--fs-body);
+        color: var(--ink-2);
+    }
+    .store .result {
+        margin-top: var(--sp-4);
+        padding: var(--sp-3);
+        border: 1.5px solid color-mix(in oklab, var(--primary) 52%, transparent);
+        border-radius: var(--radius);
+        background: var(--card-bg);
+    }
+    .store .result-no {
+        margin-top: 0.3rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: clamp(1.25rem, 5.6vw, 2rem);
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: 0.08em;
+        color: var(--ink-1);
+    }
+    .store .result-info {
+        margin-top: 0.5rem;
+        font-size: var(--fs-body);
+        line-height: 1.55;
+        color: var(--ink-1);
+    }
+    .store .result-progress {
+        margin-top: var(--sp-3);
+    }
+    .store .result-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+    }
+    .store .credential {
+        margin-top: var(--sp-3);
+        padding: var(--sp-3);
+        border: 1.5px solid color-mix(in oklab, var(--amber-line) 62%, transparent);
+        border-radius: 0.8rem;
+        background: var(--amber-tint);
+    }
+    .store .upload {
+        margin-top: var(--sp-3);
+        padding-top: var(--sp-3);
+        border-top: 1px solid var(--line-color);
+    }
+    .store .upload-title {
+        margin: 0;
+        font-size: var(--fs-body);
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    .store .upload-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-2);
+        margin-top: var(--sp-2);
+    }
+    .store .file {
+        max-width: 100%;
+        font-size: var(--fs-cap);
+        color: var(--ink-2);
+    }
+    .store .qr-slot {
+        margin-top: var(--sp-3);
+    }
+    .store .qr-slot img {
+        max-width: 100%;
+        height: auto;
+    }
+
+    /* JS 会重写这些元素 className，统一用 id 兜住字号 */
+    .store #lookupMsg,
+    .store #findMsg,
+    .store #msg,
+    .store #promoHint,
+    .store #receiptMsg,
+    .store #lkReceiptMsg {
+        display: block;
+        min-height: 1.3rem;
+        margin-top: var(--sp-1);
+        font-size: var(--fs-cap);
+        line-height: 1.55;
+    }
+    /* 空状态不要留出多余高度，避免表单里出现莫名的空档 */
+    .store #lookupMsg:empty,
+    .store #findMsg:empty,
+    .store #msg:empty,
+    .store #promoHint:empty,
+    .store #receiptMsg:empty,
+    .store #lkReceiptMsg:empty,
+    .store #findResult:empty,
+    .store #stockNote:empty {
+        display: none;
+    }
+    .store #lkProgress > div {
+        gap: 0.375rem;
+        font-size: var(--fs-cap);
+    }    .store #lkProgress > div > div {
+        padding: 0.35rem 0.25rem;
+        font-weight: 700;
+        border-radius: 0.45rem;
+    }
+    .store #findResult button {
+        min-height: 44px;
+        padding: 0.35rem 0.7rem;
+        font-size: var(--fs-cap);
+        border-radius: 0.65rem;
+    }
+    .store #findResult .font-mono {
+        font-size: var(--fs-cap);
+        letter-spacing: 0.06em;
+    }
+
+    /* ---------- 对比：桌面三列，手机每行一张小卡 ---------- */
+    .store .cmp {
+        display: flex;
+        flex-direction: column;
+        gap: var(--sp-2);
+    }
+    .store .cmp-head {
+        display: grid;
+        grid-template-columns: minmax(7rem, 1.05fr) 1fr 1fr;
+        gap: var(--sp-3);
+        padding: 0 0.25rem 0.15rem;
+        font-size: var(--fs-cap);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--ink-3);
+    }
+    .store .cmp-row {
+        display: grid;
+        grid-template-columns: minmax(7rem, 1.05fr) 1fr 1fr;
+        align-items: start;
+        gap: var(--sp-3);
+        padding: 0.9rem 1.1rem;
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+        background: var(--btn-regular-bg);
+    }
+    .store .cmp-key {
+        padding-top: 0.1rem;
+        font-size: var(--fs-body);
+        font-weight: 700;
+        line-height: 1.4;
+        color: var(--ink-1);
+    }
+    .store .cmp-cell {
+        display: flex;
+        flex-direction: column;
+        gap: 0.15rem;
+        font-size: var(--fs-body);
+        line-height: 1.45;
+        color: var(--ink-3);
+    }
+    .store .cmp-cell--good {
+        font-weight: 600;
+        color: var(--ink-1);
+    }
+    .store .cmp-tag {
+        display: none;
+        font-size: var(--fs-cap);
+        font-weight: 700;
+        color: var(--ink-3);
+    }
+    @media (max-width: 720px) {
+        .store .cmp-head {
+            display: none;
+        }
+        .store .cmp-row {
+            grid-template-columns: 1fr 1fr;
+            gap: 0.6rem 0.75rem;
+            padding: var(--sp-3);
+        }
+        .store .cmp-key {
+            grid-column: 1 / -1;
+            font-size: var(--fs-body);
+            font-weight: 800;
+        }
+        .store .cmp-cell {
+            font-size: var(--fs-cap);
+            line-height: 1.5;
+        }
+        .store .cmp-cell--good {
+            color: var(--ink-1);
+        }
+        .store .cmp-tag {
+            display: block;
+        }
+    }
+    .store .note-block {
+        margin-top: var(--sp-4);
+        padding: var(--sp-3);
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+    }
+    .store .note-title {
+        margin: 0 0 var(--sp-1);
+        font-size: var(--fs-body);
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    .store .note-body {
+        margin: 0;
+        font-size: var(--fs-cap);
+        line-height: 1.7;
+        color: var(--ink-2);
+    }
+
+    /* ---------- 价格卡：价格是第一眼信息 ---------- */
+    .store .rate-note {
+        font-size: var(--fs-cap);
+        color: var(--ink-3);
+    }
+    .store .price-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-2);
+    }
+    @media (min-width: 560px) {
+        .store .price-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    @media (min-width: 1024px) {
+        .store .price-grid {
+            grid-template-columns: repeat(5, 1fr);
+        }
+    }
+    .store .price-card {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 1rem 1.1rem;
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+        background: var(--btn-regular-bg);
+    }
+    .store .price-card--hl {
+        border-color: color-mix(in oklab, var(--primary) 65%, transparent);
+        background: color-mix(in oklab, var(--primary) 9%, var(--card-bg));
+        box-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 24%, transparent) inset;
+    }
+    .store .price-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+    }
+    .store .price-name {
+        font-size: var(--fs-body);
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    .store .badge {
+        padding: 0.1rem 0.45rem;
+        border: 1px solid var(--line-color);
+        border-radius: 999px;
+        font-size: var(--fs-cap);
+        font-weight: 700;
+        white-space: nowrap;
+        color: var(--ink-3);
+    }
+    .store .badge--hl {
+        border-color: transparent;
+        background: var(--cta-bg);
+        color: #fff;
+    }
+    .store .price-main {
+        margin-top: 0.2rem;
+        font-size: clamp(1.75rem, 3vw, 2.25rem);
+        font-weight: 800;
+        line-height: 1.1;
+        color: var(--ink-1);
+    }
+    .store .price-krw {
+        font-size: var(--fs-cap);
+        color: var(--ink-3);
+    }
+    .store .price-foot {
+        margin-top: auto;
+        padding-top: 0.6rem;
+        border-top: 1px solid var(--line-color);
+        font-size: var(--fs-cap);
+        line-height: 1.55;
+        color: var(--ink-2);
+    }
+    .store .price-foot b {
+        font-size: var(--fs-body);
+        color: var(--ink-1);
+    }
+    .store .price-foot-krw {
+        display: block;
+        color: var(--ink-3);
+    }
+
+    /* ---------- 下单表单 ---------- */
+    .store .field--amber {
+        margin-top: var(--sp-2);
+        padding: var(--sp-3);
+        border: 1.5px solid color-mix(in oklab, var(--amber-line) 65%, transparent);
+        border-radius: var(--radius);
+        background: var(--amber-tint);
+    }
+    .store .label--amber {
+        font-size: var(--fs-cap);
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: var(--amber-ink);
+    }
+    .store .input--amber {
+        border: 2px solid var(--amber-line);
+        background: var(--card-bg);
+    }
+    .store .input--amber:focus {
+        border-color: var(--amber-ink);
+        box-shadow: 0 0 0 3px var(--amber-tint);
+    }
+    .store .amber-note {
+        margin: 0;
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--amber-ink);
+    }
+    .store .amber-strong {
+        font-weight: 800;
+    }
+    .store .quote {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.4rem 0.9rem;
+        margin-top: var(--sp-2);
+        padding: var(--sp-3) var(--sp-4);
+        border: 1.5px solid color-mix(in oklab, var(--primary) 52%, transparent);
+        border-radius: var(--radius);
+        background: color-mix(in oklab, var(--primary) 7%, var(--card-bg));
+    }
+    .store .quote-label {
+        font-size: var(--fs-cap);
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        color: var(--ink-3);
+    }
+    .store .quote-price {
+        font-size: clamp(2rem, 5vw, 2.5rem);
+        font-weight: 800;
+        line-height: 1;
+        color: var(--ink-1);
+    }
+    .store .quote-note {
+        flex: 1 1 12rem;
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--ink-2);
+    }
+    .store .agree {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.6rem;
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--ink-2);
+        cursor: pointer;
+    }
+    .store .agree input {
+        flex: 0 0 auto;
+        width: 1.1rem;
+        height: 1.1rem;
+        margin-top: 0.15rem;
+        accent-color: var(--primary);
+    }
+    .store .agree a {
+        color: var(--primary);
+        text-decoration: none;
+        border-bottom: 1px solid color-mix(in oklab, var(--primary) 45%, transparent);
+    }
+    .store .soldout {
+        padding: var(--sp-3);
+        border: 1px solid color-mix(in oklab, var(--amber-line) 55%, transparent);
+        border-radius: var(--radius);
+        background: var(--amber-tint);
+        font-size: var(--fs-body);
+        line-height: 1.6;
+        color: var(--ink-2);
+    }
+    .store .soldout b {
+        color: var(--ink-1);
+    }
+    .store .submit-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-2) var(--sp-3);
+        margin-top: var(--sp-1);
+    }
+    .store .paybox {
+        margin-top: var(--sp-4);
+        padding: var(--sp-3);
+        border: 1.5px solid color-mix(in oklab, var(--primary) 52%, transparent);
+        border-radius: var(--radius);
+        background: var(--card-bg);
+    }
+    .store .ticket {
+        padding: var(--sp-3) var(--sp-4);
+        border: 2px dashed color-mix(in oklab, var(--primary) 58%, transparent);
+        border-radius: var(--radius);
+        background: var(--btn-regular-bg);
+    }
+    .store .ticket-no {
+        margin-top: 0.3rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: clamp(1.25rem, 5.6vw, 2rem);
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: 0.08em;
+        color: var(--ink-1);
+    }
+    @media (max-width: 700px) {
+        .store .ticket {
+            padding: var(--sp-3);
+        }
+        .store .ticket-no,
+        .store .result-no {
+            letter-spacing: 0.06em;
+        }
+    }
+    @media (max-width: 400px) {
+        .store .ticket-no,
+        .store .result-no {
+            font-size: 1.1rem;
+        }
+    }
+    .store .ticket-amount {
+        margin-top: 0.5rem;
+        font-size: var(--fs-body);
+        color: var(--ink-1);
+    }
+    .store .warn {
+        margin: var(--sp-3) 0 0;
+        font-size: var(--fs-body);
+        font-weight: 800;
+        line-height: 1.55;
+        color: #dc2626;
+    }
+    .dark .store .warn {
+        color: #f87171;
+    }
+
+    /* ---------- 次级区块 ---------- */
+    .store .duo {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-4);
+    }
+    @media (min-width: 860px) {
+        .store .duo {
+            grid-template-columns: 1fr 1.15fr;
+            gap: 2.5rem;
+        }
+    }
+    .store .bullets {
+        margin: var(--sp-3) 0 0;
+        padding-left: 1.1rem;
+        font-size: var(--fs-body);
+        line-height: 1.75;
+        color: var(--ink-2);
+    }
+    .store .bullets li {
+        margin: 0.15rem 0;
+    }
+    .store .bullets li::marker {
+        color: var(--primary);
+    }
+    .store .renew {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+    }
+    @media (min-width: 768px) {
+        .store .renew {
+            grid-template-columns: repeat(3, 1fr);
+        }
+    }
+    .store .renew-item {
+        padding: 0.85rem 0.95rem;
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+        background: var(--btn-regular-bg);
+    }
+    .store .renew-item b {
+        font-size: var(--fs-body);
+        color: var(--ink-1);
+    }
+    .store .renew-item p {
+        margin: 0.25rem 0 0;
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--ink-3);
+    }
+    .store .proto {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--sp-2);
+    }
+    @media (min-width: 768px) {
+        .store .proto {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+    .store .proto a {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 0.9rem 1.1rem;
+        border: 1px solid var(--line-color);
+        border-radius: var(--radius);
+        background: var(--btn-regular-bg);
+        color: inherit;
+        text-decoration: none;
+        transition: border-color 0.15s ease;
+    }
+    .store .proto a:hover {
+        border-color: var(--primary);
+    }
+    .store .proto b {
+        font-size: var(--fs-body);
+        color: var(--ink-1);
+    }
+    .store .proto span {
+        font-size: var(--fs-cap);
+        line-height: 1.6;
+        color: var(--ink-3);
+    }
+
+    /* 长句断行更自然，避免最后一行只剩一个字 */
+    .store .sec-lead,
+    .store .hint,
+    .store .stock-note,
+    .store .note-body,
+    .store .amber-note,
+    .store .ticket-amount,
+    .store .result-info,
+    .store .price-foot,
+    .store .warn {
+        text-wrap: pretty;
+    }
+
+    /* 焦点可见性（键盘用户） */
+    .store a:focus-visible,
+    .store input:focus-visible,
+    .store select:focus-visible,
+    .store textarea:focus-visible {
+        outline: 3px solid color-mix(in oklab, var(--primary) 55%, transparent);
+        outline-offset: 2px;
+    }
+</style>
 
 <script type="application/json" id="rentData" set:html={JSON.stringify(clientData)}></script>
 
@@ -1008,6 +2050,99 @@ const rateText = RATE.toFixed(2);
                 el.appendChild(wrap);
             }
 
+            function renderProgress(d) {
+                var box = document.getElementById("lkProgress");
+                if (!box) return;
+                if (!d.paid) { box.innerHTML = ""; return; }
+                var now = Date.now();
+                var stages = ["待付款", "已付款", "已交付", "使用中"];
+                var idx = 1;
+                if (d.deliveredAt) idx = 2;
+                if (d.expiresAt && d.expiresAt > now && d.deliveredAt) idx = 3;
+                var html = '<div class="flex items-center gap-1 text-xs">';
+                for (var i = 0; i < stages.length; i++) {
+                    var on = i <= idx;
+                    html += '<div class="flex-1 text-center py-1 rounded ' +
+                        (on ? 'bg-(--primary) text-white' : 'bg-(--btn-regular-bg) text-75') + '">' + stages[i] + '</div>';
+                }
+                html += '</div>';
+                if (d.expiresAt && d.expiresAt > now) {
+                    var days = Math.ceil((d.expiresAt - now) / 86400000);
+                    html += '<div class="mt-2 text-sm text-90">到期时间：' + fmtBeijing(d.expiresAt) +
+                        '　<span class="font-semibold text-(--primary)">还剩 ' + days + ' 天</span></div>';
+                } else if (d.expiresAt) {
+                    html += '<div class="mt-2 text-sm text-75">已于 ' + fmtBeijing(d.expiresAt) + ' 到期</div>';
+                }
+                box.innerHTML = html;
+            }
+
+            function renderCredential(d) {
+                var box = document.getElementById("lkCredential");
+                if (!box) return;
+                if (d.uuCode) {
+                    box.innerHTML = '<p class="text-sm font-semibold text-amber-600 mb-2">连接凭据</p>'
+                        + '<div class="text-sm">UU 设备码：<span class="font-mono font-bold text-90">' + d.uuCode + '</span></div>'
+                        + '<div class="text-sm">验证码：<span class="font-mono font-bold text-90">' + (d.uuPass || '—') + '</span></div>'
+                        + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">打开 UU 远程 → 远程协助 → 开始协助，填设备码和验证码即可连接。这组信息只给你自己用，不要转发给别人。</p>';
+                    box.classList.remove("hidden");
+                } else if (d.paid && d.hasCredential) {
+                    box.innerHTML = '<p class="text-sm text-amber-600 leading-relaxed">这台机器的连接凭据已经生成了。' +
+                        '在上面「下单时填的邮箱」里填入你的邮箱，再查一次就能看到。</p>';
+                    box.classList.remove("hidden");
+                } else {
+                    box.classList.add("hidden");
+                }
+            }
+
+            var findBtn = document.getElementById("findBtn");
+            if (findBtn) {
+                findBtn.addEventListener("click", function () {
+                    var email = (document.getElementById("findEmail").value || "").trim();
+                    var msg = document.getElementById("findMsg");
+                    var out = document.getElementById("findResult");
+                    if (!email) { msg.textContent = "请填写邮箱"; msg.className = "text-sm min-h-4 text-red-500"; return; }
+                    msg.textContent = "查询中…"; msg.className = "text-sm min-h-4 text-75";
+                    fetch("/rent/api/order/find", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ email: email }),
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (!d || !d.ok) {
+                                msg.textContent = (d && d.error) || "查询失败";
+                                msg.className = "text-sm min-h-4 text-red-500";
+                                return;
+                            }
+                            if (!d.count) {
+                                msg.textContent = "这个邮箱没查到订单，换一个试试";
+                                msg.className = "text-sm min-h-4 text-75";
+                                out.innerHTML = "";
+                                return;
+                            }
+                            msg.textContent = "找到 " + d.count + " 个订单";
+                            msg.className = "text-sm min-h-4 text-(--primary)";
+                            out.innerHTML = d.orders.map(function (o) {
+                                return '<div class="flex flex-wrap items-center gap-3 py-2 border-b border-(--line)">'
+                                    + '<span class="font-mono font-bold text-90">' + o.orderNo + '</span>'
+                                    + '<span class="text-75">' + (o.planName || '') + '</span>'
+                                    + '<span class="text-75">¥' + Number(o.amount || 0).toLocaleString("zh-CN") + '</span>'
+                                    + '<button type="button" data-fill="' + o.orderNo + '" class="btn-regular px-3 py-1 rounded-lg text-sm">填入并查询</button>'
+                                    + '</div>';
+                            }).join('');
+                            var btns = out.querySelectorAll("[data-fill]");
+                            for (var i = 0; i < btns.length; i++) {
+                                btns[i].addEventListener("click", function () {
+                                    document.getElementById("lookupNo").value = this.getAttribute("data-fill");
+                                    document.getElementById("lookupEmail").value = email;
+                                    document.getElementById("lookupBtn").click();
+                                });
+                            }
+                        })
+                        .catch(function () { msg.textContent = "查询失败，请稍后重试"; msg.className = "text-sm min-h-4 text-red-500"; });
+                });
+            }
+
             var lookupBtn = document.getElementById("lookupBtn");
             if (lookupBtn) {
                 lookupBtn.addEventListener("click", function () {
@@ -1017,7 +2152,8 @@ const rateText = RATE.toFixed(2);
                         return;
                     }
                     lkMsg("查询中…", "text-75");
-                    fetch("/rent/api/order?no=" + encodeURIComponent(no))
+                    var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
+                    fetch("/rent/api/order?no=" + encodeURIComponent(no) + (lkEmail ? "&email=" + encodeURIComponent(lkEmail) : ""))
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
                             if (!d || !d.ok) {
@@ -1040,6 +2176,8 @@ const rateText = RATE.toFixed(2);
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
                             lkMsg(d.paid ? "这笔订单已经到账了。" : "查到订单了，选择付定金或全款。", d.paid ? "text-(--primary)" : "text-75");
+                            renderProgress(d);
+                            renderCredential(d);
                             document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
                         })
                         .catch(function () { lkMsg("查询失败，请稍后重试", "text-red-500"); });

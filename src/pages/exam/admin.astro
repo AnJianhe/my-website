@@ -3,44 +3,644 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 ---
 
 <MainGridLayout title="答卷后台" description="查看考核提交记录。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <div id="adminLoading" class="text-75 text-sm py-10 text-center">读取中…</div>
+    <div class="exam-admin flex w-full rounded-(--radius-large) relative min-h-32">
+        <div class="card-base z-10 px-4 sm:px-6 md:px-10 py-7 md:py-9 relative w-full">
+            <div id="adminLoading" class="aa-loading">读取中…</div>
 
             <div id="adminBody" class="hidden">
-                <h1 class="text-3xl font-bold text-90 mb-1">答卷后台</h1>
-                <div class="flex flex-wrap items-center gap-4 mb-6">
-                    <p id="adminSummary" class="text-75 text-sm m-0"></p>
-                    <a id="csvLink" href="#" class="text-sm text-(--primary) underline">导出 CSV</a>
-                </div>
+                <header class="aa-head">
+                    <div class="aa-head-title">
+                        <p class="aa-eyebrow">内部工具</p>
+                        <h1 class="aa-h1">答卷后台</h1>
+                    </div>
+                    <div class="aa-head-side">
+                        <p id="adminSummary" class="aa-summary"></p>
+                        <a id="csvLink" href="#" class="aa-csv">导出 CSV</a>
+                    </div>
+                </header>
 
-                <div class="overflow-x-auto rounded-xl border border-(--line) mb-4">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="text-75 text-left border-b border-(--line)">
-                                <th class="py-2 px-3 whitespace-nowrap">时间</th>
-                                <th class="py-2 px-3 whitespace-nowrap">姓名</th>
-                                <th class="py-2 px-3 whitespace-nowrap">电话</th>
-                                <th class="py-2 px-3 whitespace-nowrap">方向</th>
-                                <th class="py-2 px-3 whitespace-nowrap">得分</th>
-                                <th class="py-2 px-3 whitespace-nowrap">用时</th>
-                                <th class="py-2 px-3">来源</th>
-                                <th class="py-2 px-3 whitespace-nowrap">操作</th>
-                            </tr>
-                        </thead>
-                        <tbody id="adminRows"></tbody>
-                    </table>
-                </div>
+                <section class="aa-section">
+                    <div class="aa-section-head">
+                        <h2 class="aa-h2">提交记录</h2>
+                        <p class="aa-hint">点分数看这一份的逐题对错。</p>
+                    </div>
+                    <div class="aa-table-wrap">
+                        <table class="aa-table">
+                            <thead>
+                                <tr>
+                                    <th class="aa-th">时间</th>
+                                    <th class="aa-th">姓名</th>
+                                    <th class="aa-th">电话</th>
+                                    <th class="aa-th">方向</th>
+                                    <th class="aa-th aa-th-score">得分</th>
+                                    <th class="aa-th">用时</th>
+                                    <th class="aa-th">来源</th>
+                                    <th class="aa-th">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="adminRows"></tbody>
+                        </table>
+                    </div>
+                </section>
 
-                <h2 class="text-lg font-bold text-90 mt-8 mb-3">邀请码使用情况</h2>
-                <div id="inviteBox" class="rounded-xl border border-(--line) px-4 py-3 mb-4 text-sm text-75">读取中…</div>
+                <section class="aa-section">
+                    <div class="aa-section-head">
+                        <h2 class="aa-h2">逐题对错</h2>
+                        <p class="aa-hint">在上面的表格里点分数，这里会展开那一份的答案。</p>
+                    </div>
+                    <div id="adminDetail" class="aa-detail"></div>
+                </section>
 
-                <p class="text-sm text-75">点分数可以看这一份的逐题对错。</p>
-                <div id="adminDetail" class="mt-6"></div>
+                <section class="aa-section">
+                    <div class="aa-section-head">
+                        <h2 class="aa-h2">邀请码</h2>
+                    </div>
+                    <div id="inviteBox" class="aa-invites">读取中…</div>
+                </section>
             </div>
         </div>
     </div>
 </MainGridLayout>
+
+<style is:global>
+    .exam-admin {
+        /* 字号 4 档：2rem / 1.375rem(分数) / 1rem / 0.75rem */
+        --h1: 2rem;
+        --h2: 1.25rem;
+        --body: max(14px, 1rem);
+        --cap: max(12px, 0.75rem);
+        --gap-in: 0.75rem;
+        --gap-out: 2.5rem;
+        --accent: color-mix(in oklab, var(--primary) 72%, black);
+        --ink: var(--deep-text);
+        --muted: var(--content-meta);
+        --surface: var(--btn-regular-bg);
+        --hairline: var(--line-divider);
+        --ok: color-mix(in oklab, oklch(0.58 0.15 150) 84%, black);
+        --danger: color-mix(in oklab, oklch(0.60 0.20 25) 80%, black);
+    }
+
+    :root.dark .exam-admin {
+        --ink: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.66);
+        --accent: color-mix(in oklab, var(--primary) 88%, white);
+        --ok: oklch(0.78 0.15 150);
+        --danger: oklch(0.74 0.17 25);
+    }
+
+    /* JS 会加 hidden，禁止在这里写 display */
+    .exam-admin .aa-loading {
+        padding: 2.5rem 0;
+        text-align: center;
+        font-size: var(--body);
+        color: var(--muted);
+    }
+
+    /* ---------- 头部 ---------- */
+    .exam-admin .aa-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: var(--gap-in) 1.5rem;
+        margin-bottom: var(--gap-out);
+        padding-bottom: 1.5rem;
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .exam-admin .aa-eyebrow {
+        margin: 0 0 0.5rem;
+        font-size: var(--cap);
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--accent);
+    }
+
+    .exam-admin .aa-h1 {
+        margin: 0;
+        font-size: var(--h1);
+        line-height: 1.15;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+    }
+
+    .exam-admin .aa-head-side {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--gap-in);
+    }
+
+    .exam-admin .aa-summary {
+        margin: 0;
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-csv {
+        display: inline-flex;
+        align-items: center;
+        min-height: max(44px, 2.5rem);
+        padding: 0 0.875rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.625rem;
+        color: var(--accent);
+        font-size: var(--body);
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+            border-color 150ms ease,
+            background-color 150ms ease;
+    }
+
+    .exam-admin .aa-csv:hover {
+        border-color: var(--accent);
+        background: color-mix(in oklab, var(--accent) 8%, transparent);
+    }
+
+    /* ---------- 分节 ---------- */
+    .exam-admin .aa-section + .aa-section {
+        margin-top: var(--gap-out);
+    }
+
+    .exam-admin .aa-section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.5rem 1rem;
+        margin-bottom: 1rem;
+    }
+
+    .exam-admin .aa-h2 {
+        margin: 0;
+        font-size: var(--h2);
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--ink);
+    }
+
+    .exam-admin .aa-hint {
+        margin: 0;
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    /* ---------- 表格 ---------- */
+    .exam-admin .aa-table-wrap {
+        overflow: auto;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+    }
+
+    /* 表格自己滚，分数详情就在下方，不用翻整页 */
+    @media (min-width: 768px) {
+        .exam-admin .aa-table-wrap {
+            max-height: 60vh;
+            position: relative;
+        }
+
+        .exam-admin .aa-th {
+            position: sticky;
+            top: 0;
+            z-index: 1;
+        }
+    }
+
+    .exam-admin .aa-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: var(--body);
+    }
+
+    .exam-admin .aa-th {
+        padding: 0.625rem 0.75rem;
+        border-bottom: 1px solid var(--hairline);
+        background: var(--surface);
+        font-size: var(--cap);
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        color: var(--muted);
+        text-align: left;
+        white-space: nowrap;
+    }
+
+    .exam-admin .aa-td {
+        padding: 0.625rem 0.75rem;
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: middle;
+    }
+
+    .exam-admin .aa-table tbody tr:last-child .aa-td {
+        border-bottom: none;
+    }
+
+    @media (hover: hover) {
+        .exam-admin .aa-table tbody tr:hover .aa-td {
+            background: color-mix(in oklab, var(--accent) 4%, transparent);
+        }
+    }
+
+    .exam-admin .aa-td-time,
+    .exam-admin .aa-td-phone,
+    .exam-admin .aa-td-dir,
+    .exam-admin .aa-td-min,
+    .exam-admin .aa-td-source {
+        font-size: var(--cap);
+        color: var(--muted);
+        white-space: nowrap;
+    }
+
+    .exam-admin .aa-td-name {
+        font-weight: 700;
+        color: var(--ink);
+        white-space: nowrap;
+    }
+
+    .exam-admin .aa-th-score,
+    .exam-admin .aa-td-score {
+        text-align: right;
+    }
+
+    /* 分数是主角：大号、tabular、主题色 */
+    .exam-admin .aa-score {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.125rem;
+        padding: 0.125rem 0.375rem;
+        border: none;
+        border-radius: 0.5rem;
+        background: transparent;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        cursor: pointer;
+        transition: background-color 150ms ease;
+    }
+
+    .exam-admin .aa-score:hover {
+        background: color-mix(in oklab, var(--accent) 12%, transparent);
+    }
+
+    .exam-admin .aa-score-main {
+        font-size: 22px;
+        font-weight: 800;
+        line-height: 1.1;
+    }
+
+    .exam-admin .aa-score-total {
+        font-size: var(--cap);
+        font-weight: 600;
+        opacity: 0.8;
+    }
+
+    .exam-admin .aa-score-pct {
+        margin-left: 0.25rem;
+        font-size: var(--cap);
+        font-weight: 600;
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-del {
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        font-size: var(--cap);
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+        cursor: pointer;
+    }
+
+    .exam-admin .aa-del:hover {
+        color: var(--danger);
+    }
+
+    .exam-admin .aa-empty {
+        padding: 2rem 0;
+        text-align: center;
+        font-size: var(--body);
+        color: var(--muted);
+    }
+
+    /* ---------- 邀请码 ---------- */
+    .exam-admin .aa-invites {
+        padding: 0.875rem 1rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-invite-sum {
+        margin-bottom: 0.5rem;
+        font-size: var(--body);
+        color: var(--ink);
+    }
+
+    .exam-admin .aa-invite-sum b {
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .exam-admin .aa-invite-row {
+        padding: 0.25rem 0;
+        line-height: 1.6;
+    }
+
+    .exam-admin .aa-invite-fp {
+        font-family: var(--font-mono, ui-monospace, SFMono-Regular, monospace);
+        opacity: 0.75;
+    }
+
+    .exam-admin .aa-invite-name {
+        color: var(--ink);
+        font-weight: 600;
+    }
+
+    .exam-admin .aa-invite-time {
+        display: inline-block;
+        margin-left: 0.375rem;
+        opacity: 0.8;
+    }
+
+    /* ---------- 逐题对错：分数是主角 ---------- */
+    .exam-admin .aa-detail {
+        font-size: var(--body);
+    }
+
+    .exam-admin .aa-detail-inner {
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        padding: 0 1rem 1rem;
+    }
+
+    .exam-admin .aa-detail-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem 1rem;
+        margin: 0 -1rem 0.5rem;
+        padding: 1rem;
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .exam-admin .aa-detail-who {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+
+    .exam-admin .aa-detail-name {
+        font-size: var(--h2);
+        font-weight: 800;
+        color: var(--ink);
+    }
+
+    .exam-admin .aa-detail-dir {
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-detail-score {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 0.125rem;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+        line-height: 1;
+    }
+
+    .exam-admin .aa-detail-score-main {
+        font-size: 44px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+    }
+
+    .exam-admin .aa-detail-score-total {
+        font-size: var(--h2);
+        font-weight: 600;
+        color: var(--muted);
+    }
+
+    /* 得分占比条：一眼看出分数高低，不做「通过/不通过」判断 */
+    .exam-admin .aa-detail-meter {
+        height: 4px;
+        margin: 0 -1rem 0.75rem;
+        background: var(--surface);
+        overflow: hidden;
+    }
+
+    .exam-admin .aa-detail-meter span {
+        display: block;
+        height: 100%;
+        background: var(--accent);
+        transition: width 300ms ease;
+    }
+
+    .exam-admin .aa-rev {
+        padding: 1rem 0;
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .exam-admin .aa-rev:last-child {
+        border-bottom: none;
+        padding-bottom: 0;
+    }
+
+    .exam-admin .aa-rev-q {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.625rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .exam-admin .aa-rev-no {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 9999px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: var(--cap);
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .exam-admin .aa-rev-text {
+        font-weight: 600;
+        line-height: 1.6;
+        color: var(--ink);
+    }
+
+    .exam-admin .aa-rev-opt {
+        padding: 0.125rem 0 0.125rem 2.375rem;
+        line-height: 1.6;
+    }
+
+    .exam-admin .aa-opt-correct {
+        color: var(--ok);
+        font-weight: 600;
+    }
+
+    .exam-admin .aa-opt-wrong {
+        color: var(--danger);
+        font-weight: 600;
+    }
+
+    .exam-admin .aa-opt-idle {
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-rev-exp {
+        margin: 0.5rem 0 0 2.375rem;
+        font-size: var(--cap);
+        line-height: 1.6;
+        color: var(--muted);
+    }
+
+    .exam-admin .aa-error {
+        margin: 0;
+        font-size: var(--body);
+        color: var(--danger);
+    }
+
+    .exam-admin .aa-loading-inline {
+        margin: 0;
+        font-size: var(--body);
+        color: var(--muted);
+    }
+
+    /* ---------- 手机：表格转卡片，分数留在右上 ---------- */
+    @media (max-width: 767px) {
+        .exam-admin .aa-table-wrap {
+            border: none;
+            overflow: visible;
+            max-height: none;
+        }
+
+        .exam-admin .aa-table {
+            display: block;
+        }
+
+        .exam-admin .aa-table thead {
+            display: none;
+        }
+
+        .exam-admin .aa-table tbody {
+            display: block;
+        }
+
+        .exam-admin .aa-table tbody tr {
+            position: relative;
+            display: block;
+            margin-bottom: var(--gap-in);
+            padding: 0.875rem;
+            border: 1px solid var(--hairline);
+            border-radius: 0.75rem;
+        }
+
+        .exam-admin .aa-table .aa-td {
+            display: block;
+            padding: 0;
+            border: none;
+            background: transparent !important;
+        }
+
+        .exam-admin .aa-td-time {
+            font-size: var(--cap);
+            color: var(--muted);
+        }
+
+        .exam-admin .aa-td-name {
+            margin: 0.25rem 0;
+            padding-right: 5.5rem;
+            font-size: var(--body);
+            font-weight: 800;
+        }
+
+        .exam-admin .aa-td-score {
+            position: absolute;
+            top: 0.75rem;
+            right: 0.875rem;
+            text-align: right;
+        }
+
+        .exam-admin .aa-td-phone,
+        .exam-admin .aa-td-dir,
+        .exam-admin .aa-td-min,
+        .exam-admin .aa-td-source {
+            font-size: var(--cap);
+            line-height: 1.7;
+            white-space: normal;
+        }
+
+        .exam-admin .aa-td-phone::before {
+            content: "电话 ";
+        }
+
+        .exam-admin .aa-td-dir::before {
+            content: "方向 ";
+        }
+
+        .exam-admin .aa-td-min::before {
+            content: "用时 ";
+        }
+
+        .exam-admin .aa-td-source::before {
+            content: "来源 ";
+        }
+
+        .exam-admin .aa-td-phone::before,
+        .exam-admin .aa-td-dir::before,
+        .exam-admin .aa-td-min::before,
+        .exam-admin .aa-td-source::before {
+            color: var(--muted);
+            opacity: 0.85;
+            margin-right: 0.25rem;
+        }
+
+        .exam-admin .aa-td-actions {
+            margin-top: 0.5rem;
+        }
+
+        .exam-admin .aa-del {
+            display: inline-flex;
+            align-items: center;
+            min-height: max(44px, 2.75rem);
+            padding: 0 0.75rem;
+        }
+
+        .exam-admin .aa-score {
+            min-height: max(44px, 2.75rem);
+        }
+
+        .exam-admin .aa-csv {
+            min-height: max(44px, 2.75rem);
+        }
+
+        .exam-admin .aa-empty {
+            display: block;
+            padding: 2rem 0;
+            text-align: center;
+        }
+
+        .exam-admin .aa-detail-head {
+            margin: 0 -1rem 0.5rem;
+            padding: 0.875rem 1rem;
+        }
+
+        .exam-admin .aa-detail-score-main {
+            font-size: 40px;
+        }
+    }
+</style>
 
 <script is:inline>
     (function () {
@@ -82,22 +682,23 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 
                     document.getElementById("adminRows").innerHTML =
                         d.submissions.length === 0
-                            ? '<tr><td colspan="8" class="py-6 text-center text-75">还没有人提交</td></tr>'
+                            ? '<tr><td colspan="8" class="aa-empty">还没有人提交</td></tr>'
                             : d.submissions
                                   .map(function (s) {
                                       var pct = s.total ? Math.round((s.score / s.total) * 100) : 0;
                                       var mins = Math.max(0, Math.round((s.durationMs || 0) / 60000));
                                       return (
-                                          "<tr class='border-b border-(--line)'>" +
-                                          '<td class="py-2 px-3 text-75 whitespace-nowrap">' + esc(fmt(s.createdAt)) + "</td>" +
-                                          '<td class="py-2 px-3 text-90">' + esc(s.name) + "</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(s.phone) + "</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(s.direction) + "</td>" +
-                                          '<td class="py-2 px-3"><button type="button" class="text-(--primary) underline dur-btn" data-id="' +
-                                          esc(s.id) + '">' + s.score + "/" + s.total + " (" + pct + "%)</button></td>" +
-                                          '<td class="py-2 px-3 text-75">' + mins + " 分钟</td>" +
-                                          '<td class="py-2 px-3 text-75">' + esc(s.source) + "</td>" +
-                                          '<td class="py-2 px-3"><button type="button" class="text-red-400 underline del-btn" data-id="' +
+                                          "<tr>" +
+                                          '<td class="aa-td aa-td-time">' + esc(fmt(s.createdAt)) + "</td>" +
+                                          '<td class="aa-td aa-td-name">' + esc(s.name) + "</td>" +
+                                          '<td class="aa-td aa-td-phone">' + esc(s.phone) + "</td>" +
+                                          '<td class="aa-td aa-td-dir">' + esc(s.direction) + "</td>" +
+                                          '<td class="aa-td aa-td-score"><button type="button" class="dur-btn aa-score" data-id="' +
+                                          esc(s.id) + '"><span class="aa-score-main">' + s.score + '</span><span class="aa-score-total">/' +
+                                          s.total + '</span><span class="aa-score-pct">' + pct + "%</span></button></td>" +
+                                          '<td class="aa-td aa-td-min">' + mins + " 分钟</td>" +
+                                          '<td class="aa-td aa-td-source">' + esc(s.source) + "</td>" +
+                                          '<td class="aa-td aa-td-actions"><button type="button" class="del-btn aa-del" data-id="' +
                                           esc(s.id) + '">删除</button></td></tr>'
                                       );
                                   })
@@ -145,20 +746,28 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 
         function loadDetail(id) {
             var box = document.getElementById("adminDetail");
-            box.innerHTML = '<p class="text-sm text-75">读取中…</p>';
+            box.innerHTML = '<p class="aa-loading-inline">读取中…</p>';
             fetch("/exam/api/admin/one?token=" + encodeURIComponent(token()) + "&id=" + encodeURIComponent(id))
                 .then(function (r) {
                     return r.json();
                 })
                 .then(function (d) {
                     if (!d.ok) {
-                        box.innerHTML = '<p class="text-sm text-red-400">' + esc(d.error || "读取失败") + "</p>";
+                        box.innerHTML = '<p class="aa-error">' + esc(d.error || "读取失败") + "</p>";
                         return;
                     }
                     var s = d.submission;
+                    var pct = s.total ? Math.round((s.score / s.total) * 100) : 0;
                     var head =
-                        '<p class="text-sm text-75 mb-3">' +
-                        esc(s.name) + " · " + esc(s.direction) + " · 得分 " + s.score + "/" + s.total + "</p>";
+                        '<div class="aa-detail-head">' +
+                        '<div class="aa-detail-who">' +
+                        '<span class="aa-detail-name">' + esc(s.name) + "</span>" +
+                        '<span class="aa-detail-dir">' + esc(s.direction) + "</span>" +
+                        "</div>" +
+                        '<div class="aa-detail-score"><span class="aa-detail-score-main">' + s.score +
+                        '</span><span class="aa-detail-score-total">/' + s.total + "</span></div>" +
+                        "</div>" +
+                        '<div class="aa-detail-meter" aria-hidden="true"><span style="width:' + pct + '%"></span></div>';
 
                     var items = (s.answers || [])
                         .map(function (a, i) {
@@ -169,23 +778,23 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                                     var isAns = oi === q.answer;
                                     var isPick = oi === a.picked;
                                     var mark = isAns ? "✔ " : isPick ? "✘ " : "　";
-                                    var cls = isAns ? "text-(--primary)" : isPick ? "text-red-400" : "text-75";
-                                    return '<div class="' + cls + '">' + mark + esc(text) + "</div>";
+                                    var cls = isAns ? "aa-opt-correct" : isPick ? "aa-opt-wrong" : "aa-opt-idle";
+                                    return '<div class="aa-rev-opt ' + cls + '">' + mark + esc(text) + "</div>";
                                 })
                                 .join("");
                             return (
-                                '<div class="border-b border-(--line) py-4">' +
-                                '<div class="font-semibold text-90 mb-2"><span class="text-75 mr-2">' + (i + 1) + ".</span>" +
-                                esc(q.q) + "</div>" + opts +
-                                '<div class="text-xs text-75 mt-2">解析：' + esc(q.explanation) + "</div></div>"
+                                '<div class="aa-rev">' +
+                                '<div class="aa-rev-q"><span class="aa-rev-no">' + (i + 1) + "</span>" +
+                                '<span class="aa-rev-text">' + esc(q.q) + "</span></div>" + opts +
+                                '<div class="aa-rev-exp">解析：' + esc(q.explanation) + "</div></div>"
                             );
                         })
                         .join("");
 
-                    box.innerHTML = '<div class="rounded-xl border border-(--line) px-4 py-3">' + head + items + "</div>";
+                    box.innerHTML = '<div class="aa-detail-inner">' + head + items + "</div>";
                 })
                 .catch(function () {
-                    box.innerHTML = '<p class="text-sm text-red-400">网络错误</p>';
+                    box.innerHTML = '<p class="aa-error">网络错误</p>';
                 });
         }
 
@@ -205,19 +814,20 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
                         return x.used;
                     });
                     var head =
-                        '<div class="mb-2">共 ' + d.total + " 个码，已用 <strong class=\"text-90\">" + d.usedCount +
-                        "</strong> 个，剩 " + (d.total - d.usedCount) + " 个</div>";
+                        '<div class="aa-invite-sum">共 ' + d.total + " 个码 · 已用 <b>" + d.usedCount +
+                        "</b> · 剩 " + (d.total - d.usedCount) + " 个</div>";
                     var rows = usedItems.length
                         ? usedItems
                               .map(function (x) {
                                   var t = x.usedAt ? fmt(x.usedAt) : "";
                                   return (
-                                      '<div class="py-1">#' + x.no + "（" + x.fingerprint + "…）→ " +
-                                      esc(x.name || "?") + " " + esc(x.phone || "") + " · " + t + "</div>"
+                                      '<div class="aa-invite-row">#' + x.no + ' <span class="aa-invite-fp">' + x.fingerprint +
+                                      '…</span> → <span class="aa-invite-name">' + esc(x.name || "?") + "</span> " +
+                                      esc(x.phone || "") + ' <span class="aa-invite-time">' + t + "</span></div>"
                                   );
                               })
                               .join("")
-                        : '<div class="py-1">还没有人用过</div>';
+                        : '<div class="aa-invite-row">还没有人用过</div>';
                     box.innerHTML = head + rows;
                 })
                 .catch(function () {

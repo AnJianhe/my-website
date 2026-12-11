@@ -11,6 +11,7 @@
  */
 
 import { dispatchAlert, shouldAlert } from "./alert.js";
+import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
@@ -21,6 +22,8 @@ const ORDER_PREFIX = "ord:";
 const RECEIPT_PREFIX = "rcpt:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
 const DEPOSIT_AMOUNT = 199;
+// 服务协议版本：改动条款时同步更新，订单里会留痕，出纠纷时能证明当时同意的是哪一版
+const TERMS_VERSION = "2026-12-12";
 const DEVICE_PREFIX = "dev:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -198,6 +201,46 @@ async function handle(request, env) {
 		if (!code) return json({ ok: false, error: "缺少设备码或运行指标" }, 400);
 		return json({ ok: true, at: Date.now() });
 	}
+	// 客户数据备份：创建任务（生成一次性密码）
+	if (path === "/backup/create" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		const no = String(body?.orderId || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		return createBackup(env, kv, no);
+	}
+	// 客户数据备份：Mac 端上传密文（设备 token 认证）
+	if (path === "/backup/upload" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const deviceId = String(url.searchParams.get("device") || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const draw = await kv.get(DEVICE_PREFIX + deviceId);
+		let drec;
+		try { drec = JSON.parse(draw); } catch { drec = null; }
+		if (!drec || typeof drec !== "object" || !drec.tokenHash || !equal(await hashToken(token), drec.tokenHash)) {
+			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		if (!drec.orderId) return json({ ok: false, error: "这台设备当前没有绑定订单" }, 409);
+		return uploadBackup(env, kv, drec.orderId, request);
+	}
+	// 客户数据备份：查状态
+	if (path === "/backup/status" && request.method === "GET") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const no = String(url.searchParams.get("no") || "").trim();
+		const pw = String(url.searchParams.get("pass") || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		return backupStatus(env, kv, no, pw);
+	}
+	// 客户数据备份：下载
+	if (path === "/backup/download" && request.method === "GET") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const no = String(url.searchParams.get("no") || "").trim();
+		const pw = String(url.searchParams.get("pass") || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		return downloadBackup(env, kv, no, pw);
+	}
 	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
 	if (path === "/order" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
@@ -206,7 +249,10 @@ async function handle(request, env) {
 		const o = await getOrder(kv, no);
 		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
 		const stock = await getStock(kv);
-		return json({
+		// 只有邮箱对得上才返回连接凭据，避免订单号泄露就能连机器
+		const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
+		const emailOk = email && o.email && email === String(o.email).toLowerCase();
+		const payload = {
 			ok: true,
 			orderNo: o.id,
 			planName: o.planName || "",
@@ -219,7 +265,48 @@ async function handle(request, env) {
 			receiptAt: o.receiptAt || 0,
 			deposit: DEPOSIT_AMOUNT,
 			nextFreeAt: stock.nextFreeAt,
-		});
+			// 进度条与倒计时要用
+			createdAt: o.createdAt || 0,
+			paidAt: o.paidAt || 0,
+			deliveredAt: o.deliveredAt || 0,
+			expiresAt: o.expiresAt || 0,
+			deviceId: o.deviceId || "",
+			hasCredential: !!(o.uuCode || o.uuPass),
+		};
+		if (emailOk && o.uuCode) {
+			payload.uuCode = o.uuCode;
+			payload.uuPass = o.uuPass || "";
+		}
+		return json(payload);
+	}
+	// 用邮箱找回订单号（只回订单摘要，不回凭据）
+	if (path === "/order/find" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		const email = String(body?.email || "").trim().toLowerCase();
+		if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+			return json({ ok: false, error: "请填写下单时用的邮箱" }, 400);
+		}
+		const listed = await kv.list({ prefix: "ord:", limit: 500 });
+		const found = [];
+		for (const key of listed.keys) {
+			const raw = await kv.get(key.name);
+			if (!raw) continue;
+			let o;
+			try { o = JSON.parse(raw); } catch { continue; }
+			if (!o || !o.email || String(o.email).toLowerCase() !== email) continue;
+			found.push({
+				orderNo: o.id,
+				planName: o.planName || "",
+				amount: o.amount || 0,
+				status: o.status || "",
+				createdAt: o.createdAt || 0,
+				expiresAt: o.expiresAt || 0,
+			});
+			if (found.length >= 20) break;
+		}
+		found.sort((a, b) => b.createdAt - a.createdAt);
+		return json({ ok: true, count: found.length, orders: found });
 	}
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
@@ -260,7 +347,7 @@ async function handle(request, env) {
 		const stock = await getStock(kv);
 		const reserved = stock.available <= 0;
 		const id = randomHex(8);
-		const order = { id, name, contact, email, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, email, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		await putOrder(kv, order);
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);

@@ -3,13 +3,176 @@ import MainGridLayout from "@/layouts/MainGridLayout.astro";
 ---
 
 <MainGridLayout title="交卷成功" description="答卷已提交。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-9 py-10 relative w-full text-center">
-            <h1 class="text-3xl font-bold text-90 mb-3">交卷成功</h1>
-            <p class="text-75 mb-8">答卷已提交，结果会由工作室联系你。</p>
-            <a href="/blog/" class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90">
-                回博客
-            </a>
+    <div class="exam-done flex w-full rounded-(--radius-large) relative min-h-32">
+        <div class="card-base z-10 px-5 sm:px-8 md:px-10 py-14 md:py-16 relative w-full text-center">
+            <div class="ed-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5"></path>
+                </svg>
+            </div>
+
+            <p class="ed-eyebrow">考核已交卷</p>
+            <h1 class="ed-h1">交卷成功</h1>
+            <p class="ed-lede">答卷已提交，结果会由工作室联系你。</p>
+
+            <div class="ed-note">
+                <p class="ed-note-title">接下来</p>
+                <p class="ed-note-text">不用在这里等分。保持电话和邮箱畅通，工作室会主动联系你。</p>
+            </div>
+
+            <div class="ed-actions">
+                <a href="/blog/" class="ed-btn ed-btn-primary">回博客</a>
+                <a href="/exam/" class="ed-btn ed-btn-ghost">看考核说明</a>
+            </div>
         </div>
     </div>
 </MainGridLayout>
+
+<style is:global>
+    .exam-done {
+        /* 字号 4 档：2rem / 1.25rem / 1rem / 0.75rem */
+        --h1: 2rem;
+        --h2: 1.25rem;
+        --body: 1rem;
+        --cap: max(12px, 0.75rem);
+        --gap-in: 0.75rem;
+        --gap-out: 2.5rem;
+        --accent: color-mix(in oklab, var(--primary) 72%, black);
+        --btn-fg: #fff;
+        --ink: var(--deep-text);
+        --muted: var(--content-meta);
+        --ok: color-mix(in oklab, oklch(0.58 0.15 150) 84%, black);
+        --hairline: var(--line-divider);
+    }
+
+    :root.dark .exam-done {
+        --ink: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.66);
+        --accent: color-mix(in oklab, var(--primary) 88%, white);
+        --btn-fg: oklch(0.25 0.02 var(--hue));
+        --ok: oklch(0.78 0.15 150);
+    }
+
+    .exam-done .ed-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 4rem;
+        height: 4rem;
+        margin-bottom: 1.5rem;
+        border-radius: 9999px;
+        background: color-mix(in oklab, var(--ok) 16%, transparent);
+        color: var(--ok);
+    }
+
+    .exam-done .ed-badge svg {
+        width: 2rem;
+        height: 2rem;
+    }
+
+    .exam-done .ed-eyebrow {
+        margin: 0 0 var(--gap-in);
+        font-size: var(--cap);
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--ok);
+    }
+
+    .exam-done .ed-h1 {
+        margin: 0 0 0.75rem;
+        font-size: var(--h1);
+        line-height: 1.2;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+    }
+
+    .exam-done .ed-lede {
+        margin: 0 auto;
+        max-width: 26em;
+        font-size: var(--body);
+        line-height: 1.7;
+        color: var(--muted);
+    }
+
+    .exam-done .ed-note {
+        margin: var(--gap-out) auto 0;
+        max-width: 30em;
+        padding: 1rem 1.25rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        text-align: left;
+    }
+
+    .exam-done .ed-note-title {
+        margin: 0 0 0.375rem;
+        font-size: var(--cap);
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        color: var(--ink);
+    }
+
+    .exam-done .ed-note-text {
+        margin: 0;
+        font-size: var(--body);
+        line-height: 1.6;
+        color: var(--muted);
+    }
+
+    .exam-done .ed-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--gap-in) 1rem;
+        margin-top: var(--gap-out);
+    }
+
+    .exam-done .ed-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: max(48px, 3rem);
+        padding: 0 1.5rem;
+        border-radius: 0.75rem;
+        font-size: var(--body);
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+            background-color 150ms ease,
+            color 150ms ease,
+            border-color 150ms ease,
+            transform 150ms ease,
+            opacity 150ms ease;
+    }
+
+    .exam-done .ed-btn:active {
+        transform: scale(0.98);
+    }
+
+    .exam-done .ed-btn-primary {
+        background: var(--accent);
+        color: var(--btn-fg);
+    }
+
+    .exam-done .ed-btn-primary:hover {
+        opacity: 0.9;
+    }
+
+    .exam-done .ed-btn-ghost {
+        border: 1px solid var(--hairline);
+        color: var(--muted);
+    }
+
+    .exam-done .ed-btn-ghost:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+    }
+
+    @media (max-width: 479px) {
+        .exam-done .ed-btn {
+            width: 100%;
+        }
+    }
+</style>

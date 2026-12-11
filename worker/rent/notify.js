@@ -179,11 +179,60 @@ export async function sendCustomerExpiryReminder(env, order) {
 	}
 }
 
+/**
+ * 催款提醒：下单超过 24 小时还没付款的单子，发一封汇总给管理员。
+ * 每天只发一次（用日期做标记）。
+ */
+export async function notifyPendingOrders(env) {
+	const kv = env.KV || env.STATS;
+	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
+	const now = Date.now();
+	const day = new Date(now + 8 * 3600000).toISOString().slice(0, 10); // 北京日期
+	const marker = "nt:pending:" + day;
+	if (await kv.get(marker)) return { checked: 0, sent: 0, skipped: "今天已发过" };
+
+	const stale = [];
+	let cursor;
+	for (let page = 0; page < 6; page++) {
+		const listed = await kv.list({ prefix: "ord:", cursor, limit: 100 });
+		const raw = await Promise.all(listed.keys.map((key) => kv.get(key.name)));
+		for (const value of raw) {
+			if (!value) continue;
+			let order;
+			try { order = JSON.parse(value); } catch { continue; }
+			if (!order || order.status !== "pending" || order.isTest === true) continue;
+			const age = now - (order.createdAt || 0);
+			if (age < 24 * 3600000) continue;
+			stale.push({ order, hours: Math.floor(age / 3600000) });
+		}
+		if (listed.list_complete) break;
+		if (!listed.cursor || listed.cursor === cursor) break;
+		cursor = listed.cursor;
+	}
+	if (!stale.length) return { checked: 0, sent: 0 };
+
+	stale.sort((a, b) => b.hours - a.hours);
+	const total = stale.reduce((sum, x) => sum + Number(x.order.amount || 0), 0);
+	const lines = [
+		"有 " + stale.length + " 个订单下单超过 24 小时还没付款，合计 ¥" + total.toLocaleString("zh-CN") + "。",
+		"",
+		...stale.slice(0, 20).map((x) =>
+			"· " + x.order.id + "　" + x.order.name + "　" + x.order.planName +
+			"　¥" + Number(x.order.amount || 0).toLocaleString("zh-CN") +
+			"　已过 " + x.hours + " 小时"),
+		"",
+		"要不要主动问一句？有时客户只是忘了。",
+		"到 /rent/admin/ 处理。",
+	];
+	const ok = await send(env, "催款提醒：" + stale.length + " 单待付款", lines);
+	if (ok) await kv.put(marker, "1", { expirationTtl: 60 * 60 * 48 });
+	return { checked: stale.length, sent: ok ? 1 : 0 };
+}
+
 export async function notifyExpiringOrders(env) {
 	const kv = env.KV || env.STATS;
 	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
 	const now = Date.now();
-	const threeDays = 3 * 86400000;
 	let sent = 0, checked = 0;
 	try {
 		let cursor;
@@ -196,21 +245,28 @@ export async function notifyExpiringOrders(env) {
 				try { order = JSON.parse(value); } catch { continue; }
 				if (!order || order.status !== "paid") continue;
 				if (!Number.isFinite(order.expiresAt) || order.expiresAt <= now) continue;
-				if (order.expiresAt - now > threeDays) continue;
+				// 7 / 3 / 1 天三档提醒：取已经跨过的最小那一档，每档只发一次
+				const daysLeft = Math.ceil((order.expiresAt - now) / 86400000);
+				const hit = [7, 3, 1].filter((d) => daysLeft <= d).pop();
+				if (hit === undefined) continue;
 				checked++;
-				const marker = "nt:exp3:" + order.id;
+				const marker = "nt:exp" + hit + ":" + order.id;
 				if (await kv.get(marker)) continue;
-				const ok = await send(env, "3 天内到期：" + order.name + " · " + order.planName, [
-					"这台机器的租期快到了。",
+				const urgency = hit <= 1 ? "明天到期" : hit <= 3 ? "3 天内到期" : "7 天内到期";
+				const ok = await send(env, urgency + "：" + order.name + " · " + order.planName, [
+					"这台机器的租期" + (hit <= 1 ? "明天就到期了。" : "还有 " + daysLeft + " 天到期。"),
 					"",
 					"订单号：" + order.id,
 					"客户：" + order.name,
 					"联系方式：" + order.contact,
+					"邮箱：" + (order.email || "（未填）"),
 					"租期：" + order.planName,
 					"到期时间：" + beijingTime(order.expiresAt),
 					"设备号：" + (order.deviceId || "（未绑定）"),
 					"",
-					"到期前联系客户确认是否续费。不续费按协议清空数据。",
+					hit <= 1
+						? "今天必须联系客户：续费还是收回机器。不续费按协议清空数据。"
+						: "到期前联系客户确认是否续费。不续费按协议清空数据。",
 					"到 /rent/admin/ 处理。",
 				]);
 				if (ok) {

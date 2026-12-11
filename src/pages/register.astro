@@ -5,89 +5,234 @@ const title = "用邀请码注册";
 ---
 
 <MainGridLayout title={title} description="注册需要邀请码。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base page-card z-10 px-6 md:px-9 py-7 relative w-full">
-            <h1 class="page-title text-3xl font-bold text-90 mb-2">用邀请码注册</h1>
-            <p class="text-75 mb-6 text-sm">注册需要邀请码。没有的话，先去读文章吧。</p>
+    <div class="auth-shell">
+        <div class="card-base auth-card">
+            <header class="auth-head">
+                <p class="auth-eyebrow">邀请制</p>
+                <h1 class="auth-title text-90">注册</h1>
+                <p class="auth-sub text-75">注册需要邀请码。没有的话，先去读文章吧。</p>
+            </header>
 
-            <form id="reg-form" class="flex flex-col gap-4 max-w-md" autocomplete="on">
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">用户名</span>
-                    <input id="name" name="username" autocomplete="username" required
-                        placeholder="2–20 个字符，可用中英文"
-                        class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                </label>
+            <form id="reg-form" class="auth-form" autocomplete="on">
+                <div class="auth-fields">
+                    <label class="auth-field">
+                        <span class="auth-label">用户名</span>
+                        <input id="name" name="username" autocomplete="username" required placeholder="2–20 个字符，可用中英文" class="auth-input text-90" />
+                    </label>
 
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">密码</span>
-                    <input id="password" name="new-password" type="password" autocomplete="new-password" required minlength="8"
-                        placeholder="至少 8 位"
-                        class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                </label>
+                    <label class="auth-field">
+                        <span class="auth-label">密码</span>
+                        <input id="password" name="new-password" type="password" autocomplete="new-password" required minlength="8" placeholder="至少 8 位" class="auth-input text-90" />
+                    </label>
 
-                <label class="flex flex-col gap-1.5">
-                    <span class="text-sm text-75">邀请码</span>
-                    <input id="invite" name="invite" required placeholder="CatHe-XXXXXX"
-                        class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                </label>
-
-                <div class="flex items-center gap-3 mt-1">
-                    <button id="submit" type="submit"
-                        class="page-action transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                        注册
-                    </button>
-                    <a href="/login/" class="text-sm text-75 hover:text-(--primary)">已有账号，去登录</a>
+                    <label class="auth-field">
+                        <span class="auth-label">邀请码</span>
+                        <input id="invite" name="invite" required placeholder="CatHe-XXXXXX" class="auth-input text-90" />
+                    </label>
                 </div>
 
-                <p id="msg" class="text-sm min-h-5" role="status" aria-live="polite"></p>
+                <p id="msg" role="status" aria-live="polite"></p>
+
+                <button id="submit" type="submit" class="auth-submit">注册</button>
             </form>
+
+            <p class="auth-alt text-75">已有账号？<a href="/login/">去登录</a></p>
         </div>
     </div>
 </MainGridLayout>
 <style>
-    .page-card {
-        padding-block: clamp(1.75rem, 4vw, 2.75rem);
+    /* 字阶：32 / 16 / 12（相邻档位 ≥1.25×）；颜色只用 primary + 灰阶 + 琥珀 */
+    .auth-shell {
+        display: flex;
+        width: 100%;
+        justify-content: center;
     }
 
-    .page-title {
-        font-size: clamp(1.5rem, 4vw, 1.875rem);
-        line-height: 1.25;
-        letter-spacing: -0.025em;
+    .auth-card {
+        width: 100%;
+        max-width: 26rem;
+        padding: clamp(1.5rem, 5vw, 2.25rem);
+        border: 1px solid var(--line-divider);
+        box-shadow: 0 28px 60px -46px color-mix(in srgb, var(--primary) 70%, transparent);
     }
 
-    .page-title + p {
-        max-width: 42rem;
-        line-height: 1.7;
-    }
-
-    label > span {
+    .auth-eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0 0.75rem;
+        font-size: 0.75rem;
         font-weight: 600;
-        line-height: 1.5;
+        letter-spacing: 0.14em;
+        color: var(--primary);
     }
 
-    .page-field {
-        min-height: 2.875rem;
-        border: 1px solid transparent;
-        transition: border-color 0.2s, box-shadow 0.2s;
+    .auth-eyebrow::before {
+        content: "";
+        width: 1.5rem;
+        height: 2px;
+        border-radius: 2px;
+        background: currentColor;
     }
 
-    .page-field:focus-visible {
+    .auth-title {
+        margin: 0;
+        font-size: clamp(1.75rem, 6vw, 2rem);
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }
+
+    .auth-sub {
+        margin: 0.75rem 0 0;
+        font-size: 1rem;
+        line-height: 1.6;
+    }
+
+    .auth-form {
+        margin-top: 2rem;
+    }
+
+    .auth-fields {
+        display: flex;
+        flex-direction: column;
+        gap: 0.875rem;
+    }
+
+    .auth-field {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .auth-label {
+        margin-bottom: 0.375rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        color: var(--content-meta);
+    }
+
+    .auth-input {
+        display: block;
+        width: 100%;
+        min-height: 3rem;
+        padding: 0 0.875rem;
+        font-size: 1rem;
+        line-height: 1.4;
+        background: color-mix(in srgb, var(--btn-regular-bg) 55%, transparent);
+        border: 1px solid var(--line-color);
+        border-radius: 0.75rem;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+
+    .auth-input::placeholder {
+        color: color-mix(in srgb, var(--content-meta) 55%, transparent);
+    }
+
+    .auth-input:hover {
+        border-color: color-mix(in srgb, var(--primary) 30%, var(--line-color));
+    }
+
+    .auth-input:focus,
+    .auth-input:focus-visible {
+        outline: none;
         border-color: var(--primary);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent);
     }
 
-    .page-action {
-        min-height: 2.875rem;
+    /* JS 会重写 #msg 的 className，所以状态样式必须挂在 id 上 */
+    #msg {
+        display: block;
+        min-height: 1.25rem;
+        margin: 0.75rem 0 0;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--content-meta);
     }
 
-    .page-action:focus-visible, a:focus-visible {
+    #msg[class*="--primary"] {
+        color: var(--primary);
+    }
+
+    #msg[class*="text-red"] {
+        padding-left: 0.625rem;
+        color: #b45309;
+        border-left: 3px solid #d97706;
+    }
+
+    :global(.dark) #msg[class*="text-red"] {
+        color: #fbbf24;
+    }
+
+    .auth-submit {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 3rem;
+        margin-top: 0.5rem;
+        padding: 0 1.25rem;
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: #fff;
+        background: var(--primary);
+        border: none;
+        border-radius: 0.75rem;
+        cursor: pointer;
+        box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--primary) 90%, transparent);
+        transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .auth-submit:hover {
+        filter: brightness(1.06);
+        box-shadow: 0 18px 32px -18px color-mix(in srgb, var(--primary) 95%, transparent);
+    }
+
+    .auth-submit:active {
+        transform: translateY(1px);
+    }
+
+    .auth-submit:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 3px;
+    }
+
+    .auth-submit:disabled {
+        opacity: 0.6;
+        cursor: progress;
+    }
+
+    .auth-alt {
+        margin: 1.5rem 0 0;
+        font-size: 1rem;
+        line-height: 1.6;
+        text-align: center;
+    }
+
+    .auth-alt a {
+        font-weight: 600;
+        color: var(--primary);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 0.2em;
+        overflow-wrap: anywhere;
+    }
+
+    .auth-alt a:focus-visible {
         outline: 2px solid var(--primary);
         outline-offset: 3px;
     }
 
     @media (max-width: 480px) {
-        .page-card { padding-inline: 1.25rem; }
-        .page-action { padding-inline: 1.25rem; }
-        .page-card a { overflow-wrap: anywhere; }
+        .auth-card {
+            max-width: none;
+            padding: 1.25rem;
+        }
+
+        .auth-title {
+            font-size: 1.75rem;
+        }
     }
 </style>
