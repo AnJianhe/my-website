@@ -1333,6 +1333,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="oc-meta-row oc-meta-row--wide"><dt>邮箱</dt><dd>' + escape(o.email || '—') + '</dd></div>'
                 + '<div class="oc-meta-row oc-meta-row--wide"><dt>下单时间</dt><dd>' + escape(date(o.createdAt)) + '</dd></div>'
                 + '<div class="oc-meta-row oc-meta-row--wide"><dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd></div>'
+                + '<div class="oc-meta-row"><dt>协议版本</dt><dd>' + escape(o.termsVersion || '（未记录）') + '</dd></div>'
+                + '<div class="oc-meta-row"><dt>同意时间</dt><dd>' + escape(date(o.agreedAt)) + '</dd></div>'
                 + '</dl>'
                 + uuBlock
                 + orderTimeline(o)
