@@ -181,6 +181,35 @@ const rateText = RATE.toFixed(2);
         </div>
     </div>
 
+    <!-- ============ 实时库存 ============ -->
+    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-6 relative w-full">
+            <div class="flex flex-wrap items-center gap-x-10 gap-y-4">
+                <div class="flex items-baseline gap-2">
+                    <span class="text-75 text-sm">机器总数</span>
+                    <b id="stockTotal" class="text-2xl text-90">—</b>
+                    <span class="text-75 text-sm">台</span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-75 text-sm">使用中</span>
+                    <b id="stockInUse" class="text-2xl text-(--primary)">—</b>
+                    <span class="text-75 text-sm">台</span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-75 text-sm">剩余可租</span>
+                    <b id="stockAvailable" class="text-2xl text-90">—</b>
+                    <span class="text-75 text-sm">台</span>
+                </div>
+                <div class="flex items-baseline gap-2">
+                    <span class="text-75 text-sm">最近空出</span>
+                    <b id="stockNext" class="text-lg text-90">—</b>
+                </div>
+                <span id="stockUpdated" class="text-xs text-75 ml-auto"></span>
+            </div>
+            <p id="stockNote" class="text-xs text-75 mt-3 mb-0"></p>
+        </div>
+    </div>
+
     <!-- ============ 为什么挂在韩国才会被判定正常 ============ -->
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
         <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
@@ -675,6 +704,43 @@ const rateText = RATE.toFixed(2);
 
             fillTiers();
             refreshQuote();
+
+            // ---- 实时库存 ----
+            function fmtBeijing(ts) {
+                if (!ts) return "";
+                var d = new Date(ts + 8 * 3600000);
+                var M = d.getUTCMonth() + 1, D = d.getUTCDate();
+                var hh = ("0" + d.getUTCHours()).slice(-2);
+                var mm = ("0" + d.getUTCMinutes()).slice(-2);
+                return M + "月" + D + "日 " + hh + ":" + mm;
+            }
+
+            function loadStock() {
+                fetch("/rent/api/stock")
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.ok) return;
+                        var set = function (id, v) {
+                            var el = document.getElementById(id);
+                            if (el) el.textContent = v;
+                        };
+                        set("stockTotal", d.total);
+                        set("stockInUse", d.inUse);
+                        set("stockAvailable", d.available);
+                        set("stockNext", d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "现在就有");
+                        var note = document.getElementById("stockNote");
+                        if (note) {
+                            note.textContent = d.available > 0
+                                ? "现在有 " + d.available + " 台可以直接交付。"
+                                : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出，可以先下单排队。";
+                        }
+                        set("stockUpdated", "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
+                    })
+                    .catch(function () { /* 拿不到库存就不显示，不影响下单 */ });
+            }
+
+            loadStock();
+            setInterval(loadStock, 60000);
 
             // 有对应定额码就用定额码；没有就用通用码，并提示客户自己填金额
             function renderQr(amount) {

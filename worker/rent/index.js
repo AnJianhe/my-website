@@ -13,6 +13,7 @@
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
+import { getStock } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
 const DEVICE_PREFIX = "dev:";
@@ -190,6 +191,11 @@ async function handle(request, env) {
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
 		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName });
+	}
+	// 库存看板：实时算，空出时间一过自动变可租
+	if (path === "/stock" && request.method === "GET") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		return json(await getStock(kv));
 	}
 	// 优惠码预览：只回面额，不回使用次数等内部信息
 	if (path === "/promo" && request.method === "GET") {
