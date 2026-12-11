@@ -1819,6 +1819,16 @@ const rateText = RATE.toFixed(2);
             });
             tierSel.addEventListener("change", refreshQuote);
             monthsSel.addEventListener("change", refreshQuote);
+            // 兜底：某些手机浏览器改 select 不一定派发 change，委托到表单上再刷一次
+            var rentFormEl = document.getElementById("rentForm");
+            if (rentFormEl) {
+                rentFormEl.addEventListener("change", refreshQuote);
+                rentFormEl.addEventListener("input", refreshQuote);
+            }
+            window.addEventListener("focus", refreshQuote);
+            document.addEventListener("visibilitychange", function () {
+                if (!document.hidden) refreshQuote();
+            });
 
             fillTiers();
             refreshQuote();
@@ -2405,17 +2415,30 @@ const rateText = RATE.toFixed(2);
                         var receiptBox = document.getElementById("receiptBox");
                         var payHints = document.getElementById("payHints");
                         if (d.reserved) {
-                            // 预定：现在不收钱，所以不出现收款码，也不出现上传截图的框
+                            // 预定：先收定金锁位，具体空出时间不承诺，等人工确认
                             msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
-                            msg.textContent = "现在没有现货，已为你预定并保留名额。";
+                            msg.textContent = "现在没有现货，已为你预定。付定金可以锁定这个位置。";
+                            var depositAmt = Number(d.deposit || 199);
+                            var fullAmt = Number(d.amount || 0);
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
                                 + '<b class="text-90">预定成功，位置已为你保留。</b><br>'
-                                + '最近一台预计 ' + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "近期")
-                                + ' 空出。空出后我会主动联系你，确认付款和交付。<br>'
-                                + '<span class="text-amber-700 font-semibold">现在不需要付款，也不用转定金。</span></div>';
-                            if (receiptBox) receiptBox.classList.add("hidden");
-                            if (payHints) payHints.classList.add("hidden");
+                                + '现在没有现成空机，<span class="font-semibold">具体哪天空出要单独确认</span> —— 付完定金我会联系你，告诉你准确的日期。'
+                                + '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金锁定位置</span>，尾款在交付前付清即可。'
+                                + '</div>'
+                                + '<div class="mt-4 flex flex-wrap gap-3">'
+                                + '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>'
+                                + '<button type="button" id="reservedFull" class="btn-regular px-4 py-2 rounded-lg text-90">直接付全款 ¥' + fullAmt.toLocaleString("zh-CN") + '</button>'
+                                + '</div>'
+                                + '<div id="reservedQr" class="mt-4"></div>';
+                            var reservedQr = document.getElementById("reservedQr");
+                            renderQrInto(reservedQr, depositAmt);
+                            var depBtn = document.getElementById("reservedDeposit");
+                            var fullBtn = document.getElementById("reservedFull");
+                            if (depBtn) depBtn.addEventListener("click", function () { renderQrInto(document.getElementById("reservedQr"), depositAmt); });
+                            if (fullBtn) fullBtn.addEventListener("click", function () { renderQrInto(document.getElementById("reservedQr"), fullAmt); });
+                            if (receiptBox) receiptBox.classList.remove("hidden");
+                            if (payHints) payHints.classList.remove("hidden");
                         } else {
                             msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
                             msg.textContent = "订单已生成，请按下方收款码付款。";
