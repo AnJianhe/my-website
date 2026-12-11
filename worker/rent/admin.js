@@ -51,6 +51,10 @@ async function autoDeliver(kv, order) {
 	order.deviceTokenHash = free.value.tokenHash;
 	order.autoDelivered = true;
 	await kv.put("ord:" + order.id, JSON.stringify(order));
+	// 设备分配记录：谁什么时候占用过这台机器，用于追「更换/迁移」
+	const history = Array.isArray(free.value.assignments) ? free.value.assignments.slice(-19) : [];
+	history.push({ orderId: order.id, name: order.name || "", at: now });
+	await kv.put("dev:" + deviceId, JSON.stringify({ ...free.value, orderId: order.id, claimedAt: now, assignments: history }));
 	return deviceId;
 }
 

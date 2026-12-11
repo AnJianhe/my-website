@@ -131,7 +131,11 @@ export async function releaseExpiredDevices(env) {
 
 		if (!expired) continue;
 
-		await kv.put(key, JSON.stringify({ ...value, orderId: "", releasedAt: now }));
+		// 结束这次分配记录，方便日后追「这台机器给谁用过」
+		const assignments = Array.isArray(value.assignments) ? value.assignments.map((a) =>
+			a && a.orderId === value.orderId && !a.releasedAt ? { ...a, releasedAt: now } : a) : [];
+
+		await kv.put(key, JSON.stringify({ ...value, orderId: "", releasedAt: now, assignments }));
 		released++;
 
 		// 订单还在的话，标一个结束时间，后台能看出这台机器已经腾出来了
