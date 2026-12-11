@@ -2073,7 +2073,42 @@ const rateText = RATE.toFixed(2);
                 } else if (d.expiresAt) {
                     html += '<div class="mt-2 text-sm text-75">已于 ' + fmtBeijing(d.expiresAt) + ' 到期</div>';
                 }
+                // 快到期或已到期：给一个续费入口
+                var leftDays = d.expiresAt ? Math.ceil((d.expiresAt - now) / 86400000) : null;
+                if (d.paid && (leftDays === null || leftDays <= 30)) {
+                    html += '<div class="mt-3"><button type="button" id="lkRenew" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">'
+                        + '续费这台机器</button>'
+                        + '<span class="text-xs text-75 ml-2">会把套餐填好跳到下面的下单表单</span></div>';
+                }
                 box.innerHTML = html;
+                var renewBtn = document.getElementById("lkRenew");
+                if (renewBtn) renewBtn.addEventListener("click", function () { startRenew(d); });
+            }
+
+            /** 把查到的订单套餐填进下单表单，备注里写上续费原单号 */
+            function startRenew(d) {
+                var plan = String(d.planName || "");
+                // planName 形如「Claude Pro · 1 个月」或「只租机器 · 3 个月」
+                var parts = plan.split("·").map(function (s) { return s.trim(); });
+                var subsEl = document.getElementById("subs");
+                if (subsEl) {
+                    subsEl.value = plan.indexOf("只租机器") === 0 ? "none" : "yes";
+                    subsEl.dispatchEvent(new Event("change"));
+                }
+                var noteEl = document.getElementById("note");
+                if (noteEl) {
+                    var keep = noteEl.value.trim();
+                    var line = "续费原订单 " + d.orderNo;
+                    noteEl.value = keep ? keep + "\n" + line : line;
+                }
+                // 开始日期默认接在原到期日的次日
+                var startEl = document.getElementById("startDate");
+                if (startEl && d.expiresAt) {
+                    var next = new Date(Number(d.expiresAt) + 86400000);
+                    startEl.value = next.toISOString().slice(0, 10);
+                }
+                var form = document.getElementById("rentForm");
+                if (form) form.scrollIntoView({ behavior: "smooth", block: "start" });
             }
 
             function renderCredential(d) {
@@ -2093,6 +2128,17 @@ const rateText = RATE.toFixed(2);
                     box.classList.add("hidden");
                 }
             }
+
+            // 到期提醒邮件里的链接形如 /rent/?renew=<订单号>，打开就自动查这一单
+            (function () {
+                var renewNo = new URLSearchParams(location.search).get("renew");
+                if (!renewNo || !/^[a-f0-9]{16}$/i.test(renewNo)) return;
+                var noEl = document.getElementById("lookupNo");
+                var btn = document.getElementById("lookupBtn");
+                if (!noEl || !btn) return;
+                noEl.value = renewNo.toLowerCase();
+                setTimeout(function () { btn.click(); }, 400);
+            })();
 
             var findBtn = document.getElementById("findBtn");
             if (findBtn) {
