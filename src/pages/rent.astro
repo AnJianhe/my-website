@@ -226,6 +226,7 @@ const rateText = RATE.toFixed(2);
                     <div id="lkInfo" class="result-info"></div>
                     <div id="lkProgress" class="result-progress"></div>
                     <div id="lkCredential" class="hidden credential"></div>
+                    <div id="lkBackup" class="hidden"></div>
 
                     <div class="result-actions">
                         <button id="payDeposit" type="button" class="btn btn-outline">付定金 ¥199</button>
@@ -2129,6 +2130,75 @@ const rateText = RATE.toFixed(2);
                 }
             }
 
+            /** 数据备份：仅已付款订单可见。密码只显示一次，服务端只存哈希。 */
+            var backupState = { orderNo: "", password: "" };
+            function renderBackup(d) {
+                var box = document.getElementById("lkBackup");
+                if (!box) return;
+                if (!d.paid) { box.classList.add("hidden"); return; }
+                box.classList.remove("hidden");
+                box.innerHTML = '<p class="text-sm font-semibold text-90 mb-2">离租前数据备份 · ¥19</p>'
+                    + '<p class="text-xs text-75 leading-relaxed mb-3">到期不续费的话，机器会清空交给下一位客户。'
+                    + '花 ¥19 可以把你的项目文件、<code>~/.claude</code>、配置打包加密，存 7 天给你下载。</p>'
+                    + '<p class="text-xs text-amber-600 leading-relaxed mb-3">备份文件用你自己的密码加密，'
+                    + '<b>我们也打不开</b>。密码只在生成时显示一次，忘了就永远解不开。</p>'
+                    + '<button type="button" id="backupCreate" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">生成备份密码</button>'
+                    + '<span id="backupMsg" class="text-sm ml-2"></span>'
+                    + '<div id="backupResult" class="mt-3"></div>';
+
+                var btn = document.getElementById("backupCreate");
+                if (btn) btn.addEventListener("click", function () { createBackupOrder(d.orderNo); });
+            }
+
+            function createBackupOrder(orderNo) {
+                var msg = document.getElementById("backupMsg");
+                var out = document.getElementById("backupResult");
+                if (msg) { msg.textContent = "创建中…"; msg.className = "text-sm ml-2 text-75"; }
+                fetch("/rent/api/backup/create", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({ orderId: orderNo }),
+                })
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.ok) {
+                            if (msg) { msg.textContent = (d && d.error) || "创建失败"; msg.className = "text-sm ml-2 text-amber-600"; }
+                            return;
+                        }
+                        backupState = { orderNo: orderNo, password: d.password };
+                        if (msg) { msg.textContent = ""; }
+                        var expire = new Date(Number(d.expiresAt));
+                        out.innerHTML = '<div class="rounded-lg border-2 border-amber-400 p-3 bg-amber-50/40 dark:bg-amber-900/10">'
+                            + '<p class="text-xs font-bold text-amber-600 mb-1">备份密码（只显示这一次，请立刻存好）</p>'
+                            + '<p class="font-mono text-lg font-bold text-90 tracking-wider select-all">' + d.password + '</p>'
+                            + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">忘了密码，备份文件就永远解不开，我们也帮不了你。请现在复制到密码管理器。</p>'
+                            + '</div>'
+                            + '<p class="text-xs text-75 mt-2">备份在 ' + expire.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + ' 自动删除。</p>'
+                            + '<p class="text-xs text-75 mt-1">把密码发给客服，我们会在机器上跑打包脚本；上传完成后你可以用下面的按钮下载。</p>'
+                            + '<div class="mt-2 flex flex-wrap gap-2">'
+                            + '<button type="button" id="backupDownload" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">下载备份</button>'
+                            + '<button type="button" id="backupCopy" class="btn-regular px-4 py-2 rounded-lg text-90">复制密码</button>'
+                            + '</div>';
+                        var dl = document.getElementById("backupDownload");
+                        if (dl) dl.addEventListener("click", function () {
+                            window.location.href = "/rent/api/backup/download?no=" + encodeURIComponent(orderNo)
+                                + "&pass=" + encodeURIComponent(d.password);
+                        });
+                        var cp = document.getElementById("backupCopy");
+                        if (cp) cp.addEventListener("click", function () {
+                            try {
+                                navigator.clipboard.writeText(d.password);
+                                cp.textContent = "已复制";
+                            } catch (e) {
+                                cp.textContent = "请手动选中复制";
+                            }
+                        });
+                    })
+                    .catch(function () {
+                        if (msg) { msg.textContent = "创建失败，请稍后重试"; msg.className = "text-sm ml-2 text-amber-600"; }
+                    });
+            }
+
             // 到期提醒邮件里的链接形如 /rent/?renew=<订单号>，打开就自动查这一单
             (function () {
                 var renewNo = new URLSearchParams(location.search).get("renew");
@@ -2224,6 +2294,7 @@ const rateText = RATE.toFixed(2);
                             lkMsg(d.paid ? "这笔订单已经到账了。" : "查到订单了，选择付定金或全款。", d.paid ? "text-(--primary)" : "text-75");
                             renderProgress(d);
                             renderCredential(d);
+                            renderBackup(d);
                             document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
                         })
                         .catch(function () { lkMsg("查询失败，请稍后重试", "text-red-500"); });
