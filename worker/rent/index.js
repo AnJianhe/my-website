@@ -410,6 +410,13 @@ async function handle(request, env) {
 		const reserved = stock.available <= 0;
 		const id = randomHex(8);
 		const order = { id, name, contact, email, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		// 经营分析用的来源信息（只用 Cloudflare 的城市级，不要精确定位）
+		const cfProps = request.cf || {};
+		const refHeader = request.headers.get("referer") || "";
+		let refHost = "";
+		try { refHost = refHeader ? new URL(refHeader).hostname : ""; } catch { refHost = ""; }
+		order.geo = { city: cfProps.city || "", region: cfProps.region || "", country: cfProps.country || "" };
+		order.refHost = refHost.slice(0, 80);
 		await putOrder(kv, order);
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);
