@@ -159,6 +159,19 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             </div>
                             <div id="rent-finance" class="admin-funnel" role="status">正在统计…</div>
                         </section>
+
+                        <section id="rent-backup-section" class="admin-block" aria-labelledby="admin-h-backup">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-backup" class="admin-block-title">数据快照</h2>
+                            </div>
+                            <p class="admin-note">
+                                每天自动存一份订单/设备/优惠码的快照到 KV，保留 30 天。
+                                只能防「单条数据被误改误删」，<b>防不了整个存储丢失</b>。
+                                快照含客户个人信息，不要提交到公开仓库。
+                            </p>
+                            <div class="mb-3"><button type="button" id="snapNow" class="admin-btn admin-btn--ghost">立即生成快照</button></div>
+                            <div id="rent-snapshots" class="admin-funnel" role="status">正在读取…</div>
+                        </section>
                     </div>
                     <dialog id="bind-dialog" class="rent-dialog">
                         <form method="dialog">
@@ -1803,6 +1816,24 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '</div>';
         }
 
+        /** 数据快照列表 */
+        function renderSnapshots(list) {
+            const box = document.getElementById('rent-snapshots');
+            if (!box) return;
+            if (!Array.isArray(list) || !list.length) {
+                box.innerHTML = '<p class="biz-empty">还没有快照。每天定时任务会自动生成一份，也可以点上面「立即生成快照」。</p>';
+                return;
+            }
+            box.innerHTML = '<table class="biz-table"><thead><tr><th>日期</th><th>条目</th><th>大小</th><th></th></tr></thead><tbody>'
+                + list.map((s) => '<tr>'
+                    + '<td>' + escape(s.day) + '</td>'
+                    + '<td class="biz-num">' + escape(String(s.count)) + '</td>'
+                    + '<td class="biz-num">' + (Number(s.bytes) / 1024).toFixed(0) + ' KB</td>'
+                    + '<td><button type="button" data-action="snap-download" data-id="' + escape(s.day) + '">下载</button></td>'
+                    + '</tr>').join('')
+                + '</tbody></table>';
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
@@ -1929,6 +1960,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     expenses = Array.isArray(expData.expenses) ? expData.expenses : [];
                 } catch {
                     expenses = [];
+                }
+                try {
+                    const snapData = await api('snapshots');
+                    renderSnapshots(snapData.snapshots);
+                } catch {
+                    renderSnapshots([]);
                 }
                 const now = Date.now();
                 const due = orders.filter(o => o.status === 'paid' && Number(o.expiresAt) > now && Number(o.expiresAt) <= now + 3 * 86400000);
@@ -2213,6 +2250,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     status.textContent = '删除失败：' + error.message;
                 }
                 return;
+            } else if (button.dataset.action === 'snap-download') {
+                window.location.href = '/api/admin/rent/snapshot?day=' + encodeURIComponent(id);
+                return;
             } else if (button.dataset.action === 'timeline') {
                 const card = button.closest('.order-card');
                 const tl = card && card.querySelector('.oc-timeline');
@@ -2348,6 +2388,19 @@ import RentLayout from "@/layouts/RentLayout.astro";
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);
         document.getElementById('invoiceExport')?.addEventListener('click', exportInvoiceCsv);
+        document.getElementById('snapNow')?.addEventListener('click', async (event) => {
+            const btn = event.currentTarget;
+            btn.disabled = true;
+            try {
+                const r = await api('snapshot-now', {});
+                status.textContent = '快照已生成：' + (r.result?.day || '') + '，' + (r.result?.keys || 0) + ' 条，' + Math.round((r.result?.bytes || 0) / 1024) + ' KB。';
+                await load();
+            } catch (error) {
+                status.textContent = '生成快照失败：' + error.message;
+            } finally {
+                btn.disabled = false;
+            }
+        });
         document.getElementById('expenseAdd')?.addEventListener('click', async () => {
             const amountText = prompt('支出金额（元）');
             if (amountText === null) return;

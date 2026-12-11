@@ -30,6 +30,7 @@ import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { escalateAlerts } from "./rent/alert.js";
 import { releaseExpiredDevices, reconcileAssignments } from "./rent/lifecycle.js";
+import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
@@ -274,6 +275,12 @@ export async function scheduled(event, env, ctx) {
 		notifyPendingOrders(env)
 			.then((r) => console.log("rent pending:", JSON.stringify(r)))
 			.catch((e) => console.error("rent pending failed:", e.message)),
+	);
+	// 数据快照：每天一份，保留 30 天，防手滑改坏单条数据
+	ctx.waitUntil(
+		makeSnapshot(env)
+			.then((r) => { if (r.ok) console.log("snapshot:", JSON.stringify(r)); })
+			.catch((e) => console.error("snapshot failed:", e.message)),
 	);
 }
 
