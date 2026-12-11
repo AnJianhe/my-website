@@ -34,6 +34,52 @@ import { EXAM_BASE } from "./exam/config.js";
 export default {
 	scheduled,
 	async fetch(request, env, ctx) {
+		try {
+			return await route(request, env, ctx);
+		} catch (error) {
+			return await handleUncaught(env, request, error);
+		}
+	},
+};
+
+/** 未捕获异常：记日志 + 限流告警，绝不把堆栈暴露给访客 */
+async function handleUncaught(env, request, error) {
+	const message = error instanceof Error ? error.message : String(error);
+	const stack = error instanceof Error ? (error.stack || "").split("\n").slice(0, 4).join("\n") : "";
+	console.error("uncaught:", request.method, request.url, message);
+	try {
+		const kv = env.STATS || env.KV;
+		if (kv) {
+			// 同一分钟内同一路径只报一次，避免刷屏
+			const minute = Math.floor(Date.now() / 60000);
+			const key = "err:" + minute + ":" + (new URL(request.url).pathname || "/");
+			if (!(await kv.get(key))) {
+				await kv.put(key, "1", { expirationTtl: 3600 });
+				const { dispatchAlert } = await import("./rent/alert.js");
+				await dispatchAlert(env, "P1", "[站点错误] " + new URL(request.url).pathname, [
+					request.method + " " + request.url,
+					"错误：" + message,
+					stack,
+				]);
+			}
+		}
+	} catch (inner) {
+		console.error("error-report failed:", inner instanceof Error ? inner.message : String(inner));
+	}
+	const isApi = request.url.includes("/api/") || request.url.includes("/rent/api/");
+	if (isApi) {
+		return new Response(JSON.stringify({ ok: false, error: "服务暂时出错了，稍后再试" }), {
+			status: 500,
+			headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+		});
+	}
+	return new Response('<!doctype html><meta charset="utf-8"><title>出错了</title><body style="font-family:system-ui;padding:2rem"><h1>出错了</h1><p>服务暂时不可用，请稍后再试。</p></body>', {
+		status: 500,
+		headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+	});
+}
+
+async function route(request, env, ctx) {
 		const url = new URL(request.url);
 		const path = url.pathname;
 
@@ -168,8 +214,7 @@ ${urls}
 		trackVisit(request, env, ctx);
 
 		return env.ASSETS.fetch(request);
-	},
-};
+}
 
 // Keep KV reads bounded while preserving the input order of each page.
 async function readKvInBatches(kv, keys) {

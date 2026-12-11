@@ -368,6 +368,48 @@ export async function handleRentAdmin(request, env) {
 					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: Date.now() }));
 				}
 			}
+		} else if (path === "export") {
+			// 个人信息导出：把这一单里跟客户有关的信息整理成 JSON 交给他（个保法权利）
+			const payload = {
+				orderNo: order.id,
+				name: order.name || "",
+				contact: order.contact || "",
+				email: order.email || "",
+				planName: order.planName || "",
+				amount: order.amount || 0,
+				discount: order.discount || 0,
+				status: order.status || "",
+				startDate: order.startDate || "",
+				note: order.note || "",
+				adminNote: order.adminNote || "",
+				createdAt: order.createdAt || 0,
+				paidAt: order.paidAt || 0,
+				deliveredAt: order.deliveredAt || 0,
+				expiresAt: order.expiresAt || 0,
+				deviceId: order.deviceId || "",
+				termsVersion: order.termsVersion || "",
+				agreedAt: order.agreedAt || 0,
+				invoiceTitle: order.invoiceTitle || "",
+				invoiceTaxNo: order.invoiceTaxNo || "",
+				refundedAt: order.refundedAt || 0,
+				refundAmount: order.refundAmount || 0,
+				exportedAt: Date.now(),
+			};
+			return json({ ok: true, data: payload, notice: NOTICE });
+		} else if (path === "anonymize") {
+			// 个人信息删除：抹掉能识别到个人的字段，保留金额与时间用于对账报税
+			if (body.confirmOrderId !== id) return fail("请确认订单号后再抹除", 409);
+			order.name = "已匿名的客户";
+			order.contact = "";
+			order.email = "";
+			order.ip = "";
+			order.note = "";
+			order.uuCode = "";
+			order.uuPass = "";
+			order.invoiceTitle = "";
+			order.invoiceTaxNo = "";
+			order.anonymizedAt = Date.now();
+			await save();
 		} else if (path === "mark-test" || path === "delete-test") {
 			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可标记或删除", 409);
 			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
