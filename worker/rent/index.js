@@ -203,6 +203,11 @@ async function handle(request, env) {
 				const at = Date.now();
 				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 30 });
 				alertSent = await dispatchAlert(env, alert.level, "[租机告警] " + deviceId + " · " + alert.level, alert.detail);
+				// P1 发出 30 分钟没人处理，升级成电话
+				if (alert.level === "P1") {
+					const { scheduleEscalation } = await import("./alert.js");
+					await scheduleEscalation(env, kv, "[租机告警] " + deviceId + " 未处理，已升级", alert.detail);
+				}
 				console.log("alert:", deviceId, alert.level, alert.codes.join(","));
 			}
 			return json({ ok: true, risk, alert: alertSent });

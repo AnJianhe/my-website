@@ -28,6 +28,7 @@ import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
+import { escalateAlerts } from "./rent/alert.js";
 import { releaseExpiredDevices, reconcileAssignments } from "./rent/lifecycle.js";
 import { EXAM_BASE } from "./exam/config.js";
 
@@ -226,8 +227,25 @@ async function readKvInBatches(kv, keys) {
 	return values;
 }
 
-/** 定时任务：每 4 小时把已发布文章写回 GitHub，成功后清理已同步记录 */
+/**
+ * 定时任务。
+ *
+ * cron 每 15 分钟跑一次，但重活按小时分频率：
+ *   · 每 15 分钟：告警升级检查（P1 超时转电话），很轻，只在有记录时才干活
+ *   · 每 4 小时：文章同步 GitHub、到期提醒、到期释放、抢占纠偏、催款
+ */
 export async function scheduled(event, env, ctx) {
+	// —— 每 15 分钟：告警升级 ——
+	ctx.waitUntil(
+		escalateAlerts(env, env.STATS || env.KV)
+			.then((r) => { if (r.escalated) console.log("alert escalate:", JSON.stringify(r)); })
+			.catch((e) => console.error("escalate failed:", e.message)),
+	);
+
+	// —— 每 4 小时才跑的重活 ——
+	const hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); // 北京时间整点
+	if (hour % 4 !== 0) return;
+
 	ctx.waitUntil(
 		syncPostsToGitHub(env)
 			.then((r) => console.log("sync:", JSON.stringify(r)))
