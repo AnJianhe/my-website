@@ -36,6 +36,36 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                 <thead><tr class="text-75 text-left border-b border-(--line)"><th>订单</th><th>客户</th><th>租期</th><th>状态</th><th>设备 / 到期</th><th>备注</th><th>操作</th></tr></thead>
                                 <tbody id="rent-orders"></tbody>
                             </table></div>
+                            <h3 class="font-bold text-90 mb-2 mt-6">优惠码</h3>
+                            <div class="rounded-xl border border-(--line) p-4 mb-3">
+                                <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
+                                    <label class="flex flex-col gap-1">
+                                        <span class="text-xs text-75">类型</span>
+                                        <select id="promo-kind" class="btn-regular px-2 py-1.5 rounded-lg text-sm">
+                                            <option value="fixed">固定金额</option>
+                                            <option value="percent">百分比</option>
+                                        </select>
+                                    </label>
+                                    <label class="flex flex-col gap-1">
+                                        <span class="text-xs text-75">面额</span>
+                                        <input id="promo-value" type="number" min="1" value="99" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    </label>
+                                    <label class="flex flex-col gap-1">
+                                        <span class="text-xs text-75">可用次数</span>
+                                        <input id="promo-uses" type="number" min="1" value="1" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    </label>
+                                    <label class="flex flex-col gap-1">
+                                        <span class="text-xs text-75">前缀</span>
+                                        <input id="promo-prefix" value="XMAS" maxlength="6" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    </label>
+                                    <button id="promo-create" type="button" class="btn-regular px-3 py-2 rounded-lg text-sm">生成优惠码</button>
+                                </div>
+                                <p id="promo-msg" class="text-sm mt-2 min-h-4" role="status" aria-live="polite"></p>
+                            </div>
+                            <div class="table-scroll overflow-x-auto mb-4"><table class="admin-table w-full text-sm">
+                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>优惠码</th><th>优惠</th><th>已用</th><th>状态</th><th>操作</th></tr></thead>
+                                <tbody id="promo-list"></tbody>
+                            </table></div>
                             <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
                             <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
                             <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
@@ -293,6 +323,29 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="table-scroll overflow-x-auto"><table class="admin-table w-full text-sm"><thead><tr class="text-75 text-left border-b border-(--line)"><th>步骤</th><th>今日</th><th>近 7 天（含今日）</th><th>今日转化率（相对上一步）</th><th>近 7 天转化率（相对上一步）</th></tr></thead><tbody>'
                 + rows + '</tbody></table></div>' + truncated;
         }
+        async function loadPromos() {
+            const tbody = document.getElementById('promo-list');
+            if (!tbody) return;
+            try {
+                const data = await api('promo');
+                const list = Array.isArray(data.promos) ? data.promos : [];
+                tbody.innerHTML = list.map(p => {
+                    const off = p.kind === 'percent' ? p.value + '%' : '¥' + p.value;
+                    const state = p.disabled ? '已停用'
+                        : (Number(p.maxUses) > 0 && Number(p.used || 0) >= Number(p.maxUses)) ? '已用完'
+                        : (p.expiresAt && p.expiresAt < Date.now()) ? '已过期'
+                        : '可用';
+                    return '<tr><td><b>' + escape(p.code) + '</b></td><td>' + off + '</td><td>'
+                        + escape(String(p.used || 0)) + ' / ' + (Number(p.maxUses) > 0 ? escape(String(p.maxUses)) : '不限')
+                        + '</td><td>' + state + '</td><td><button type="button" data-promo="'
+                        + escape(p.code) + '" data-disabled="' + (p.disabled ? '0' : '1') + '">'
+                        + (p.disabled ? '启用' : '停用') + '</button></td></tr>';
+                }).join('') || '<tr><td colspan="5">还没有优惠码</td></tr>';
+            } catch (error) {
+                tbody.innerHTML = '<tr><td colspan="5">优惠码加载失败：' + escape(error.message) + '</td></tr>';
+            }
+        }
+
         async function load() {
             status.textContent = '正在读取租赁数据…';
             const funnelTask = api('funnel').then(renderFunnel).catch(error => {
@@ -318,6 +371,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 status.textContent = '数据来自租赁管理接口。时间按北京时间显示。';
                 content.classList.remove('hidden');
                 await funnelTask;
+                await loadPromos();
             } catch (error) {
                 content.classList.add('hidden');
                 status.textContent = '租赁管理加载失败或超时：' + error.message + '。请点击刷新重试。';
@@ -423,6 +477,44 @@ import RentLayout from "@/layouts/RentLayout.astro";
             document.getElementById('rent-credential').classList.add('hidden');
         });
         document.getElementById('rent-refresh').addEventListener('click', load);
+
+        document.getElementById('promo-create').addEventListener('click', async () => {
+            const msg = document.getElementById('promo-msg');
+            const btn = document.getElementById('promo-create');
+            btn.disabled = true;
+            msg.className = 'text-sm mt-2 min-h-4';
+            msg.textContent = '生成中…';
+            try {
+                const data = await api('promo', {
+                    kind: document.getElementById('promo-kind').value,
+                    value: Number(document.getElementById('promo-value').value),
+                    maxUses: Number(document.getElementById('promo-uses').value),
+                    prefix: document.getElementById('promo-prefix').value || 'XMAS',
+                });
+                msg.className = 'text-sm mt-2 min-h-4 text-(--primary)';
+                msg.textContent = '已生成：' + data.promo.code + '，发给客户让他下单时填这个码。';
+                await loadPromos();
+            } catch (error) {
+                msg.className = 'text-sm mt-2 min-h-4 text-red-400';
+                msg.textContent = '生成失败：' + error.message;
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        document.getElementById('promo-list').addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-promo]');
+            if (!btn) return;
+            btn.disabled = true;
+            try {
+                await api('promo-off', { code: btn.dataset.promo, disabled: btn.dataset.disabled === '1' });
+                await loadPromos();
+            } catch (error) {
+                document.getElementById('promo-msg').textContent = '操作失败：' + error.message;
+            } finally {
+                btn.disabled = false;
+            }
+        });
         document.getElementById('rent-add-device').addEventListener('click', async () => {
             const deviceId = prompt('设备编号');
             if (deviceId === null) return;

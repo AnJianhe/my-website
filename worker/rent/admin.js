@@ -1,5 +1,6 @@
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
+import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -164,10 +165,58 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "funnel") {
 			return json({ ok: true, ...(await readFunnel(kv)), notice: FUNNEL_NOTICE });
 		}
+		if (request.method === "GET" && path === "promo") {
+			return json({ ok: true, promos: await listPromos(kv), notice: NOTICE });
+		}
 		if (request.method !== "POST") return fail("接口不存在", 404);
 		if (request.headers.get("origin") !== url.origin) return fail("请求来源不合法", 403);
 		if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return fail("需要 JSON 请求");
 		let body; try { body = await request.json(); } catch { return fail("请求格式错误"); }
+		if (path === "promo") {
+			// 生成优惠码：面额固定额或百分比，可选次数、有效期、前缀
+			const kind = body.kind === "percent" ? "percent" : "fixed";
+			const value = Number(body.value);
+			if (!Number.isFinite(value) || value <= 0) return fail("面额请填正数");
+			if (kind === "percent" && value > 90) return fail("百分比不能超过 90");
+			if (kind === "fixed" && value > 100000) return fail("固定面额过大");
+			const maxUses = body.maxUses === undefined ? 1 : Number(body.maxUses);
+			if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000) return fail("可用次数须为 1–1000");
+			let expiresAt = 0;
+			if (body.expiresAt) {
+				const ts = instant(String(body.expiresAt));
+				if (ts === null) return fail("有效期格式不对，需要带时区的时间");
+				expiresAt = ts;
+			}
+			const prefix = typeof body.prefix === "string" ? body.prefix : "XMAS";
+			// 撞码就重试几次
+			let code = makeCode(prefix);
+			for (let i = 0; i < 5; i++) {
+				if (!(await kv.get("promo:" + code))) break;
+				code = makeCode(prefix);
+			}
+			const promo = {
+				code,
+				kind,
+				value,
+				maxUses,
+				used: 0,
+				expiresAt,
+				note: typeof body.note === "string" ? body.note.slice(0, 100) : "",
+				disabled: false,
+				createdAt: Date.now(),
+			};
+			await savePromo(kv, promo);
+			return json({ ok: true, promo, notice: NOTICE });
+		}
+		if (path === "promo-off") {
+			const code = normalizeCode(body.code);
+			if (!code) return fail("缺少优惠码");
+			const promo = await getPromo(kv, code);
+			if (!promo) return fail("没有这个优惠码", 404);
+			promo.disabled = body.disabled !== false;
+			await savePromo(kv, promo);
+			return json({ ok: true, promo, notice: NOTICE });
+		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
 		if (path === "device") {
 			const id = body.deviceId;

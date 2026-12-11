@@ -12,6 +12,7 @@
 
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
+import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
 
 const ORDER_PREFIX = "ord:";
 const DEVICE_PREFIX = "dev:";
@@ -162,17 +163,42 @@ async function handle(request, env) {
 		if (name.length < 2 || name.length > 20) return json({ ok: false, error: "姓名请填 2–20 个字" }, 400);
 		if (contact.length < 3 || contact.length > 60) return json({ ok: false, error: "请填写有效的联系方式" }, 400);
 		// 价格只认服务端这张表，前端传什么金额都不采信
-		const amount = priceFor(platform, tier, months);
-		if (amount === null) return json({ ok: false, error: "请选择有效的套餐" }, 400);
+		const baseAmount = priceFor(platform, tier, months);
+		if (baseAmount === null) return json({ ok: false, error: "请选择有效的套餐" }, 400);
 		if (!validDateString(startDate)) return json({ ok: false, error: "请选择有效的期望开始日期" }, 400);
+		// 优惠码：服务端再校验一次，前端算的只是预览
+		let amount = baseAmount;
+		let discount = 0;
+		let promo = null;
+		const code = normalizeCode(body.code);
+		if (code) {
+			const found = await getPromo(kv, code);
+			const chk = checkPromo(found);
+			if (!chk.ok) return json({ ok: false, error: "优惠码不可用：" + chk.reason }, 400);
+			promo = chk.promo;
+			const applied = applyPromo(promo, baseAmount);
+			amount = applied.amount;
+			discount = applied.discount;
+		}
 		const id = randomHex(8);
-		const order = { id, name, contact, platform, tier, months, amount, plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		await putOrder(kv, order);
+		// 核销优惠码（尽力而为，失败不影响已下的单）
+		if (promo) await consumePromo(kv, promo);
 		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, planName: order.planName });
+		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName });
+	}
+	// 优惠码预览：只回面额，不回使用次数等内部信息
+	if (path === "/promo" && request.method === "GET") {
+		const code = normalizeCode(url.searchParams.get("code"));
+		if (!code) return json({ ok: false, error: "请输入优惠码" }, 400);
+		const found = await getPromo(kv, code);
+		const chk = checkPromo(found);
+		if (!chk.ok) return json({ ok: false, error: chk.reason }, 200);
+		return json({ ok: true, kind: chk.promo.kind, value: chk.promo.value, note: chk.promo.note || "" });
 	}
 	if (path === "/lease" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储", notice: NOTICE }, 500);

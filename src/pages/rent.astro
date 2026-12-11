@@ -329,6 +329,13 @@ const rateText = RATE.toFixed(2);
                     <select id="months" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none"></select>
                 </label>
 
+                <label class="flex flex-col gap-1.5">
+                    <span class="text-sm text-75">优惠码（有就填）</span>
+                    <input id="promoCode" placeholder="例如 XMAS7QK2" maxlength="20" autocomplete="off"
+                        class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none uppercase tracking-wider" />
+                    <span id="promoHint" class="text-xs min-h-4 text-75"></span>
+                </label>
+
                 <div class="md:col-span-2 rounded-xl border border-(--primary) px-5 py-4 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                     <span class="text-sm text-75">合计</span>
                     <span id="quotePrice" class="text-3xl font-bold text-90">¥--</span>
@@ -583,6 +590,20 @@ const rateText = RATE.toFixed(2);
                 return combo || null;
             }
 
+            var promoCodeEl = document.getElementById("promoCode");
+            var promoHintEl = document.getElementById("promoHint");
+            var activePromo = null; // { kind, value } —— 只是预览，最终以服务端下单结果为准
+
+            function discountFor(price) {
+                if (!activePromo) return 0;
+                var d = activePromo.kind === "percent"
+                    ? Math.round((price * activePromo.value) / 100)
+                    : Math.round(activePromo.value);
+                if (d < 0) d = 0;
+                if (d > price - 1) d = price - 1;
+                return d;
+            }
+
             function refreshQuote() {
                 var withAccount = subsSel.value === "yes";
                 platformWrap.classList.toggle("hidden", !withAccount);
@@ -593,9 +614,53 @@ const rateText = RATE.toFixed(2);
                     quoteNote.textContent = "";
                     return;
                 }
-                quotePrice.textContent = "¥" + combo.price.toLocaleString("zh-CN");
-                quoteNote.textContent = combo.label + "，按月折合 ¥" + Math.round(combo.price / combo.m) + "/月";
+                var off = discountFor(combo.price);
+                var final = combo.price - off;
+                quotePrice.textContent = "¥" + final.toLocaleString("zh-CN");
+                var note = combo.label + "，按月折合 ¥" + Math.round(final / combo.m) + "/月";
+                if (off > 0) {
+                    note += "（原价 ¥" + combo.price.toLocaleString("zh-CN") + "，优惠 ¥" + off.toLocaleString("zh-CN") + "）";
+                }
+                quoteNote.textContent = note;
             }
+
+            function lookupPromo() {
+                var code = (promoCodeEl.value || "").trim();
+                activePromo = null;
+                if (!code) {
+                    promoHintEl.textContent = "";
+                    promoHintEl.className = "text-xs min-h-4 text-75";
+                    refreshQuote();
+                    return;
+                }
+                promoHintEl.textContent = "查询中…";
+                promoHintEl.className = "text-xs min-h-4 text-75";
+                fetch("/rent/api/promo?code=" + encodeURIComponent(code))
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (d && d.ok) {
+                            activePromo = { kind: d.kind, value: d.value };
+                            promoHintEl.textContent = "已应用："
+                                + (d.kind === "percent" ? "立减 " + d.value + "%" : "立减 ¥" + d.value)
+                                + (d.note ? "（" + d.note + "）" : "");
+                            promoHintEl.className = "text-xs min-h-4 text-(--primary)";
+                        } else {
+                            activePromo = null;
+                            promoHintEl.textContent = (d && d.error) ? d.error : "优惠码无效";
+                            promoHintEl.className = "text-xs min-h-4 text-red-500";
+                        }
+                        refreshQuote();
+                    })
+                    .catch(function () {
+                        activePromo = null;
+                        promoHintEl.textContent = "查询失败，请稍后重试";
+                        promoHintEl.className = "text-xs min-h-4 text-red-500";
+                        refreshQuote();
+                    });
+            }
+
+            promoCodeEl.addEventListener("change", lookupPromo);
+            promoCodeEl.addEventListener("blur", lookupPromo);
 
             subsSel.addEventListener("change", function () {
                 if (subsSel.value === "yes" && !tierSel.options.length) fillTiers();
@@ -686,6 +751,7 @@ const rateText = RATE.toFixed(2);
                     platform: combo.p,
                     tier: combo.t,
                     months: combo.m,
+                    code: (promoCodeEl.value || "").trim(),
                     startDate: document.getElementById("startDate").value,
                     note: document.getElementById("note").value,
                 };
@@ -715,7 +781,9 @@ const rateText = RATE.toFixed(2);
 
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
-                            "应付 ¥" + Number(d.amount).toLocaleString("zh-CN") + "　" + (d.planName || "");
+                            "应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
+                            + (d.discount ? "（已优惠 ¥" + Number(d.discount).toLocaleString("zh-CN") + "）" : "")
+                            + "　" + (d.planName || "");
 
                         renderQr(d.amount);
 
