@@ -201,7 +201,7 @@ async function handle(request, env) {
 			const { risk, alert } = await recordMetrics(kv, deviceId, body.metrics);
 			if (alert && (await shouldAlert(kv, deviceId + ":" + alert.codes.join("+")))) {
 				const at = Date.now();
-				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 30 });
+				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 200 });
 				alertSent = await dispatchAlert(env, alert.level, "[租机告警] " + deviceId + " · " + alert.level, alert.detail);
 				// P1 发出 30 分钟没人处理，升级成电话
 				if (alert.level === "P1") {
