@@ -19,13 +19,37 @@ async function autoDeliver(kv, order) {
 	const now = Date.now();
 	const expiresAt = addMonths(now, months);
 	if (expiresAt === null) return null;
+
+	// ——— 抢占保护 ———
+	// KV 没有原子 CAS，「读出空闲 → 写入占用」之间有窗口，
+	// 两个订单可能同时认为同一台机器是空的。
+	//
+	// 做法分三层：
+	// ① 先占味（写入时带上自己的订单号和时间戳）
+	// ② 写后回读，确认占住的是自己；不是就回滚
+	// ③ 定时任务兜底纠正（reconcileAssignments），按 createdAt 早的赢
+	const claim = { ...free.value, orderId: order.id, claimedAt: now };
+	await kv.put("dev:" + deviceId, JSON.stringify(claim));
+
+	const after = await kv.get("dev:" + deviceId);
+	let holder = null;
+	try {
+		holder = after ? JSON.parse(after) : null;
+	} catch {
+		holder = null;
+	}
+	if (!holder || holder.orderId !== order.id) {
+		// 没抢到：不改订单，交给下一次重试或人工
+		console.log("autoDeliver: 抢占失败，设备", deviceId, "已被", holder && holder.orderId);
+		return null;
+	}
+
 	order.deviceId = deviceId;
 	order.deliveredAt = now;
 	order.expiresAt = expiresAt;
 	order.deviceTokenHash = free.value.tokenHash;
 	order.autoDelivered = true;
 	await kv.put("ord:" + order.id, JSON.stringify(order));
-	await kv.put("dev:" + deviceId, JSON.stringify({ ...free.value, orderId: order.id }));
 	return deviceId;
 }
 
@@ -189,7 +213,9 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, devices: [...byId.values()].map((d) => ({ ...d, status: "unknown" })), notice: NOTICE });
 		}
 		// 租赁转化：只读聚合，只返回 0 天/近 7 天的计数和转化率，不返回事件明细。
+		// 访问统计只给 admin 看，rent_admin 不能看。
 		if (request.method === "GET" && path === "funnel") {
+			if (me.role !== "admin") return fail("没有查看访问统计的权限", 403);
 			return json({ ok: true, ...(await readFunnel(kv)), notice: FUNNEL_NOTICE });
 		}
 		if (request.method === "GET" && path === "promo") {

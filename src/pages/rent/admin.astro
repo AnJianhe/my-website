@@ -63,9 +63,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                 <thead><tr class="text-75 text-left border-b border-(--line)"><th>优惠码</th><th>优惠</th><th>已用</th><th>状态</th><th>操作</th></tr></thead>
                                 <tbody id="promo-list"></tbody>
                             </table></div>
-                            <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
-                            <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
-                            <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
+                            <div id="rent-stats-section">
+                                <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
+                                <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
+                                <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
+                            </div>
                         </div>
 
                         <!-- 交付绑定对话框 -->
@@ -213,23 +215,34 @@ import RentLayout from "@/layouts/RentLayout.astro";
         :global(#rent-order-table .rent-actions button) { flex: 1 1 7.5rem; }
 
         /* ---------- 订单卡片 ---------- */
-        :global(.rent-order-list) { display: grid; gap: 0.875rem; }
+        :global(.rent-order-list) { display: grid; gap: 1.1rem; }
         @media (min-width: 1180px) {
             :global(.rent-order-list) { grid-template-columns: 1fr 1fr; }
         }
         :global(.order-card) {
             border: 1px solid var(--line);
-            border-left: 4px solid var(--line);
-            border-radius: 12px;
-            padding: 0.9rem 1.1rem 0.75rem;
+            border-left: 6px solid var(--line);
+            border-radius: 14px;
+            padding: 1rem 1.15rem 0.85rem;
             background: var(--btn-regular-bg);
             display: flex;
             flex-direction: column;
-            gap: 0.6rem;
+            gap: 0.7rem;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
         }
-        :global(.order-card[data-status="pending"]) { border-left-color: #e8a33d; }
-        :global(.order-card[data-status="paid"]) { border-left-color: #38b48b; }
-        :global(.order-card[data-status="reserved"]) { border-left-color: #5b8dd6; }
+        /* 状态色：左侧粗色条 + 整块淡渐变底，远看也能分清 */
+        :global(.order-card[data-status="pending"]) {
+            border-left-color: #e8a33d;
+            background: linear-gradient(90deg, rgba(232, 163, 61, 0.12), var(--btn-regular-bg) 45%);
+        }
+        :global(.order-card[data-status="paid"]) {
+            border-left-color: #38b48b;
+            background: linear-gradient(90deg, rgba(56, 180, 139, 0.12), var(--btn-regular-bg) 45%);
+        }
+        :global(.order-card[data-status="reserved"]) {
+            border-left-color: #5b8dd6;
+            background: linear-gradient(90deg, rgba(91, 141, 214, 0.12), var(--btn-regular-bg) 45%);
+        }
         :global(.order-card.is-test) { opacity: 0.7; }
 
         :global(.order-card .oc-head) { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
@@ -238,13 +251,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
             font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em; color: var(--text-90);
         }
         :global(.order-card .oc-badge) {
-            font-size: 0.7rem; padding: 0.12rem 0.5rem; border-radius: 999px;
-            border: 1px solid currentColor; line-height: 1.5;
+            font-size: 0.72rem; padding: 0.14rem 0.6rem; border-radius: 999px;
+            border: 1px solid currentColor; line-height: 1.6; font-weight: 600; color: #fff;
         }
-        :global(.order-card[data-status="pending"] .oc-badge) { color: #e8a33d; }
-        :global(.order-card[data-status="paid"] .oc-badge) { color: #38b48b; }
-        :global(.order-card[data-status="reserved"] .oc-badge) { color: #5b8dd6; }
-        :global(.order-card .oc-test) { font-size: 0.7rem; color: #9aa6b6; border-color: #9aa6b6; }
+        :global(.order-card[data-status="pending"] .oc-badge) { background: #e8a33d; border-color: #e8a33d; }
+        :global(.order-card[data-status="paid"] .oc-badge) { background: #38b48b; border-color: #38b48b; }
+        :global(.order-card[data-status="reserved"] .oc-badge) { background: #5b8dd6; border-color: #5b8dd6; }
+        :global(.order-card .oc-test) { background: transparent; color: #9aa6b6; border-color: #9aa6b6; }
 
         :global(.order-card .oc-grid) {
             display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem;
@@ -546,10 +559,16 @@ import RentLayout from "@/layouts/RentLayout.astro";
 
         async function load() {
             status.textContent = '正在读取租赁数据…';
-            const funnelTask = api('funnel').then(renderFunnel).catch(error => {
-                const target = document.getElementById('rent-funnel');
-                if (target) target.textContent = '租赁转化加载失败：' + error.message + '。';
-            });
+            // 访问统计只给 admin 看；rent_admin 连面板都不显示，也不发请求
+            const statsSection = document.getElementById('rent-stats-section');
+            const canSeeStats = root.dataset.adminRole === 'admin';
+            if (statsSection) statsSection.classList.toggle('hidden', !canSeeStats);
+            const funnelTask = canSeeStats
+                ? api('funnel').then(renderFunnel).catch(error => {
+                    const target = document.getElementById('rent-funnel');
+                    if (target) target.textContent = '租赁转化加载失败：' + error.message + '。';
+                })
+                : Promise.resolve();
             try {
                 const [orderData, deviceData] = await Promise.all([api('orders'), api('devices')]);
                 if (!Array.isArray(orderData.orders) || !Array.isArray(deviceData.devices)) throw new Error('接口数据格式不符合约定');
