@@ -43,7 +43,8 @@ async function send(env, subject, lines) {
  * 新订单通知。同一个订单只发一次（用 KV 记标记，30 天过期）。
  */
 export async function notifyNewOrder(env, ctx, order) {
-	const kv = env.STATS;
+	// 下单路径传进来的是 { KV, EMAIL, ctx }，定时任务传进来的是完整 env（有 STATS），两处都要兼容
+	const kv = env.KV || env.STATS;
 	if (!kv || !order || !order.id) return;
 	const marker = "nt:order:" + order.id;
 	try {
@@ -74,7 +75,7 @@ export async function notifyNewOrder(env, ctx, order) {
  * 由 worker/index.js 的 scheduled() 每 4 小时跑一次。
  */
 export async function notifyExpiringOrders(env) {
-	const kv = env.STATS;
+	const kv = env.KV || env.STATS;
 	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
 	const now = Date.now();
 	const threeDays = 3 * 86400000;
