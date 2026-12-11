@@ -312,8 +312,34 @@ export async function handleRentAdmin(request, env) {
 			if (fields.some((f) => body[f] !== undefined && (typeof body[f] !== "string" || body[f].length > (f === "note" ? 500 : 120)))) return fail("设备信息格式不对");
 			const key = "rent:inventory:" + id, old = await read(kv, key) || { deviceId: id };
 			for (const field of fields) if (body[field] !== undefined) old[field] = body[field].trim();
+			// 采购成本与购入日期：用来算回本进度
+			if (body.cost !== undefined) {
+				const cost = Number(body.cost);
+				if (!Number.isFinite(cost) || cost < 0 || cost > 1000000) return fail("采购成本不合法");
+				old.cost = cost;
+			}
+			if (body.acquiredAt !== undefined) {
+				const ts = instant(String(body.acquiredAt));
+				if (ts === null) return fail("购入日期格式不对");
+				old.acquiredAt = ts;
+			}
 			old.updatedAt = Date.now(); await kv.put(key, JSON.stringify(old));
 			return json({ ok: true, device: { ...old, status: "unknown" }, notice: NOTICE });
+		}
+		// 设备故障记录：追加一条，用于判断机器稳定性
+		if (path === "fault") {
+			const deviceId = body.deviceId;
+			if (!deviceOk(deviceId)) return fail("设备号格式不对");
+			const note = String(body.note || "").trim().slice(0, 300);
+			if (!note) return fail("请写一句故障描述");
+			const key = "rent:inventory:" + deviceId;
+			const rec = (await read(kv, key)) || { deviceId };
+			const faults = Array.isArray(rec.faults) ? rec.faults.slice(-49) : [];
+			faults.push({ at: Date.now(), note, resolved: body.resolved === true });
+			rec.faults = faults;
+			rec.updatedAt = Date.now();
+			await kv.put(key, JSON.stringify(rec));
+			return json({ ok: true, device: { ...rec, status: "unknown" }, notice: NOTICE });
 		}
 		const id = body.id;
 		if (!idOk(id)) return fail("缺少有效订单号");
