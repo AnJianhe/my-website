@@ -323,6 +323,51 @@ export async function handleRentAdmin(request, env) {
 		if (path === "note") {
 			if (typeof body.adminNote !== "string" || body.adminNote.length > 1000) return fail("备注最多 1000 字");
 			order.adminNote = body.adminNote; await save();
+		} else if (path === "invoice") {
+			// 开票台账：抬头 / 税号 / 票种 / 发票号 / 开票金额 / 开票日期
+			if (order.status !== "paid") return fail("只有已到账的订单可以开票登记", 409);
+			const clip = (v, n) => String(v == null ? "" : v).trim().slice(0, n);
+			const title = clip(body.invoiceTitle, 120);
+			const taxNo = clip(body.invoiceTaxNo, 40).toUpperCase();
+			const type = clip(body.invoiceType, 20) || "普通发票";
+			const invoiceNo = clip(body.invoiceNo, 40);
+			if (title && taxNo && !/^[0-9A-Z]{15,20}$/.test(taxNo)) return fail("纳税人识别号应为 15–20 位字母数字");
+			if (body.clear === true) {
+				delete order.invoiceTitle; delete order.invoiceTaxNo; delete order.invoiceType;
+				delete order.invoiceNo; delete order.invoiceAmount; delete order.invoicedAt;
+				await save();
+				return json({ ok: true, order: safeOrder(order), notice: NOTICE });
+			}
+			if (!title) return fail("请填写发票抬头");
+			order.invoiceTitle = title;
+			order.invoiceTaxNo = taxNo;
+			order.invoiceType = type;
+			order.invoiceNo = invoiceNo;
+			order.invoiceAmount = Number.isFinite(Number(body.invoiceAmount)) ? Number(body.invoiceAmount) : Number(order.amount || 0);
+			order.invoicedAt = Number(body.invoicedAt) || Date.now();
+			await save();
+		} else if (path === "refund") {
+			// 退款：订单置为 refunded，同时把设备释放回池子
+			if (order.status !== "paid") return fail("只有已到账的订单可以退款", 409);
+			const amount = Number(body.refundAmount);
+			if (body.refundAmount !== undefined && (!Number.isFinite(amount) || amount <= 0 || amount > Number(order.amount || 0))) {
+				return fail("退款金额必须大于 0 且不超过订单金额");
+			}
+			order.status = "refunded";
+			order.refundedAt = Date.now();
+			order.refundAmount = Number.isFinite(amount) && amount > 0 ? amount : Number(order.amount || 0);
+			order.refundReason = String(body.refundReason || "").trim().slice(0, 200);
+			order.refundedBy = me.name || "";
+			await save();
+			if (order.deviceId) {
+				const dkey = "dev:" + order.deviceId;
+				const draw = await kv.get(dkey);
+				let drec = null;
+				try { drec = draw ? JSON.parse(draw) : null; } catch { drec = null; }
+				if (drec && drec.orderId === order.id) {
+					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: Date.now() }));
+				}
+			}
 		} else if (path === "mark-test" || path === "delete-test") {
 			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可标记或删除", 409);
 			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
