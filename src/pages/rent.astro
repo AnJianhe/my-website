@@ -227,6 +227,7 @@ const rateText = RATE.toFixed(2);
                     <div id="lkProgress" class="result-progress"></div>
                     <div id="lkCredential" class="hidden credential"></div>
                     <div id="lkBackup" class="hidden"></div>
+                    <div id="lkService" class="hidden mt-3"></div>
 
                     <div class="result-actions">
                         <button id="payDeposit" type="button" class="btn btn-outline">付定金 ¥199</button>
@@ -2160,6 +2161,78 @@ const rateText = RATE.toFixed(2);
                 }
             }
 
+            /** 自助服务：开发票 / 报故障，都需要订单号 + 下单邮箱 */
+            function renderService(d, email) {
+                var box = document.getElementById("lkService");
+                if (!box) return;
+                if (!email) { box.classList.add("hidden"); return; }
+                box.classList.remove("hidden");
+                box.innerHTML = '<div class="rounded-xl border border-(--line) p-4">'
+                    + '<p class="text-sm font-semibold text-90 mb-2">自助服务</p>'
+                    + '<div class="flex flex-wrap gap-2 mb-3">'
+                    + '<button type="button" id="svcInvoice" class="btn-regular px-4 py-2 rounded-lg text-90">申请开发票</button>'
+                    + '<button type="button" id="svcIssue" class="btn-regular px-4 py-2 rounded-lg text-90">报告问题</button>'
+                    + '</div>'
+                    + '<div id="svcForm"></div>'
+                    + '<span id="svcMsg" class="text-sm block mt-2"></span>'
+                    + '</div>';
+
+                var form = document.getElementById("svcForm");
+                var msg = document.getElementById("svcMsg");
+                var orderNo = d.orderNo;
+
+                var invBtn = document.getElementById("svcInvoice");
+                if (invBtn) invBtn.addEventListener("click", function () {
+                    form.innerHTML = '<div class="grid gap-2">'
+                        + '<input id="svcTitle" class="input" placeholder="发票抬头（公司全称或个人姓名）" />'
+                        + '<input id="svcTax" class="input" placeholder="纳税人识别号（个人抬头可留空）" />'
+                        + '<select id="svcKind" class="input"><option>普通发票</option><option>专用发票</option></select>'
+                        + '<button type="button" id="svcSubmitInvoice" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">提交开票信息</button>'
+                        + '</div>';
+                    var t = document.getElementById("svcTitle");
+                    if (t && "invoiceTitle" in d) t.value = "";
+                    document.getElementById("svcSubmitInvoice").addEventListener("click", function () {
+                        submitService("invoice", {
+                            invoiceTitle: document.getElementById("svcTitle").value,
+                            invoiceTaxNo: document.getElementById("svcTax").value,
+                            invoiceType: document.getElementById("svcKind").value,
+                        });
+                    });
+                });
+
+                var issueBtn = document.getElementById("svcIssue");
+                if (issueBtn) issueBtn.addEventListener("click", function () {
+                    form.innerHTML = '<div class="grid gap-2">'
+                        + '<textarea id="svcText" class="input" rows="3" placeholder="描述一下遇到的问题，比如连不上、卡顿、某个软件打不开"></textarea>'
+                        + '<button type="button" id="svcSubmitIssue" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">提交</button>'
+                        + '</div>';
+                    document.getElementById("svcSubmitIssue").addEventListener("click", function () {
+                        submitService("issue", { text: document.getElementById("svcText").value });
+                    });
+                });
+
+                function submitService(type, payload) {
+                    if (msg) { msg.textContent = "提交中…"; msg.className = "text-sm block mt-2 text-75"; }
+                    fetch("/rent/api/order/request", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify(Object.assign({ no: orderNo, email: email, type: type }, payload)),
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (res) {
+                            if (!res || !res.ok) {
+                                if (msg) { msg.textContent = (res && res.error) || "提交失败"; msg.className = "text-sm block mt-2 text-red-500"; }
+                                return;
+                            }
+                            if (msg) { msg.textContent = res.message || "已提交"; msg.className = "text-sm block mt-2 text-(--primary)"; }
+                            if (form) form.innerHTML = "";
+                        })
+                        .catch(function () {
+                            if (msg) { msg.textContent = "提交失败，请稍后重试"; msg.className = "text-sm block mt-2 text-red-500"; }
+                        });
+                }
+            }
+
             /** 数据备份：仅已付款订单可见。密码只显示一次，服务端只存哈希。 */
             var backupState = { orderNo: "", password: "" };
             function renderBackup(d) {
@@ -2325,6 +2398,7 @@ const rateText = RATE.toFixed(2);
                             renderProgress(d);
                             renderCredential(d);
                             renderBackup(d);
+                            renderService(d, lkEmail);
                             document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
                         })
                         .catch(function () { lkMsg("查询失败，请稍后重试", "text-red-500"); });
