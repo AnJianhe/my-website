@@ -21,6 +21,10 @@ const PLANS = {
 	half: { name: "半年", months: 6 },
 	year: { name: "一年", months: 12 },
 	three: { name: "三年", months: 36 },
+	// 含 Claude 账号的月付组合（账号按 Anthropic 官网价折 6.6 计入）
+	bundle_pro: { name: "含 Pro 账号", months: 1 },
+	bundle_max: { name: "含 Max 账号", months: 1 },
+	bundle_ultra: { name: "含 Ultra 账号", months: 1 },
 	custom: { name: "两年及以上（详询）", months: 0 },
 };
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };

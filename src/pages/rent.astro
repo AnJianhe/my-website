@@ -11,22 +11,33 @@ const RATE = 196.734212 * 1.005; // 市场价加 0.5%
 const round = (n) => Math.round(n);
 const toKrw = (cny) => Math.round((cny * RATE) / 100) * 100;
 
+// 总价直接写死（不再用系数算），尾数统一收成 99，方便按固定金额出收款码
 const plans = [
-	{ key: "month", name: "单月", months: 1, note: "1 个月", factor: 1, label: "标准价", highlight: false },
-	{ key: "quarter", name: "一季", months: 3, note: "3 个月", factor: 0.98, label: "省 2%", highlight: false },
-	{ key: "half", name: "半年", months: 6, note: "6 个月", factor: 0.95, label: "省 5%", highlight: false },
-	{ key: "year", name: "一年", months: 12, note: "12 个月", factor: 0.9, label: "最划算", highlight: true },
-	{ key: "three", name: "三年", months: 36, note: "36 个月", factor: 0.85, label: "省 15%", highlight: false },
-].map((p) => {
-	const total = round(MONTHLY * p.months * p.factor);
-	return {
-		...p,
-		total,
-		perMonth: round(total / p.months),
-		krwTotal: toKrw(total),
-		krwPerMonth: toKrw(total / p.months),
-	};
-});
+	{ key: "month", name: "单月", months: 1, note: "1 个月", total: 899, label: "标准价", highlight: false },
+	{ key: "quarter", name: "一季", months: 3, note: "3 个月", total: 2599, label: "省 4%", highlight: false },
+	{ key: "half", name: "半年", months: 6, note: "6 个月", total: 5099, label: "省 5%", highlight: false },
+	{ key: "year", name: "一年", months: 12, note: "12 个月", total: 9699, label: "最划算", highlight: true },
+	{ key: "three", name: "三年", months: 36, note: "36 个月", total: 27499, label: "省 15%", highlight: false },
+].map((p) => ({
+	...p,
+	perMonth: round(p.total / p.months),
+	krwTotal: toKrw(p.total),
+	krwPerMonth: toKrw(p.total / p.months),
+}));
+
+// 含 Claude 账号的月付组合：机器 ¥899 + 官网账号价（按 6.6 折算）
+const bundles = [
+	{ key: "bundle_pro", name: "含 Pro 账号", months: 1, note: "1 个月", total: 999, label: "主推", highlight: true },
+	{ key: "bundle_max", name: "含 Max 账号", months: 1, note: "1 个月", total: 1559, label: "", highlight: false },
+	{ key: "bundle_ultra", name: "含 Ultra 账号", months: 1, note: "1 个月", total: 2229, label: "", highlight: false },
+].map((p) => ({
+	...p,
+	perMonth: p.total,
+	krwTotal: toKrw(p.total),
+	krwPerMonth: toKrw(p.total),
+}));
+
+const allPlans = [...plans, ...bundles];
 
 const money = (n) => n.toLocaleString("zh-CN");
 
@@ -47,7 +58,7 @@ const channels = [
 ];
 
 // 每个租期对应的定额码
-const qrGroups = plans.map((p) => ({
+const qrGroups = allPlans.map((p) => ({
 	plan: p.key,
 	amount: p.total,
 	items: channels
@@ -293,9 +304,16 @@ const rateText = RATE.toFixed(2);
                 <label class="flex flex-col gap-1.5">
                     <span class="text-sm text-75">租期</span>
                     <select id="plan" class="btn-regular w-full px-3 py-2.5 rounded-lg text-90 outline-none">
-                        {plans.map((p) => (
-                            <option value={p.key}>{"租" + p.name + "（" + p.note + "）¥" + money(p.total)}</option>
-                        ))}
+                        <optgroup label="纯机器">
+                            {plans.map((p) => (
+                                <option value={p.key}>{"租" + p.name + "（" + p.note + "）¥" + money(p.total)}</option>
+                            ))}
+                        </optgroup>
+                        <optgroup label="含 Claude 账号（按月）">
+                            {bundles.map((p) => (
+                                <option value={p.key}>{p.name + "（月付）¥" + money(p.total)}</option>
+                            ))}
+                        </optgroup>
                         <option value="custom">两年及以上（详询）</option>
                     </select>
                 </label>
