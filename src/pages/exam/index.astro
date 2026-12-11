@@ -1,47 +1,410 @@
 ---
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
-import { CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS, EXAM_MINUTES, QUESTIONS_PER_EXAM, TIME_OPTIONS, QUESTIONS_PER_MINUTE } from "../../../worker/exam/config.js";
+import {
+	CONTACT_EMAIL,
+	CONTACT_PHONE,
+	DIRECTIONS,
+	EXAM_MINUTES,
+	QUESTIONS_PER_EXAM,
+	TIME_OPTIONS,
+} from "../../../worker/exam/config.js";
 
 const title = "工作室入组考核";
 const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` : CONTACT_EMAIL;
+const phone = String(CONTACT_PHONE || "");
+const contactHref = phone ? `tel:${phone.replace(/\s/g, "")}` : `mailto:${CONTACT_EMAIL}`;
+const minutesFrom = TIME_OPTIONS[0];
+const minutesTo = TIME_OPTIONS[TIME_OPTIONS.length - 1];
 ---
 
-<MainGridLayout title={title} description="先领取邀请码，再选择单科或「全才」综合考核。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <h1 class="text-3xl font-bold text-90 mb-2">工作室入组考核</h1>
-            <p class="text-75 mb-7">
-                单科：任选一个方向，{EXAM_MINUTES} 分钟答 {QUESTIONS_PER_EXAM} 道选择题。最后一题会难一些。
-                <br />
-                「全才」综合考核：从所有方向混合抽题，可选 {TIME_OPTIONS.join("、")} 分钟，每分钟 {QUESTIONS_PER_MINUTE} 道题。
-            </p>
-
-            <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) p-5 mb-6">
-                <h2 class="text-lg font-bold text-90 mb-2">先要一个邀请码</h2>
-                <p class="text-75 text-sm m-0">
-                    联系 <strong class="text-90">{contact}</strong>，告诉我想考哪个方向，或想选「全才」。一人一码，用掉即失效。
+<MainGridLayout title={title} description="填信息、拿邀请码、选一个方向，限时答题。">
+    <div class="exam-index flex w-full rounded-(--radius-large) relative min-h-32">
+        <div class="card-base z-10 px-5 sm:px-8 md:px-10 py-8 md:py-10 relative w-full">
+            <header class="ex-hero">
+                <p class="ex-eyebrow">猫赫工作室 · 入组考核</p>
+                <h1 class="ex-h1">工作室入组考核</h1>
+                <p class="ex-lede">
+                    填信息 → 拿邀请码 → 选方向 → 限时答题。交卷后由工作室联系你，不用在这里等分。
                 </p>
-            </div>
 
-            <h2 class="text-lg font-bold text-90 mb-3">可选方向</h2>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mb-7">
-                {
-                    DIRECTIONS.map((d) => (
-                        <div class="rounded-xl border border-(--line) bg-(--btn-regular-bg) px-4 py-3">
-                            <div class="font-bold text-90 mb-1">{d.name}</div>
-                            <div class="text-75 text-xs leading-relaxed">{d.desc}</div>
+                <dl class="ex-stats">
+                    <div class="ex-stat">
+                        <dt>{EXAM_MINUTES}</dt>
+                        <dd>分钟限时</dd>
+                    </div>
+                    <div class="ex-stat">
+                        <dt>{QUESTIONS_PER_EXAM}</dt>
+                        <dd>道选择题</dd>
+                    </div>
+                    <div class="ex-stat">
+                        <dt>{DIRECTIONS.length}</dt>
+                        <dd>个可选方向</dd>
+                    </div>
+                </dl>
+
+                <div class="ex-cta">
+                    <a href="/exam/apply/" class="ex-btn ex-btn-primary">开始填写信息</a>
+                    <span class="ex-cta-note">建议先拿到邀请码再开始</span>
+                </div>
+            </header>
+
+            <section class="ex-section">
+                <h2 class="ex-h2">三步就能开考</h2>
+                <ol class="ex-steps">
+                    <li class="ex-step">
+                        <span class="ex-step-no">1</span>
+                        <div class="ex-step-body">
+                            <h3 class="ex-step-title">找工作室要邀请码</h3>
+                            <p class="ex-step-text">说明想考哪个方向，一人一码，用掉即失效——挡住随手刷题的。</p>
+                            <p class="ex-step-contact">
+                                联系 <a href={contactHref} class="ex-link">{contact}</a>
+                            </p>
                         </div>
-                    ))
-                }
-            </div>
+                    </li>
+                    <li class="ex-step">
+                        <span class="ex-step-no">2</span>
+                        <div class="ex-step-body">
+                            <h3 class="ex-step-title">填信息、选方向</h3>
+                            <p class="ex-step-text">姓名、电话、邀请码，再挑一个最有把握的方向。</p>
+                        </div>
+                    </li>
+                    <li class="ex-step">
+                        <span class="ex-step-no">3</span>
+                        <div class="ex-step-body">
+                            <h3 class="ex-step-title">限时答题</h3>
+                            <p class="ex-step-text">
+                                {EXAM_MINUTES} 分钟 {QUESTIONS_PER_EXAM} 题，最后一题会难一些。时间到自动交卷。
+                            </p>
+                        </div>
+                    </li>
+                </ol>
+            </section>
 
-            <div class="flex flex-wrap items-center gap-4">
-                <a href="/exam/apply/"
-                    class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                    开始填写信息
-                </a>
-                <a href="/blog/" class="text-sm text-75 hover:text-(--primary)">先回博客看看</a>
-            </div>
+            <section class="ex-section">
+                <h2 class="ex-h2">可选方向</h2>
+                <p class="ex-hint">
+                    选一个最有把握的；也可以选「全才」混合出题，时长 {minutesFrom}–{minutesTo} 分钟。
+                </p>
+                <ul class="ex-dirs">
+                    {
+                        DIRECTIONS.map((d) => (
+                            <li class="ex-dir">
+                                <span class="ex-dir-name">{d.name}</span>
+                                <span class="ex-dir-desc">{d.desc}</span>
+                            </li>
+                        ))
+                    }
+                </ul>
+            </section>
+
+            <footer class="ex-foot">
+                <a href="/exam/apply/" class="ex-btn ex-btn-primary">开始填写信息</a>
+                <a href="/blog/" class="ex-btn ex-btn-ghost">先回博客看看</a>
+            </footer>
         </div>
     </div>
 </MainGridLayout>
+
+<style is:global>
+    .exam-index {
+        /* 字号档位：仅 4 档，相邻 ≥ 1.25 倍 */
+        --h1: 2rem;
+        --h2: 1.25rem;
+        --body: 1rem;
+        --cap: max(12px, 0.75rem);
+        /* 间距：组内 8–12px，组间 40px */
+        --gap-in: 0.75rem;
+        --gap-out: 2.5rem;
+        /* 主题色只做「填充/边框」时偏浅，做文字或白字按钮时压暗到可读对比度 */
+        --accent: color-mix(in oklab, var(--primary) 72%, black);
+        --btn-fg: #fff;
+        --ink: var(--deep-text);
+        --muted: var(--content-meta);
+        --surface: var(--btn-regular-bg);
+        --hairline: var(--line-divider);
+    }
+
+    :root.dark .exam-index {
+        --ink: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.66);
+        --accent: color-mix(in oklab, var(--primary) 88%, white);
+        --btn-fg: oklch(0.25 0.02 var(--hue));
+    }
+
+    .exam-index .card-base {
+        position: relative;
+    }
+
+    /* ---------- Hero ---------- */
+    .exam-index .ex-hero {
+        padding-bottom: var(--gap-out);
+        border-bottom: 1px solid var(--hairline);
+    }
+
+    .exam-index .ex-eyebrow {
+        margin: 0 0 var(--gap-in);
+        font-size: var(--cap);
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--accent);
+    }
+
+    .exam-index .ex-h1 {
+        margin: 0 0 0.75rem;
+        font-size: var(--h1);
+        line-height: 1.15;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: var(--ink);
+    }
+
+    .exam-index .ex-lede {
+        margin: 0 0 1.5rem;
+        max-width: 36em;
+        font-size: var(--body);
+        line-height: 1.7;
+        color: var(--muted);
+    }
+
+    .exam-index .ex-stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--gap-in);
+        margin: 0 0 2rem;
+        padding: 1rem 1.25rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        background: var(--surface);
+    }
+
+    .exam-index .ex-stat {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.25rem;
+        min-width: 0;
+    }
+
+    .exam-index .ex-stat + .ex-stat {
+        border-left: 1px solid var(--hairline);
+        padding-left: 1rem;
+    }
+
+    .exam-index .ex-stat dt {
+        font-size: 1.5rem;
+        font-weight: 800;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+    }
+
+    .exam-index .ex-stat dd {
+        margin: 0;
+        font-size: var(--cap);
+        color: var(--muted);
+        white-space: nowrap;
+    }
+
+    .exam-index .ex-cta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--gap-in) 1.25rem;
+    }
+
+    .exam-index .ex-cta-note {
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    /* ---------- 按钮 ---------- */
+    .exam-index .ex-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: max(48px, 3rem);
+        padding: 0 1.5rem;
+        border-radius: 0.75rem;
+        font-size: var(--body);
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+            background-color 150ms ease,
+            color 150ms ease,
+            transform 150ms ease,
+            opacity 150ms ease;
+    }
+
+    .exam-index .ex-btn:active {
+        transform: scale(0.98);
+    }
+
+    .exam-index .ex-btn-primary {
+        background: var(--accent);
+        color: var(--btn-fg);
+    }
+
+    .exam-index .ex-btn-primary:hover {
+        opacity: 0.9;
+    }
+
+    .exam-index .ex-btn-ghost {
+        color: var(--muted);
+        background: transparent;
+        border: 1px solid var(--hairline);
+    }
+
+    .exam-index .ex-btn-ghost:hover {
+        color: var(--accent);
+        border-color: var(--accent);
+    }
+
+    /* ---------- 分段 ---------- */
+    .exam-index .ex-section {
+        margin-top: var(--gap-out);
+    }
+
+    .exam-index .ex-h2 {
+        margin: 0 0 1rem;
+        font-size: var(--h2);
+        font-weight: 700;
+        color: var(--ink);
+    }
+
+    .exam-index .ex-hint {
+        margin: 0 0 1rem;
+        font-size: var(--cap);
+        line-height: 1.6;
+        color: var(--muted);
+    }
+
+    /* ---------- 三步 ---------- */
+    .exam-index .ex-steps {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: var(--gap-in);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    @media (min-width: 768px) {
+        .exam-index .ex-steps {
+            grid-template-columns: repeat(3, 1fr);
+            gap: 1rem;
+        }
+    }
+
+    .exam-index .ex-step {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--gap-in);
+        padding: 1rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        background: var(--surface);
+    }
+
+    .exam-index .ex-step-no {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.75rem;
+        height: 1.75rem;
+        border-radius: 9999px;
+        background: var(--accent);
+        color: var(--btn-fg);
+        font-size: var(--cap);
+        font-weight: 800;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .exam-index .ex-step-body {
+        min-width: 0;
+    }
+
+    .exam-index .ex-step-title {
+        margin: 0 0 0.375rem;
+        font-size: var(--body);
+        font-weight: 700;
+        line-height: 1.4;
+        color: var(--ink);
+    }
+
+    .exam-index .ex-step-text {
+        margin: 0;
+        font-size: var(--cap);
+        line-height: 1.65;
+        color: var(--muted);
+    }
+
+    .exam-index .ex-step-contact {
+        margin: 0.5rem 0 0;
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    .exam-index .ex-link {
+        color: var(--accent);
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 0.15em;
+        word-break: break-all;
+    }
+
+    /* ---------- 方向 ---------- */
+    .exam-index .ex-dirs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--gap-in);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+
+    @media (min-width: 640px) {
+        .exam-index .ex-dirs {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    .exam-index .ex-dir {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        padding: 0.75rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.625rem;
+    }
+
+    .exam-index .ex-dir-name {
+        font-size: var(--body);
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--ink);
+    }
+
+    .exam-index .ex-dir-desc {
+        font-size: var(--cap);
+        line-height: 1.55;
+        color: var(--muted);
+    }
+
+    /* ---------- 结尾 ---------- */
+    .exam-index .ex-foot {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--gap-in) 1rem;
+        margin-top: var(--gap-out);
+        padding-top: 2rem;
+        border-top: 1px solid var(--hairline);
+    }
+
+    @media (max-width: 479px) {
+        .exam-index .ex-btn {
+            width: 100%;
+        }
+    }
+</style>

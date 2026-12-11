@@ -90,15 +90,22 @@ const backgroundStyle = rentBackgroundImage
 		color: var(--deep-text);
 		font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
 	}
+	/* 顶栏只做导航，不跟页面里的主 CTA 抢注意力：品牌略重、导航链接弱化 */
 	.rent-header { background: var(--card-bg); border-bottom: 1px solid var(--line-color); }
-	.rent-header-inner { max-width: 1120px; margin: auto; padding: 1rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; }
-	.rent-brand { font-weight: 750; font-size: 1.1rem; color: var(--deep-text); }
-	nav { display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; font-size: .875rem; }
-	nav a, .rent-footer a { color: var(--btn-content); }
-	.rent-admin-entry { font-weight: 600; }
+	.rent-header-inner { max-width: 1120px; margin: auto; padding: .75rem 1.25rem; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; }
+	.rent-brand { font-weight: 800; font-size: 1rem; letter-spacing: -.01em; color: var(--deep-text); }
+	nav { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.1rem; font-size: .8125rem; }
+	nav a, .rent-footer a { color: color-mix(in oklab, var(--deep-text) 58%, transparent); text-decoration: none; }
+	nav a:hover, .rent-footer a:hover { color: var(--primary); }
+	.rent-admin-entry { font-weight: 700; }
 	.rent-admin-entry[hidden] { display: none; }
-	a:hover { text-decoration: underline; }
-	.rent-main { width: min(1120px, calc(100% - 2rem)); margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1rem; }
-	.rent-footer { text-align: center; padding: .5rem 1rem 2rem; color: var(--content-meta); font-size: .875rem; }
-	@media (max-width: 480px) { .rent-header-inner { padding: .875rem 1rem; } .rent-main { margin-top: 1rem; } }
+	.rent-main { width: min(1120px, calc(100% - 2rem)); margin: 1.5rem auto; display: flex; flex-direction: column; gap: 1.5rem; }
+	/* 正文里的普通链接保留 hover 下划线作为可点提示；按钮类不用 */
+	.rent-main a:not(.btn):hover { text-decoration: underline; }
+	.rent-footer { text-align: center; padding: 1rem 1rem 2.5rem; color: var(--content-meta); font-size: .8125rem; line-height: 1.7; }
+	@media (max-width: 480px) {
+		.rent-header-inner { padding: .7rem 1rem; }
+		.rent-main { width: calc(100% - 1.5rem); margin-top: 1rem; }
+		nav { font-size: .8125rem; }
+	}
 </style>

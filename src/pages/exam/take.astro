@@ -5,37 +5,351 @@ const title = "答题";
 ---
 
 <MainGridLayout title={title} description="限时答题，时间到会自动交卷。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-9 py-7 relative w-full">
-            <div id="examLoading" class="text-75 text-sm py-10 text-center">正在取题…</div>
+    <div class="exam-take flex w-full rounded-(--radius-large) relative min-h-32">
+        <div class="card-base exam-take-card z-10 px-4 sm:px-6 md:px-10 py-6 md:py-8 relative w-full">
+            <div id="examLoading" class="et-loading">正在取题…</div>
 
             <div id="examBody" class="hidden">
-                <div class="sticky top-2 z-20 flex flex-wrap items-center gap-4 rounded-xl border border-(--line) bg-(--card-bg) px-4 py-3 mb-6">
-                    <span id="examTimer" class="font-bold text-lg tabular-nums text-(--primary)">--:--</span>
-                    <span id="examMeta" class="text-sm text-75"></span>
-                    <button id="examSubmit" type="button"
-                        class="ml-auto transition px-5 py-2 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90">
-                        交卷
-                    </button>
+                <div class="et-hud">
+                    <div class="et-timer-wrap">
+                        <span class="et-timer-label">剩余</span>
+                        <span id="examTimer" class="et-timer">--:--</span>
+                    </div>
+                    <span id="examMeta" class="et-meta"></span>
+                    <button id="examSubmit" type="button" class="et-submit-top">交卷</button>
                 </div>
 
-                <h1 class="text-2xl font-bold text-90 mb-1">答 题</h1>
-                <p class="text-75 text-sm mb-6">时间到会自动交卷，交卷后不能修改。</p>
+                <p class="et-sub">时间到会自动交卷；交卷后不能修改。</p>
 
-                <div id="examQuestions" class="flex flex-col gap-6"></div>
+                <div id="examQuestions" class="et-questions"></div>
 
                 <p id="examMsg" class="text-sm min-h-5 mt-6" role="status" aria-live="polite"></p>
 
-                <div class="mt-6">
-                    <button id="examSubmit2" type="button"
-                        class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90">
-                        交卷
-                    </button>
+                <div class="et-foot">
+                    <button id="examSubmit2" type="button" class="et-submit-bottom">交卷</button>
+                    <span class="et-foot-hint">确认答完再交卷。</span>
                 </div>
             </div>
         </div>
     </div>
 </MainGridLayout>
+
+<style is:global>
+    .exam-take {
+        /* 字号 4 档：1.75rem(倒计时) / 1.25rem / 1rem / 0.75rem */
+        --h2: 1.25rem;
+        --body: max(16px, 1rem);
+        --cap: max(12px, 0.75rem);
+        --gap-in: 0.75rem;
+        --gap-out: 2.5rem;
+        --accent: color-mix(in oklab, var(--primary) 72%, black);
+        --btn-fg: #fff;
+        --ink: var(--deep-text);
+        --muted: var(--content-meta);
+        --surface: var(--btn-regular-bg);
+        --hairline: var(--line-divider);
+        --danger: color-mix(in oklab, oklch(0.60 0.20 25) 80%, black);
+    }
+
+    :root.dark .exam-take {
+        --ink: rgba(255, 255, 255, 0.92);
+        --muted: rgba(255, 255, 255, 0.66);
+        --accent: color-mix(in oklab, var(--primary) 88%, white);
+        --btn-fg: oklch(0.25 0.02 var(--hue));
+        --danger: oklch(0.74 0.17 25);
+    }
+
+    /* 让倒计时条能 sticky：
+       1) 本页卡片自身不裁剪；
+       2) 共享布局的内容列用了 overflow:hidden，会形成不滚动的滚动容器；
+          改成 overflow:clip（同样裁剪、但不建立滚动容器），sticky 才能贴住视口。 */
+    .exam-take .exam-take-card {
+        overflow: visible;
+    }
+
+    html:has(.exam-take) #main-grid > div:has(> main#swup-container) {
+        overflow: clip;
+    }
+
+    /* ---------- 取题中（JS 会加 hidden，禁止在这里写 display） ---------- */
+    .exam-take .et-loading {
+        padding: 2.5rem 0;
+        text-align: center;
+        font-size: var(--body);
+        color: var(--muted);
+    }
+
+    /* ---------- 顶部 HUD：倒计时是一级信息 ---------- */
+    .exam-take .et-hud {
+        position: sticky;
+        top: 5rem;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        margin-bottom: 1.5rem;
+        padding: 0.625rem 0.875rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.875rem;
+        background: var(--card-bg);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.07);
+    }
+
+    .exam-take .et-timer-wrap {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        gap: 0.125rem;
+        line-height: 1;
+    }
+
+    .exam-take .et-timer-label {
+        font-size: var(--cap);
+        letter-spacing: 0.08em;
+        color: var(--muted);
+    }
+
+    .exam-take .et-timer {
+        font-size: 28px;
+        font-weight: 800;
+        line-height: 1.05;
+        font-variant-numeric: tabular-nums;
+        color: var(--accent);
+    }
+
+    /* JS 在剩余 ≤120 秒时加 text-red-400：这里接管颜色并做脉动提醒 */
+    .exam-take .et-timer.text-red-400 {
+        color: var(--danger);
+        animation: et-pulse 1s ease-in-out infinite;
+    }
+
+    @keyframes et-pulse {
+        0%,
+        100% {
+            opacity: 1;
+        }
+        50% {
+            opacity: 0.5;
+        }
+    }
+
+    .exam-take .et-meta {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    /* ---------- 交卷按钮 ---------- */
+    .exam-take .et-submit-top,
+    .exam-take .et-submit-bottom {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: max(44px, 2.75rem);
+        padding: 0 1.125rem;
+        border: none;
+        border-radius: 0.625rem;
+        background: var(--accent);
+        color: var(--btn-fg);
+        font-size: var(--body);
+        font-weight: 700;
+        cursor: pointer;
+        transition:
+            opacity 150ms ease,
+            transform 150ms ease;
+    }
+
+    .exam-take .et-submit-top {
+        flex: none;
+    }
+
+    .exam-take .et-submit-top:hover,
+    .exam-take .et-submit-bottom:hover {
+        opacity: 0.9;
+    }
+
+    .exam-take .et-submit-top:active,
+    .exam-take .et-submit-bottom:active {
+        transform: scale(0.98);
+    }
+
+    .exam-take .et-submit-top:disabled,
+    .exam-take .et-submit-bottom:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .exam-take .et-sub {
+        margin: 0 0 2rem;
+        font-size: var(--cap);
+        line-height: 1.6;
+        color: var(--muted);
+    }
+
+    /* ---------- 题目：题号 + 题干 + 选项 三层 ---------- */
+    .exam-take .et-questions {
+        display: block;
+    }
+
+    .exam-take .exam-q + .exam-q {
+        margin-top: 2rem;
+        padding-top: 2rem;
+        border-top: 1px solid var(--hairline);
+    }
+
+    .exam-take .exam-q-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        margin-bottom: 0.875rem;
+    }
+
+    .exam-take .exam-q-no {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: 9999px;
+        background: color-mix(in oklab, var(--accent) 14%, transparent);
+        color: var(--accent);
+        font-size: var(--body);
+        font-weight: 800;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .exam-take .exam-q-text {
+        margin: 0;
+        font-size: var(--body);
+        font-weight: 600;
+        line-height: 1.65;
+        color: var(--ink);
+    }
+
+    .exam-take .exam-diff {
+        display: inline-flex;
+        align-items: center;
+        margin-left: 0.5rem;
+        padding: 0 0.375rem;
+        border-radius: 9999px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: var(--cap);
+        font-weight: 600;
+        vertical-align: middle;
+    }
+
+    .exam-take .exam-opts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .exam-take .exam-opt {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.75rem;
+        min-height: max(48px, 3rem);
+        padding: 0.625rem 0.875rem;
+        border: 1px solid var(--hairline);
+        border-radius: 0.75rem;
+        background: transparent;
+        cursor: pointer;
+        transition:
+            border-color 150ms ease,
+            background-color 150ms ease;
+    }
+
+    @media (hover: hover) {
+        .exam-take .exam-opt:hover {
+            border-color: color-mix(in oklab, var(--accent) 55%, var(--hairline));
+            background: color-mix(in oklab, var(--accent) 5%, transparent);
+        }
+    }
+
+    .exam-take .exam-opt:has(input:checked) {
+        border-color: var(--accent);
+        background: color-mix(in oklab, var(--accent) 12%, transparent);
+    }
+
+    .exam-take .exam-radio {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        margin: 0.25rem 0 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+    }
+
+    .exam-take .exam-opt-text {
+        font-size: var(--body);
+        line-height: 1.55;
+        color: var(--ink);
+    }
+
+    .exam-take .exam-opt:has(input:checked) .exam-opt-text {
+        font-weight: 600;
+    }
+
+    /* ---------- 底部交卷 ---------- */
+    .exam-take .et-foot {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1rem;
+        margin-top: var(--gap-out);
+        padding-top: 2rem;
+        border-top: 1px solid var(--hairline);
+    }
+
+    .exam-take .et-foot-hint {
+        font-size: var(--cap);
+        color: var(--muted);
+    }
+
+    /* JS 会整体替换 className，所以按 id 定样式 */
+    .exam-take #examMsg {
+        font-size: var(--body);
+        line-height: 1.6;
+    }
+
+    .exam-take #examMsg.text-red-400 {
+        color: var(--danger);
+        font-weight: 600;
+    }
+
+    /* ---------- 手机 ---------- */
+    @media (max-width: 639px) {
+        .exam-take .et-hud {
+            top: 4.75rem;
+            gap: 0.625rem;
+            padding: 0.5rem 0.75rem;
+        }
+
+        .exam-take .et-timer {
+            font-size: 24px;
+        }
+
+        .exam-take .et-submit-top {
+            padding: 0 0.875rem;
+        }
+
+        .exam-take .et-submit-bottom {
+            width: 100%;
+        }
+
+        .exam-take .exam-q-no {
+            width: 28px;
+            height: 28px;
+        }
+    }
+</style>
 
 <script is:inline>
     (function () {
@@ -54,20 +368,23 @@ const title = "答题";
             var box = document.getElementById("examQuestions");
             box.innerHTML = data.questions
                 .map(function (q, i) {
-                    var hard = q.difficulty === "hard" ? '<span class="text-xs px-2 py-0.5 rounded-full bg-(--btn-regular-bg) text-75 ml-2">压轴</span>' : "";
+                    var hard = q.difficulty === "hard" ? '<span class="exam-diff">压轴</span>' : "";
                     var opts = q.options
                         .map(function (text, oi) {
                             return (
-                                '<label class="flex items-start gap-3 rounded-lg px-3 py-2 cursor-pointer hover:bg-(--btn-regular-bg)">' +
-                                '<input type="radio" name="q' + i + '" value="' + oi + '" class="mt-1.5 accent-(--primary)">' +
-                                '<span class="text-90 leading-relaxed">' + esc(text) + "</span></label>"
+                                '<label class="exam-opt">' +
+                                '<input type="radio" name="q' + i + '" value="' + oi + '" class="exam-radio">' +
+                                '<span class="exam-opt-text">' + esc(text) + "</span></label>"
                             );
                         })
                         .join("");
                     return (
-                        '<div class="border-b border-(--line) pb-5">' +
-                        '<div class="font-semibold text-90 mb-3 leading-relaxed"><span class="text-75 mr-2">' + (i + 1) + ".</span>" + esc(q.q) + hard + "</div>" +
-                        '<div class="flex flex-col gap-1">' + opts + "</div></div>"
+                        '<article class="exam-q">' +
+                        '<div class="exam-q-head">' +
+                        '<span class="exam-q-no">' + (i + 1) + "</span>" +
+                        '<h2 class="exam-q-text">' + esc(q.q) + hard + "</h2>" +
+                        "</div>" +
+                        '<div class="exam-opts">' + opts + "</div></article>"
                     );
                 })
                 .join("");

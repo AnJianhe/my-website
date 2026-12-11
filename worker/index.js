@@ -27,7 +27,7 @@ import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
-import { notifyExpiringOrders } from "./rent/notify.js";
+import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { releaseExpiredDevices, reconcileAssignments } from "./rent/lifecycle.js";
 import { EXAM_BASE } from "./exam/config.js";
 
@@ -46,7 +46,7 @@ export default {
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
-			if (!["/rent/api/order", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report"].includes(path)) {
+			if (!["/rent/api/order", "/rent/api/order/find", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report", "/rent/api/backup/create", "/rent/api/backup/upload", "/rent/api/backup/status", "/rent/api/backup/download"].includes(path)) {
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
@@ -205,6 +205,12 @@ export async function scheduled(event, env, ctx) {
 		reconcileAssignments(env)
 			.then((r) => console.log("rent reconcile:", JSON.stringify(r)))
 			.catch((e) => console.error("rent reconcile failed:", e.message)),
+	);
+	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
+	ctx.waitUntil(
+		notifyPendingOrders(env)
+			.then((r) => console.log("rent pending:", JSON.stringify(r)))
+			.catch((e) => console.error("rent pending failed:", e.message)),
 	);
 }
 

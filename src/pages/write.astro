@@ -7,149 +7,416 @@ const seriesOptions = seriesConfig.map((s) => ({ id: s.id, name: s.name }));
 ---
 
 <MainGridLayout title={title} description="登录后可以直接发布文章。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base page-card z-10 px-6 md:px-9 py-7 relative w-full">
-            <div id="writeRoot"><div id="loading" class="text-75 text-sm py-10 text-center">检查登录状态…</div>
+    <div class="card-base writer-card">
+        <div id="writeRoot">
+            <div id="loading" class="writer-loading text-75">检查登录状态…</div>
 
             <div id="editor" class="hidden">
-                <h1 class="page-title text-3xl font-bold text-90 mb-1">写一篇文章</h1>
-                <p class="text-75 mb-6 text-sm">
-                    文章保存后可能立即显示；同步到 GitHub 的时间以实际结果为准。
-                </p>
+                <header class="writer-head">
+                    <p class="writer-eyebrow">文章</p>
+                    <h1 class="writer-title text-90">写一篇文章</h1>
+                    <p class="writer-sub text-75">保存后可能立即显示；同步到 GitHub 的时间以实际结果为准。</p>
+                </header>
 
-                <div class="flex flex-col gap-5 max-w-3xl">
-                    <label class="flex flex-col gap-1.5">
-                        <span class="text-sm text-75">标题</span>
-                        <input id="title" placeholder="取个能让人想点的标题"
-                            class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                <div class="writer-form">
+                    <label class="writer-field">
+                        <span class="writer-label">标题</span>
+                        <input id="title" placeholder="取个能让人想点的标题" class="writer-input writer-input-lead text-90" />
                     </label>
 
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <label class="flex flex-col gap-1.5">
-                            <span class="text-sm text-75">分类</span>
-                            <input id="category" list="cat-list" placeholder="随笔" value="随笔"
-                                class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                            <datalist id="cat-list">
-                                <option value="随笔"></option>
-                                <option value="开发记录"></option>
-                                <option value="教程"></option>
-                            </datalist>
-                        </label>
+                    <section class="writer-group">
+                        <h2 class="writer-group-title text-50">分类与标签</h2>
+                        <div class="writer-grid">
+                            <label class="writer-field">
+                                <span class="writer-label">分类</span>
+                                <input id="category" list="cat-list" placeholder="随笔" value="随笔" class="writer-input text-90" />
+                                <datalist id="cat-list">
+                                    <option value="随笔"></option>
+                                    <option value="开发记录"></option>
+                                    <option value="教程"></option>
+                                </datalist>
+                            </label>
 
-                        <label class="flex flex-col gap-1.5">
-                            <span class="text-sm text-75">标签（逗号分隔，最多 8 个）</span>
-                            <input id="tags" placeholder="随笔, 记录"
-                                class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
+                            <label class="writer-field">
+                                <span class="writer-label">标签（逗号分隔，最多 8 个）</span>
+                                <input id="tags" placeholder="随笔, 记录" class="writer-input text-90" />
+                            </label>
+                        </div>
+                    </section>
+
+                    <section class="writer-group">
+                        <h2 class="writer-group-title text-50">展示</h2>
+                        <div class="writer-stack">
+                            <label class="writer-field">
+                                <span class="writer-label">摘要（留空自动取正文开头）</span>
+                                <input id="description" placeholder="一句话说清这篇讲什么" class="writer-input text-90" />
+                            </label>
+
+                            <label class="writer-field">
+                                <span class="writer-label">封面图 URL（可留空）</span>
+                                <input id="image" placeholder="https://dl.mycathe.com/img/covers/xxx.webp" class="writer-input text-90" />
+                            </label>
+                        </div>
+                    </section>
+
+                    <section class="writer-group">
+                        <h2 class="writer-group-title text-50">合集</h2>
+                        <div class="writer-grid">
+                            <label class="writer-field">
+                                <span class="writer-label">合集（可留空）</span>
+                                <select id="series" class="writer-input text-90">
+                                    <option value="">不归入合集</option>
+                                    {seriesOptions.map((s) => (
+                                        <option value={s.id}>{s.name}</option>
+                                    ))}
+                                </select>
+                            </label>
+
+                            <label class="writer-field">
+                                <span class="writer-label">第几篇（合集内顺序）</span>
+                                <input id="seriesOrder" type="number" min="1" value="1" class="writer-input text-90" />
+                            </label>
+                        </div>
+                    </section>
+
+                    <section class="writer-group">
+                        <h2 class="writer-group-title text-50">正文</h2>
+                        <label class="writer-field">
+                            <span class="writer-label">支持 Markdown</span>
+                            <textarea id="body" rows="20" placeholder="## 小标题&#10;&#10;正文……" class="writer-input writer-textarea font-mono text-90"></textarea>
                         </label>
+                    </section>
+
+                    <div class="writer-actions">
+                        <div class="writer-flags">
+                            <label class="writer-check">
+                                <input id="draft" type="checkbox" />
+                                <span>存为草稿（可能仍可被访问）</span>
+                            </label>
+                            <label class="writer-check">
+                                <input id="pinned" type="checkbox" />
+                                <span>置顶</span>
+                            </label>
+                        </div>
+
+                        <p id="msg" role="status" aria-live="polite"></p>
+
+                        <div class="writer-publish">
+                            <button id="publish" type="button" class="writer-submit">发布</button>
+                            <a href="/p/" class="writer-more">看看已发布的</a>
+                        </div>
                     </div>
-
-                    <label class="flex flex-col gap-1.5">
-                        <span class="text-sm text-75">摘要（留空自动取正文开头）</span>
-                        <input id="description" placeholder="一句话说清这篇讲什么"
-                            class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                    </label>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <label class="flex flex-col gap-1.5">
-                            <span class="text-sm text-75">合集（可留空）</span>
-                            <select id="series" class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)">
-                                <option value="">不归入合集</option>
-                                {seriesOptions.map((s) => (
-                                    <option value={s.id}>{s.name}</option>
-                                ))}
-                            </select>
-                        </label>
-
-                        <label class="flex flex-col gap-1.5">
-                            <span class="text-sm text-75">第几篇（合集内顺序）</span>
-                            <input id="seriesOrder" type="number" min="1" value="1"
-                                class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                        </label>
-                    </div>
-                    <label class="flex flex-col gap-1.5">
-                        <span class="text-sm text-75">封面图 URL（可留空）</span>
-                        <input id="image" placeholder="https://dl.mycathe.com/img/covers/xxx.webp"
-                            class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary)" />
-                    </label>
-
-                    <label class="flex flex-col gap-1.5">
-                        <span class="text-sm text-75">正文（支持 Markdown）</span>
-                        <textarea id="body" rows="20" placeholder="## 小标题&#10;&#10;正文……"
-                            class="btn-regular page-field w-full px-3 py-2.5 rounded-lg text-90 outline-none focus:border-(--primary) font-mono text-sm leading-7"></textarea>
-                    </label>
-
-                    <div class="flex flex-wrap items-center gap-6 text-sm text-75">
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input id="draft" type="checkbox" class="w-4 h-4" />
-                            <span>存为草稿（可能仍可被访问）</span>
-                        </label>
-                        <label class="flex items-center gap-2 cursor-pointer">
-                            <input id="pinned" type="checkbox" class="w-4 h-4" />
-                            <span>置顶</span>
-                        </label>
-                    </div>
-
-                    <div class="flex items-center gap-3">
-                        <button id="publish" type="button"
-                            class="page-action transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
-                            发布
-                        </button>
-                        <a href="/p/" class="text-sm text-75 hover:text-(--primary)">看看已发布的</a>
-                    </div>
-
-                    <p id="msg" class="text-sm min-h-5" role="status" aria-live="polite"></p>
                 </div>
-            </div></div>
+            </div>
         </div>
     </div>
 </MainGridLayout>
 <style>
-    .page-card {
-        padding-block: clamp(1.75rem, 4vw, 2.75rem);
+    /* 字阶：32 / 20 / 16 / 12；组间 40px、组内 14px；颜色只用 primary + 灰阶 + 琥珀 */
+    .writer-card {
+        width: 100%;
+        padding: clamp(1.25rem, 3vw, 2.25rem);
+        border: 1px solid var(--line-divider);
     }
 
-    .page-title {
-        font-size: clamp(1.5rem, 4vw, 1.875rem);
-        line-height: 1.25;
-        letter-spacing: -0.025em;
+    .writer-loading {
+        padding: 3.5rem 0;
+        font-size: 1rem;
+        text-align: center;
     }
 
-    .page-title + p {
-        max-width: 42rem;
-        line-height: 1.7;
+    .writer-head {
+        padding-bottom: 2rem;
+        border-bottom: 1px solid var(--line-divider);
     }
 
-    label > span {
+    .writer-eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0 0 0.75rem;
+        font-size: 0.75rem;
         font-weight: 600;
-        line-height: 1.5;
+        letter-spacing: 0.14em;
+        color: var(--primary);
     }
 
-    .page-field {
+    .writer-eyebrow::before {
+        content: "";
+        width: 1.5rem;
+        height: 2px;
+        border-radius: 2px;
+        background: currentColor;
+    }
+
+    .writer-title {
+        margin: 0;
+        font-size: clamp(1.75rem, 4vw, 2rem);
+        line-height: 1.1;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+    }
+
+    .writer-sub {
+        margin: 0.75rem 0 0;
+        font-size: 1rem;
+        line-height: 1.6;
+        max-width: 42rem;
+    }
+
+    .writer-form {
+        display: flex;
+        flex-direction: column;
+        gap: 2.5rem;
+        max-width: 48rem;
+        padding-top: 2rem;
+    }
+
+    .writer-group {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .writer-group-title {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin: 0 0 0.875rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+    }
+
+    .writer-group-title::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--line-divider);
+    }
+
+    .writer-grid {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 0.875rem;
+    }
+
+    .writer-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 0.875rem;
+    }
+
+    .writer-field {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .writer-label {
+        margin-bottom: 0.375rem;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        color: var(--content-meta);
+    }
+
+    .writer-input {
+        display: block;
+        width: 100%;
         min-height: 2.875rem;
-        border: 1px solid transparent;
-        transition: border-color 0.2s, box-shadow 0.2s;
+        padding: 0 0.875rem;
+        font-size: 1rem;
+        line-height: 1.4;
+        background: color-mix(in srgb, var(--btn-regular-bg) 45%, transparent);
+        border: 1px solid var(--line-color);
+        border-radius: 0.75rem;
+        transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
     }
 
-    .page-field:focus-visible {
+    .writer-input::placeholder {
+        color: color-mix(in srgb, var(--content-meta) 55%, transparent);
+    }
+
+    .writer-input:hover {
+        border-color: color-mix(in srgb, var(--primary) 30%, var(--line-color));
+    }
+
+    .writer-input:focus,
+    .writer-input:focus-visible {
+        outline: none;
         border-color: var(--primary);
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent);
     }
 
-    textarea.page-field { min-height: 18rem; resize: vertical; }
-    input[type="checkbox"] { accent-color: var(--primary); }
-
-    .page-action {
-        min-height: 2.875rem;
+    /* 标题是这一页的入口，字号只提一档到 20px */
+    .writer-input-lead {
+        min-height: 3.25rem;
+        padding: 0 1rem;
+        font-size: 1.25rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
     }
 
-    .page-action:focus-visible, a:focus-visible {
+    .writer-textarea {
+        min-height: 22rem;
+        padding: 0.875rem 1rem;
+        font-size: 1rem;
+        line-height: 1.8;
+        resize: vertical;
+    }
+
+    .writer-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        padding-top: 2rem;
+        border-top: 1px solid var(--line-divider);
+    }
+
+    .writer-flags {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+    }
+
+    .writer-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        min-height: 2.75rem;
+        font-size: 1rem;
+        line-height: 1.4;
+        cursor: pointer;
+    }
+
+    .writer-check input[type="checkbox"] {
+        width: 1.125rem;
+        height: 1.125rem;
+        accent-color: var(--primary);
+    }
+
+    /* JS 会重写 #msg 的 className，所以状态样式必须挂在 id 上 */
+    #msg {
+        display: block;
+        min-height: 1.375rem;
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--content-meta);
+    }
+
+    #msg[class*="--primary"] {
+        color: var(--primary);
+    }
+
+    #msg[class*="text-red"] {
+        padding-left: 0.625rem;
+        color: #b45309;
+        border-left: 3px solid #d97706;
+    }
+
+    :global(.dark) #msg[class*="text-red"] {
+        color: #fbbf24;
+    }
+
+    #msg a {
+        color: inherit;
+        text-underline-offset: 0.2em;
+    }
+
+    .writer-publish {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 1rem 1.5rem;
+    }
+
+    .writer-submit {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 3rem;
+        padding: 0 2rem;
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: #fff;
+        background: var(--primary);
+        border: none;
+        border-radius: 0.75rem;
+        cursor: pointer;
+        box-shadow: 0 14px 28px -18px color-mix(in srgb, var(--primary) 90%, transparent);
+        transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .writer-submit:hover {
+        filter: brightness(1.06);
+    }
+
+    .writer-submit:active {
+        transform: translateY(1px);
+    }
+
+    .writer-submit:focus-visible {
         outline: 2px solid var(--primary);
         outline-offset: 3px;
     }
 
+    .writer-submit:disabled {
+        opacity: 0.6;
+        cursor: progress;
+    }
+
+    .writer-more {
+        font-size: 1rem;
+        color: var(--content-meta);
+        text-decoration: none;
+        border-bottom: 1px dashed var(--line-color);
+    }
+
+    .writer-more:hover {
+        color: var(--primary);
+        border-bottom-color: var(--primary);
+    }
+
+    .writer-more:focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 3px;
+    }
+
+    @media (min-width: 768px) {
+        .writer-grid {
+            grid-template-columns: 1fr 1fr;
+        }
+    }
+
+    @media (max-width: 767px) {
+        .writer-submit {
+            width: 100%;
+        }
+
+        .writer-publish {
+            gap: 0.75rem;
+        }
+
+        .writer-more {
+            margin: 0 auto;
+        }
+    }
+
     @media (max-width: 480px) {
-        .page-card { padding-inline: 1.25rem; }
-        .page-action { padding-inline: 1.25rem; }
-        .page-card a { overflow-wrap: anywhere; }
+        .writer-card {
+            padding: 1.25rem;
+        }
+
+        .writer-textarea {
+            min-height: 18rem;
+        }
+
+        .writer-form {
+            gap: 2rem;
+        }
     }
 </style>

@@ -5,109 +5,151 @@ import RentLayout from "@/layouts/RentLayout.astro";
 <RentLayout title="租赁管理" description="Mac mini 租赁管理后台。" pwa>
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-4 py-5 md:px-9 md:py-7 relative w-full">
-            <div id="rentRoot">
-                <div id="loading" class="text-75 text-sm py-10 text-center">检查权限…</div>
+            <div id="rentRoot" class="rent-admin">
+                <div id="loading" class="rent-loading">检查权限…</div>
 
                 <div id="panel" class="hidden">
-                    <section aria-labelledby="rent-title" class="mb-8">
-                        <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
-                            <h1 id="rent-title" class="text-2xl font-bold text-90 m-0">租赁管理</h1>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <button id="rent-refresh" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm">刷新</button>
-                                <button id="rent-logout" type="button" class="btn-regular px-4 py-2 rounded-lg text-sm">退出登录</button>
+                    <header class="admin-head">
+                        <div class="admin-head-row">
+                            <h1 id="rent-title" class="admin-title">租赁管理</h1>
+                            <div class="admin-head-actions">
+                                <button id="rent-refresh" type="button" class="admin-btn admin-btn--ghost">刷新</button>
+                                <button id="rent-logout" type="button" class="admin-btn admin-btn--ghost">退出登录</button>
                             </div>
                         </div>
-                        <p id="rent-status" role="status" aria-live="polite" class="text-sm text-75 mb-3">正在读取租赁数据…</p>
-                        <div id="rent-credential" class="hidden mb-4 rounded-xl border border-(--line) p-4" role="alert">
-                            <p class="font-bold">设备凭据仅显示一次</p>
-                            <p class="text-sm text-75">请立即安全保存并交付给设备，关闭或离开页面后无法再次查看。不要通过不安全渠道传递。</p>
-                            <textarea id="rent-device-token" readonly rows="3" class="w-full rounded-lg p-2 text-sm" aria-label="设备凭据"></textarea>
-                            <button id="rent-dismiss-token" type="button" class="btn-regular px-3 py-2 rounded-lg text-sm">已安全保存，关闭</button>
+                        <p id="rent-status" role="status" aria-live="polite" class="admin-status">正在读取租赁数据…</p>
+                        <div id="rent-credential" class="hidden admin-credential" role="alert">
+                            <p class="admin-credential-title">设备凭据仅显示一次</p>
+                            <p class="admin-credential-desc">请立即安全保存并交付给设备，关闭或离开页面后无法再次查看。不要通过不安全渠道传递。</p>
+                            <textarea id="rent-device-token" readonly rows="3" class="admin-credential-token" aria-label="设备凭据"></textarea>
+                            <button id="rent-dismiss-token" type="button" class="admin-btn admin-btn--primary admin-btn--block">已安全保存，关闭</button>
                         </div>
-                        <div id="rent-content" class="hidden">
-                            <div id="rent-alerts" class="mb-4"></div>
-                            <div id="rent-device-alerts" class="mb-4"></div>
-                            <div class="flex justify-between items-center gap-3 mb-2"><h3 class="font-bold text-90">设备台账</h3><button id="rent-add-device" type="button" class="btn-regular px-3 py-1 rounded-lg text-sm">新增设备</button></div>
-                            <div class="table-scroll overflow-x-auto mb-4"><table id="rent-device-table" class="admin-table w-full text-sm">
-                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>编号</th><th>配置</th><th>在线状态</th><th>当前客户</th><th>交付</th><th>到期</th><th>操作</th></tr></thead>
-                                <tbody id="rent-devices"></tbody>
-                            </table></div>
-                            <h3 class="font-bold text-90 mb-2">订单</h3>
+                    </header>
+
+                    <div id="rent-content" class="hidden">
+                        <div id="rent-alerts"></div>
+                        <div id="rent-device-alerts"></div>
+
+                        <section class="admin-block" aria-labelledby="admin-h-devices">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
+                                <button id="rent-add-device" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">新增设备</button>
+                            </div>
+                            <div class="table-scroll">
+                                <table id="rent-device-table" class="admin-table">
+                                    <thead><tr><th>编号</th><th>配置</th><th>在线状态</th><th>当前客户</th><th>交付</th><th>到期</th><th>操作</th></tr></thead>
+                                    <tbody id="rent-devices"></tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section class="admin-block" aria-labelledby="admin-h-orders">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-orders" class="admin-block-title">订单</h2>
+                            </div>
+                            <div class="admin-panel">
+                                <div class="rent-toolbar">
+                                    <input id="ordSearch" type="search" placeholder="搜订单号 / 姓名 / 微信 / 邮箱 / 设备号" autocomplete="off" />
+                                    <select id="ordStatus">
+                                        <option value="">全部状态</option>
+                                        <option value="pending">待付款</option>
+                                        <option value="paid">已到账</option>
+                                        <option value="reserved">预定（缺货）</option>
+                                        <option value="expired">已到期</option>
+                                    </select>
+                                    <select id="ordPlan"><option value="">全部套餐</option></select>
+                                    <select id="ordSort">
+                                        <option value="created-desc">下单时间 ↓</option>
+                                        <option value="created-asc">下单时间 ↑</option>
+                                        <option value="amount-desc">金额 ↓</option>
+                                        <option value="expires-asc">到期时间 ↑</option>
+                                    </select>
+                                    <button type="button" id="ordExport" class="admin-btn admin-btn--ghost">导出 CSV</button>
+                                </div>
+                                <div id="ordSummary"></div>
+                            </div>
                             <div id="rent-orders" class="rent-order-list"></div>
-                            <h3 class="font-bold text-90 mb-2 mt-6">优惠码</h3>
-                            <div class="rounded-xl border border-(--line) p-4 mb-3">
-                                <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
-                                    <label class="flex flex-col gap-1">
-                                        <span class="text-xs text-75">类型</span>
-                                        <select id="promo-kind" class="btn-regular px-2 py-1.5 rounded-lg text-sm">
+                        </section>
+
+                        <section class="admin-block" aria-labelledby="admin-h-promo">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-promo" class="admin-block-title">优惠码</h2>
+                            </div>
+                            <div class="admin-panel">
+                                <div class="promo-form">
+                                    <label class="rent-field">
+                                        <span>类型</span>
+                                        <select id="promo-kind">
                                             <option value="fixed">固定金额</option>
                                             <option value="percent">百分比</option>
                                         </select>
                                     </label>
-                                    <label class="flex flex-col gap-1">
-                                        <span class="text-xs text-75">面额</span>
-                                        <input id="promo-value" type="number" min="1" value="99" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    <label class="rent-field">
+                                        <span>面额</span>
+                                        <input id="promo-value" type="number" min="1" value="99" />
                                     </label>
-                                    <label class="flex flex-col gap-1">
-                                        <span class="text-xs text-75">可用次数</span>
-                                        <input id="promo-uses" type="number" min="1" value="1" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    <label class="rent-field">
+                                        <span>可用次数</span>
+                                        <input id="promo-uses" type="number" min="1" value="1" />
                                     </label>
-                                    <label class="flex flex-col gap-1">
-                                        <span class="text-xs text-75">前缀</span>
-                                        <input id="promo-prefix" value="XMAS" maxlength="6" class="btn-regular px-2 py-1.5 rounded-lg text-sm" />
+                                    <label class="rent-field">
+                                        <span>前缀</span>
+                                        <input id="promo-prefix" value="XMAS" maxlength="6" />
                                     </label>
-                                    <button id="promo-create" type="button" class="btn-regular px-3 py-2 rounded-lg text-sm">生成优惠码</button>
+                                    <button id="promo-create" type="button" class="admin-btn admin-btn--primary">生成优惠码</button>
                                 </div>
-                                <p id="promo-msg" class="text-sm mt-2 min-h-4" role="status" aria-live="polite"></p>
+                                <p id="promo-msg" role="status" aria-live="polite"></p>
                             </div>
-                            <div class="table-scroll overflow-x-auto mb-4"><table class="admin-table w-full text-sm">
-                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>优惠码</th><th>优惠</th><th>已用</th><th>状态</th><th>操作</th></tr></thead>
-                                <tbody id="promo-list"></tbody>
-                            </table></div>
-                            <div id="rent-stats-section">
-                                <h3 class="font-bold text-90 mb-2 mt-6">租赁转化</h3>
-                                <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
-                                <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
+                            <div class="table-scroll">
+                                <table class="admin-table promo-table">
+                                    <thead><tr><th>优惠码</th><th>优惠</th><th>已用</th><th>状态</th><th>操作</th></tr></thead>
+                                    <tbody id="promo-list"></tbody>
+                                </table>
                             </div>
-                        </div>
+                        </section>
 
-                        <!-- 交付绑定对话框 -->
-                        <dialog id="bind-dialog" class="rent-dialog">
-                            <form method="dialog">
-                                <h3 class="text-lg font-bold text-90 mb-3">交付绑定</h3>
+                        <section id="rent-stats-section" class="admin-block" aria-labelledby="admin-h-stats">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-stats" class="admin-block-title">租赁转化</h2>
+                            </div>
+                            <p class="admin-note">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
+                            <div id="rent-funnel" class="admin-funnel" role="status">正在读取转化数据…</div>
+                        </section>
+                    </div>
 
-                                <label class="flex flex-col gap-1 mb-3">
-                                    <span class="text-sm text-75">设备编号（6–64 位字母/数字/下划线/横线）</span>
-                                    <input id="bind-device" class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none"
-                                        placeholder="mini-01" autocomplete="off" />
-                                </label>
+                    <!-- 交付绑定对话框 -->
+                    <dialog id="bind-dialog" class="rent-dialog">
+                        <form method="dialog">
+                            <h3 class="rent-dialog-title">交付绑定</h3>
 
-                                <label class="flex flex-col gap-1 mb-2">
-                                    <span class="text-sm text-75">实际交付时间</span>
-                                    <input id="bind-time" type="datetime-local" step="60"
-                                        class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none" />
-                                </label>
+                            <label class="rent-field">
+                                <span>设备编号（6–64 位字母/数字/下划线/横线）</span>
+                                <input id="bind-device" placeholder="mini-01" autocomplete="off" />
+                            </label>
 
-                                <div class="flex flex-wrap gap-2 mb-3">
-                                    <button type="button" id="bind-now" class="btn-regular px-3 py-1.5 rounded-lg text-sm">现在</button>
-                                    <button type="button" id="bind-today-9" class="btn-regular px-3 py-1.5 rounded-lg text-sm">今天 09:00</button>
-                                </div>
+                            <label class="rent-field">
+                                <span>实际交付时间</span>
+                                <input id="bind-time" type="datetime-local" step="60" />
+                            </label>
 
-                                <label id="bind-months-wrap" class="flex flex-col gap-1 mb-3 hidden">
-                                    <span class="text-sm text-75">自定义租期（月，1–36）</span>
-                                    <input id="bind-months" type="number" min="1" max="36" value="1"
-                                        class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none" />
-                                </label>
+                            <div class="rent-dialog-quick">
+                                <button type="button" id="bind-now" class="admin-btn admin-btn--ghost admin-btn--sm">现在</button>
+                                <button type="button" id="bind-today-9" class="admin-btn admin-btn--ghost admin-btn--sm">今天 09:00</button>
+                            </div>
 
-                                <p id="bind-msg" class="text-sm min-h-5 mb-2" role="status" aria-live="polite"></p>
+                            <label id="bind-months-wrap" class="rent-field hidden">
+                                <span>自定义租期（月，1–36）</span>
+                                <input id="bind-months" type="number" min="1" max="36" value="1" />
+                            </label>
 
-                                <div class="flex gap-2 justify-end">
-                                    <button value="cancel" class="btn-regular px-4 py-2 rounded-lg text-sm">取消</button>
-                                    <button value="ok" id="bind-ok" class="transition px-4 py-2 rounded-lg bg-(--primary) text-white font-semibold text-sm hover:opacity-90">确认绑定</button>
-                                </div>
-                            </form>
-                        </dialog>
-                    </section>
+                            <p id="bind-msg" role="status" aria-live="polite"></p>
+
+                            <div class="rent-dialog-actions">
+                                <button value="cancel" class="admin-btn admin-btn--ghost">取消</button>
+                                <button value="ok" id="bind-ok" class="admin-btn admin-btn--primary">确认绑定</button>
+                            </div>
+                        </form>
+                    </dialog>
                 </div>
             </div>
         </div>
@@ -128,201 +170,881 @@ import RentLayout from "@/layouts/RentLayout.astro";
 </RentLayout>
 
 <style>
-    /* ===== 桌面（≥768px）：保持原有表格 ===== */
-    :global(.table-scroll) { border: 1px solid var(--line); border-radius: 0.75rem; }
-    :global(.admin-table) { min-width: 28rem; }
-    :global(.admin-table th) { padding: 0.75rem 1rem; white-space: nowrap; }
-    :global(.admin-table td) { padding: 0.75rem 1rem; vertical-align: middle; }
-    :global(.rent-actions) { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+    /* ==================================================================
+       租赁后台 · 视觉层级
+       只改样式与包裹结构，id / data-action / 渲染逻辑一律不动。
 
-    /* ===== 手机（<768px）：表格重排成卡片 =====
-       思路：JS 只渲染一份语义化 <tr>/<td>（和桌面完全同一份数据、同一套逻辑），
-       CSS 在窄屏把 table/tr/td 改成块级卡片，列名用 ::before 按「第几列」补上。
-       注意：下面的列名与 JS 渲染顺序一一对应（设备 7 列 / 订单 7 列 / 转化 5 列），
-       以后改列顺序时同步改这里。 */
+       扫读设计（F 型路径）：
+       1) 页面标题 24px → 区块标题 18px，且每个区块标题下压一条通栏细线，
+          区块之间再空 32px，于是「设备台账 / 订单 / 优惠码 / 转化」断成四段。
+       2) 每段第一眼必须落在锚点上：订单卡的订单号 + 金额（18px 深色），
+          汇总条的两个金额（18px 等宽数字），其余信息一律 14px 正文 / 12px 灰。
+       3) 字号只留四档 24 / 18 / 14 / 12；间距只用 4 的倍数；
+          彩色只出现在三处——卡片状态条、状态徽章、告警条，其余全是中性墨阶。
+       ================================================================== */
+
+    :global(.rent-admin) {
+        /* 字号四档（相邻对比 ≥1.25，手机上最小 12px） */
+        --ft-1: 1.5rem;   /* 24 页面标题 */
+        --ft-2: 1.125rem; /* 18 区块标题 / 订单号 / 金额 / 汇总数字 */
+        --ft-3: 0.875rem; /* 14 正文值 / 表格 / 按钮 */
+        --ft-4: 0.75rem;  /* 12 标签 / 时间 / 徽章 / 说明 */
+
+        /* 间距刻度：4 的倍数，组内 8/12，组间 24/32 */
+        --s-1: 0.25rem;
+        --s-2: 0.5rem;
+        --s-3: 0.75rem;
+        --s-4: 1rem;
+        --s-5: 1.5rem;
+        --s-6: 2rem;
+
+        /* 圆角三档 */
+        --r-card: 0.875rem;
+        --r-inner: 0.625rem;
+        --r-btn: 0.5rem;
+
+        /* 中性墨阶：正文只用这四级，浓淡就是层级 */
+        --ink-1: var(--deep-text);
+        --ink-2: #39424f;
+        --ink-3: #5f6b7a;
+        --ink-4: #8a94a3;
+
+        --hairline: var(--line-color);
+        --surface-card: #fff;
+        --surface-sunken: #f6f8fb;
+        --accent-solid: oklch(0.5 0.13 var(--hue));
+
+        /* 状态色：默认中性，按 data-status 覆写；只用于色条 + 徽章 */
+        --st-bar: var(--line-color);
+        --st-ink: #5f6b7a;
+        --st-soft: transparent;
+        --st-line: var(--line-color);
+
+        color: var(--ink-2);
+        font-size: var(--ft-3);
+        line-height: 1.5;
+        -webkit-text-size-adjust: 100%;
+    }
+
+    @media (min-width: 768px) {
+        :global(.rent-admin) { --ft-1: 1.75rem; }
+    }
+
+    /* ---------- 通用按钮：40px 起，手机点得准 ---------- */
+    :global(.admin-btn) {
+        appearance: none;
+        -webkit-appearance: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--s-1);
+        min-height: 2.5rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-3);
+        font-weight: 600;
+        line-height: 1.1;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    :global(.admin-btn:active) { background: var(--surface-sunken); }
+    :global(.admin-btn:disabled) { opacity: 0.55; cursor: progress; }
+    :global(.admin-btn--sm) { min-height: 2.5rem; padding: 0 var(--s-3); font-size: var(--ft-4); }
+    :global(.admin-btn--primary) {
+        background: var(--accent-solid);
+        border-color: transparent;
+        color: #fff;
+        font-weight: 700;
+    }
+    :global(.admin-btn--primary:active) { opacity: 0.88; }
+    :global(.admin-btn--block) { display: flex; width: 100%; }
+
+    :global(.rent-admin button:focus-visible),
+    :global(.rent-admin input:focus-visible),
+    :global(.rent-admin select:focus-visible),
+    :global(.rent-admin textarea:focus-visible) {
+        outline: 2px solid var(--accent-solid);
+        outline-offset: 2px;
+    }
+
+    /* ---------- 加载 / 页头 ---------- */
+    :global(.rent-loading) {
+        padding: var(--s-6) 0;
+        text-align: center;
+        color: var(--ink-3);
+        font-size: var(--ft-4);
+    }
+
+    :global(.admin-head) {
+        padding-bottom: var(--s-4);
+        border-bottom: 1px solid var(--hairline);
+    }
+    :global(.admin-head-row) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s-3);
+    }
+    :global(.admin-title) {
+        margin: 0;
+        font-size: var(--ft-1);
+        font-weight: 750;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        color: var(--ink-1);
+    }
+    :global(.admin-head-actions) { display: flex; gap: var(--s-2); }
+    :global(.admin-status) {
+        margin: var(--s-2) 0 0;
+        font-size: var(--ft-4);
+        line-height: 1.5;
+        color: var(--ink-3);
+    }
+
+    /* ---------- 一次性设备凭据：全页唯一的「先看你」块 ---------- */
+    :global(.admin-credential) {
+        margin-top: var(--s-3);
+        padding: var(--s-3);
+        border: 1px solid rgba(232, 163, 61, 0.45);
+        border-left: 4px solid #e8a33d;
+        border-radius: var(--r-inner);
+        background: rgba(232, 163, 61, 0.08);
+    }
+    :global(.admin-credential > * + *) { margin-top: var(--s-2); }
+    :global(.admin-credential-title) {
+        margin: 0;
+        font-size: var(--ft-3);
+        font-weight: 700;
+        color: #8a5a14;
+    }
+    :global(.admin-credential-desc) {
+        margin: 0;
+        font-size: var(--ft-4);
+        line-height: 1.55;
+        color: var(--ink-3);
+    }
+    :global(.admin-credential-token) {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 4.5rem;
+        padding: var(--s-2);
+        border: 1px solid rgba(232, 163, 61, 0.45);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-1);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: var(--ft-4);
+        line-height: 1.5;
+        resize: vertical;
+    }
+
+    /* ---------- 区块骨架：标题 + 通栏细线 + 32px 空档 ---------- */
+    :global(.admin-block) { margin-top: var(--s-5); }
+    @media (min-width: 768px) {
+        :global(.admin-block) { margin-top: var(--s-6); }
+    }
+    :global(.admin-block-head) {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--s-3);
+        padding-bottom: var(--s-2);
+        margin-bottom: var(--s-3);
+        border-bottom: 1px solid var(--hairline);
+    }
+    :global(.admin-block-title) {
+        margin: 0;
+        font-size: var(--ft-2);
+        font-weight: 750;
+        line-height: 1.25;
+        letter-spacing: -0.01em;
+        color: var(--ink-1);
+    }
+    :global(.admin-panel) {
+        padding: var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-inner);
+        background: var(--surface-sunken);
+    }
+
+    /* ---------- 订单工具栏：搜索独占一行，其余两列 ---------- */
+    :global(.rent-toolbar) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--s-2);
+    }
+    :global(.rent-toolbar input),
+    :global(.rent-toolbar select),
+    :global(.rent-toolbar button) {
+        width: 100%;
+        min-width: 0;
+        min-height: 2.5rem;
+        padding: 0 var(--s-2);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-3);
+    }
+    :global(.rent-toolbar input) { grid-column: 1 / -1; }
+    :global(.rent-toolbar input::placeholder) { color: var(--ink-4); }
+    :global(.rent-toolbar button) { font-weight: 700; cursor: pointer; }
+    @media (min-width: 640px) {
+        :global(.rent-toolbar) {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: var(--s-2);
+        }
+        :global(.rent-toolbar input) { flex: 1 1 14rem; width: auto; }
+        :global(.rent-toolbar select) { flex: 0 1 auto; width: auto; }
+        :global(.rent-toolbar button) { flex: 0 0 auto; width: auto; }
+        /* 一行放不下时，导出按钮换行后自动靠右，不会孤零零贴左边 */
+        :global(.rent-toolbar #ordExport) { margin-left: auto; }
+    }
+
+    /* ---------- 汇总条：两个金额是全页最该跳出来的数字 ---------- */
+    :global(#ordSummary) { margin-top: var(--s-3); }
+    :global(#ordSummary > div) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        margin: 0;
+        padding: var(--s-3) 0 0;
+        border: 0;
+        border-top: 1px solid var(--hairline);
+        background: none;
+        font-size: var(--ft-4);
+        line-height: 1.4;
+    }
+    :global(#ordSummary > div > span) {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        color: var(--ink-3);
+    }
+    :global(#ordSummary > div > span:nth-child(1)) {
+        padding-right: var(--s-3);
+        border-right: 1px solid var(--hairline);
+    }
+    :global(#ordSummary > div > span:nth-child(2)) { padding-left: var(--s-3); }
+    /* 超 24 小时未付款：语气最重的一行，单独占满整条并给一点底色 */
+    :global(#ordSummary > div > span:nth-child(n + 3)) {
+        grid-column: 1 / -1;
+        margin-top: var(--s-2);
+        padding: var(--s-2) var(--s-3);
+        border-radius: var(--r-btn);
+        background: rgba(232, 163, 61, 0.12);
+        color: #8a5a14 !important;
+        font-size: var(--ft-4);
+        font-weight: 700;
+    }
+    :global(#ordSummary b) {
+        font-size: var(--ft-2);
+        font-weight: 800;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-1);
+    }
+
+    /* ---------- 订单列表：每单一张卡，卡与卡之间 16px ---------- */
+    :global(.rent-order-list) {
+        display: grid;
+        gap: var(--s-4);
+        margin-top: var(--s-4);
+    }
+    @media (min-width: 1180px) {
+        :global(.rent-order-list) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    :global(.order-card) {
+        --st-bar: var(--line-color);
+        --st-ink: #5f6b7a;
+        --st-soft: transparent;
+        --st-line: var(--line-color);
+        display: flex;
+        flex-direction: column;
+        gap: var(--s-3);
+        padding: var(--s-4);
+        border: 1px solid var(--hairline);
+        border-left: 5px solid var(--st-bar);
+        border-radius: var(--r-card);
+        background: linear-gradient(100deg, var(--st-soft) 0%, var(--surface-card) 42%);
+        box-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 1px rgba(16, 24, 40, 0.03);
+    }
+    :global(.order-card[data-status="pending"]) {
+        --st-bar: #e8a33d;
+        --st-ink: #8a5a14;
+        --st-soft: rgba(232, 163, 61, 0.1);
+        --st-line: rgba(232, 163, 61, 0.45);
+    }
+    :global(.order-card[data-status="paid"]) {
+        --st-bar: #38b48b;
+        --st-ink: #16704f;
+        --st-soft: rgba(56, 180, 139, 0.1);
+        --st-line: rgba(56, 180, 139, 0.45);
+    }
+    :global(.order-card[data-status="reserved"]) {
+        --st-bar: #5b8dd6;
+        --st-ink: #2c5b9e;
+        --st-soft: rgba(91, 141, 214, 0.1);
+        --st-line: rgba(91, 141, 214, 0.45);
+    }
+    :global(.order-card.is-test) { opacity: 0.72; }
+
+    /* 一级：订单号 + 状态徽章 */
+    :global(.order-card .oc-head) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--s-2);
+    }
+    :global(.order-card .oc-id) {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: var(--ft-2);
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        color: var(--ink-1);
+        overflow-wrap: anywhere;
+    }
+    :global(.oc-badge) {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        font-size: var(--ft-4);
+        font-weight: 700;
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+    :global(.order-card .oc-badge) {
+        border-color: var(--st-line);
+        background: var(--st-soft);
+        color: var(--st-ink);
+    }
+    :global(.order-card .oc-badge.oc-test) {
+        border-color: var(--hairline);
+        background: transparent;
+        color: var(--ink-4);
+        font-weight: 600;
+    }
+
+    /* 二级：客户 · 联系方式（左） / 金额（右，等宽数字） */
+    :global(.order-card .oc-lead) {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--s-3);
+    }
+    :global(.order-card .oc-who) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0 var(--s-2);
+        min-width: 0;
+    }
+    :global(.order-card .oc-name) {
+        font-size: var(--ft-3);
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    :global(.order-card .oc-contact) {
+        font-size: var(--ft-4);
+        color: var(--ink-3);
+        overflow-wrap: anywhere;
+    }
+    :global(.order-card .oc-money) {
+        flex: 0 0 auto;
+        text-align: right;
+        font-size: var(--ft-2);
+        font-weight: 750;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+        font-variant-numeric: tabular-nums;
+        color: var(--ink-1);
+    }
+    :global(.order-card .oc-off) {
+        display: block;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        letter-spacing: 0;
+        color: var(--ink-3);
+    }
+
+    /* 三级：细节。两列「小标签 + 值」，邮箱 / 下单 / 备注通栏 */
+    :global(.order-card .oc-meta) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--s-2) var(--s-3);
+        margin: 0;
+        padding: var(--s-3) 0 0;
+        border-top: 1px dashed var(--hairline);
+    }
+    :global(.order-card .oc-meta-row) {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+    }
+    :global(.order-card .oc-meta-row--wide) { grid-column: 1 / -1; }
+    :global(.order-card .oc-meta dt) {
+        font-size: var(--ft-4);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--ink-4);
+    }
+    :global(.order-card .oc-meta dd) {
+        margin: 0;
+        font-size: var(--ft-3);
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+    }
+
+    /* UU 凭据：中性底，只有凭据值用深色等宽，避免卡片里再铺一块彩色 */
+    :global(.order-card .oc-uu) {
+        padding: var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-inner);
+        background: var(--surface-sunken);
+        font-size: var(--ft-4);
+        line-height: 1.6;
+        color: var(--ink-3);
+    }
+    :global(.order-card .oc-uu .k) { font-weight: 600; color: var(--ink-4); }
+    :global(.order-card .oc-uu .v) {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: var(--ft-3);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        color: var(--ink-1);
+        overflow-wrap: anywhere;
+    }
+    :global(.order-card .oc-uu button) {
+        min-height: 2.5rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        cursor: pointer;
+    }
+    :global(.order-card .oc-uu button:active) { background: rgba(0, 0, 0, 0.03); }
+    :global(.order-card .oc-uu.missing) {
+        border-style: dashed;
+        background: transparent;
+        color: var(--ink-4);
+    }
+
+    /* 操作层：细线之上单独一层，不跟信息抢视线 */
+    :global(.order-card .oc-actions) {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr));
+        gap: var(--s-2);
+        margin-top: auto;
+        padding-top: var(--s-3);
+        border-top: 1px solid var(--hairline);
+    }
+    :global(.order-card .oc-actions button) {
+        min-height: 2.5rem;
+        padding: 0 var(--s-2);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        line-height: 1.1;
+        cursor: pointer;
+    }
+    :global(.order-card .oc-actions button:active) { background: var(--surface-sunken); }
+    :global(.order-card .oc-actions button:disabled) { opacity: 0.5; cursor: progress; }
+    :global(.order-card .oc-actions button.primary) {
+        background: var(--accent-solid);
+        border-color: transparent;
+        color: #fff;
+        font-weight: 700;
+    }
+    :global(.order-card .oc-actions button[data-action="delete"]) {
+        border-color: rgba(209, 73, 91, 0.35);
+        background: rgba(209, 73, 91, 0.06);
+        color: #a52f3f;
+    }
+
+    :global(.rent-empty) {
+        margin-top: var(--s-4);
+        padding: var(--s-6) var(--s-4);
+        border: 1px dashed var(--hairline);
+        border-radius: var(--r-card);
+        text-align: center;
+        color: var(--ink-3);
+        font-size: var(--ft-3);
+    }
+
+    /* ---------- 顶部提示：72 小时到期（琥珀） / 设备异常（红） ---------- */
+    :global(#rent-alerts) { margin-top: var(--s-4); }
+    :global(#rent-alerts p) { margin: 0; }
+    :global(#rent-alerts p.text-red-400) {
+        padding: var(--s-2) var(--s-3);
+        border-left: 4px solid #e8a33d;
+        border-radius: var(--r-btn);
+        background: rgba(232, 163, 61, 0.1);
+        color: #8a5a14;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        line-height: 1.55;
+    }
+    :global(#rent-alerts p.text-75) {
+        color: var(--ink-4);
+        font-size: var(--ft-4);
+    }
+
+    :global(#rent-device-alerts) { margin-top: var(--s-3); }
+    :global(#rent-device-alerts:empty) { display: none; }
+    :global(#rent-device-alerts > div) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--s-2);
+        padding: var(--s-3);
+        border: 0;
+        border-left: 4px solid #d1495b;
+        border-radius: var(--r-inner);
+        background: rgba(209, 73, 91, 0.07);
+    }
+    :global(#rent-device-alerts p) {
+        margin: 0 0 var(--s-1);
+        font-size: var(--ft-3);
+        font-weight: 700;
+    }
+    :global(#rent-device-alerts > div > div) {
+        font-size: var(--ft-3);
+        line-height: 1.55;
+        color: var(--ink-2);
+    }
+    :global(#rent-device-alerts > div > div .text-75) {
+        font-size: var(--ft-4);
+        color: var(--ink-3);
+    }
+
+    /* ---------- 表格（桌面）：表头小字，表体 14px ---------- */
+    :global(.table-scroll) {
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-inner);
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+    :global(.admin-table) {
+        width: 100%;
+        min-width: 34rem;
+        border-collapse: collapse;
+        font-size: var(--ft-3);
+    }
+    :global(.admin-table th) {
+        padding: var(--s-2) var(--s-3);
+        background: var(--surface-sunken);
+        border-bottom: 1px solid var(--hairline);
+        font-size: var(--ft-4);
+        font-weight: 600;
+        text-align: left;
+        white-space: nowrap;
+        color: var(--ink-3);
+    }
+    :global(.admin-table td) {
+        padding: var(--s-3);
+        border-bottom: 1px solid var(--hairline);
+        vertical-align: top;
+        color: var(--ink-2);
+    }
+    :global(.admin-table tbody tr:last-child td) { border-bottom: 0; }
+    @media (hover: hover) {
+        :global(.admin-table tbody tr:hover td) { background: rgba(16, 24, 40, 0.018); }
+    }
+    :global(.admin-table button) {
+        min-height: 2.5rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+    :global(#rent-device-table td:first-child) {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    :global(.promo-table td:first-child:not([colspan])) {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    :global(.promo-table td:first-child b) { font-weight: 700; }
+
+    /* ---------- 优惠码表单 ---------- */
+    :global(.promo-form) {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--s-2);
+        align-items: end;
+    }
+    :global(.rent-field) {
+        display: flex;
+        flex-direction: column;
+        gap: var(--s-1);
+        min-width: 0;
+    }
+    :global(.rent-field > span) {
+        font-size: var(--ft-4);
+        font-weight: 600;
+        line-height: 1.45;
+        color: var(--ink-3);
+    }
+    :global(.rent-field input),
+    :global(.rent-field select) {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 2.5rem;
+        padding: 0 var(--s-2);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-1);
+        font-family: inherit;
+        font-size: var(--ft-3);
+    }
+    :global(.promo-form > button) { grid-column: 1 / -1; }
+    @media (min-width: 768px) {
+        :global(.promo-form) { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; }
+        :global(.promo-form > button) { grid-column: auto; }
+    }
+    :global(#promo-msg) {
+        margin: var(--s-2) 0 0;
+        min-height: 1.25rem;
+        font-size: var(--ft-4);
+        line-height: 1.5;
+    }
+
+    /* ---------- 说明 / 转化 ---------- */
+    :global(.admin-note) {
+        margin: 0 0 var(--s-2);
+        font-size: var(--ft-4);
+        line-height: 1.55;
+        color: var(--ink-4);
+    }
+    :global(.admin-funnel) {
+        font-size: var(--ft-4);
+        color: var(--ink-3);
+    }
+    :global(.admin-funnel .table-scroll) { margin-top: var(--s-2); }
+
+    /* ---------- 交付绑定对话框 ---------- */
+    :global(.rent-dialog) {
+        width: min(30rem, calc(100vw - 2rem));
+        max-width: none;
+        max-height: calc(100vh - 2rem);
+        margin: auto;
+        padding: var(--s-4);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-card);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        box-shadow: 0 24px 48px -12px rgba(16, 24, 40, 0.28);
+    }
+    :global(.rent-dialog::backdrop) { background: rgba(15, 23, 42, 0.45); }
+    :global(.rent-dialog-title) {
+        margin: 0 0 var(--s-3);
+        font-size: var(--ft-2);
+        font-weight: 750;
+        color: var(--ink-1);
+    }
+    :global(.rent-dialog .rent-field) { margin-bottom: var(--s-3); }
+    /* 这个 label 会被 JS 用 .hidden 开关，必须让 .hidden 继续生效 */
+    :global(#bind-months-wrap.hidden) { display: none; }
+    :global(.rent-dialog .rent-field > span) {
+        font-size: var(--ft-4);
+        font-weight: 600;
+        line-height: 1.45;
+        color: var(--ink-3);
+    }
+    :global(.rent-dialog .rent-field input) {
+        min-height: 2.75rem;
+        padding: 0 var(--s-3);
+        font-size: var(--ft-3);
+    }
+    :global(.rent-dialog-quick) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2);
+        margin: 0 0 var(--s-3);
+    }
+    :global(#bind-msg) {
+        margin: 0 0 var(--s-2);
+        min-height: 1.25rem;
+        font-size: var(--ft-4);
+        line-height: 1.5;
+    }
+    /* JS 会换成 text-red-400 表示出错，那种情况把颜色让回给工具类 */
+    :global(#bind-msg:not(.text-red-400)) { color: var(--ink-3); }
+    :global(.rent-dialog-actions) {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--s-2);
+        margin-top: var(--s-2);
+    }
+    :global(.rent-dialog-actions > button) { flex: 1 1 0; }
+    @media (min-width: 480px) {
+        :global(.rent-dialog-actions > button) { flex: 0 0 auto; min-width: 6rem; }
+    }
+
+    /* ==================================================================
+       手机（<768px）：表格重排成卡片，字号最小 12px，按钮最小 40px
+       注意：下面的列名与 JS 渲染顺序一一对应（设备 7 列 / 优惠码 5 列 /
+       转化 5 列），调整列顺序时要同步改这里。
+       ================================================================== */
     @media (max-width: 767.98px) {
-        /* 不再需要横向滚动，卡片自己撑满宽度 */
-        :global(.table-scroll) { border: 0; border-radius: 0; overflow: visible; }
-
-        :global(.admin-table) { min-width: 0; display: block; }
-        /* 表头在卡片布局中没有意义，但保留给读屏/无障碍 */
+        :global(.table-scroll) {
+            border: 0;
+            border-radius: 0;
+            overflow: visible;
+        }
+        :global(.admin-table) { display: block; min-width: 0; }
         :global(.admin-table thead) {
             position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
             overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
         }
-        :global(.admin-table tbody), :global(.admin-table tr) { display: block; }
+        :global(.admin-table tbody) { display: block; }
         :global(.admin-table tbody tr) {
-            display: flex; flex-direction: column; gap: 0.375rem;
-            margin-bottom: 0.75rem; padding: 0.75rem 0.875rem;
-            border: 1px solid var(--line-color); border-radius: 0.75rem;
-            background: var(--card-bg); box-shadow: 0 1px 2px rgb(0 0 0 / 0.03);
+            display: flex;
+            flex-direction: column;
+            gap: var(--s-2);
+            margin-bottom: var(--s-3);
+            padding: var(--s-3);
+            border: 1px solid var(--hairline);
+            border-radius: var(--r-card);
+            background: var(--surface-card);
+            box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
         }
         :global(.admin-table tbody tr:last-child) { margin-bottom: 0; }
+        /* 单元格：「标签在左、值在右」。值这一侧可能是多行（设备状态里就有 <br>），
+           所以标签用绝对定位、整块值统一缩进，多行也能对齐成一列。 */
         :global(.admin-table td) {
-            display: grid; grid-template-columns: 5.25rem minmax(0, 1fr); gap: 0.5rem;
-            align-items: start; padding: 0; border: 0; line-height: 1.45;
+            position: relative;
+            display: block;
+            padding: 0 0 0 calc(4.5rem + var(--s-2));
+            border: 0;
+            line-height: 1.5;
             overflow-wrap: anywhere;
+            background: none;
         }
-        /* 统一的「标签：值」标签样式 */
-        :global(#rent-device-table td::before),
-        :global(#rent-order-table td::before),
-        :global(#rent-funnel .admin-table td::before) {
-            color: var(--content-meta); font-size: 0.8125rem; font-weight: 500;
-            white-space: nowrap; padding-top: 0.0625rem;
+        /* 统一的「标签」样式 */
+        :global(.admin-table td::before) {
+            content: "";
+            position: absolute;
+            left: 0;
+            top: 1px;
+            width: 4.5rem;
+            padding: 0;
+            color: var(--ink-4);
+            font-size: var(--ft-4);
+            font-weight: 600;
+            line-height: 1.5;
+            white-space: nowrap;
         }
 
-        /* 设备卡片列名：编号 / 配置 / 在线状态 / 当前客户 / 交付 / 到期（第 7 列是操作按钮） */
+        /* 设备台账：编号 / 配置 / 在线状态 / 当前客户 / 交付 / 到期（第 7 列是按钮） */
         :global(#rent-device-table td:nth-child(1)::before) { content: "编号"; }
         :global(#rent-device-table td:nth-child(2)::before) { content: "配置"; }
         :global(#rent-device-table td:nth-child(3)::before) { content: "在线状态"; }
         :global(#rent-device-table td:nth-child(4)::before) { content: "当前客户"; }
         :global(#rent-device-table td:nth-child(5)::before) { content: "交付"; }
         :global(#rent-device-table td:nth-child(6)::before) { content: "到期"; }
-
-        /* 订单卡片列名：订单 / 客户 / 租期 / 状态 / 设备与到期 / 备注（第 7 列是操作按钮） */
-        :global(#rent-order-table td:nth-child(1)::before) { content: "订单"; }
-        :global(#rent-order-table td:nth-child(2)::before) { content: "客户"; }
-        :global(#rent-order-table td:nth-child(3)::before) { content: "租期"; }
-        :global(#rent-order-table td:nth-child(4)::before) { content: "状态"; }
-        :global(#rent-order-table td:nth-child(5)::before) { content: "设备 / 到期"; }
-        :global(#rent-order-table td:nth-child(6)::before) { content: "备注"; }
-
-        /* 操作行：独占整行，加一条分隔线，不放列名 */
-        :global(#rent-device-table td:nth-child(7)),
-        :global(#rent-order-table td:nth-child(7)) {
-            display: block; margin-top: 0.125rem; padding-top: 0.625rem;
-            border-top: 1px dashed var(--line-color);
+        :global(#rent-device-table td:nth-child(7)) {
+            display: block;
+            margin-top: var(--s-1);
+            padding: var(--s-2) 0 0;
+            border-top: 1px dashed var(--hairline);
         }
-        :global(#rent-device-table td:nth-child(7)::before),
-        :global(#rent-order-table td:nth-child(7)::before) { content: none; }
-        :global(#rent-device-table td:nth-child(1)) { font-weight: 600; }
-        :global(#rent-order-table td:nth-child(1)) { font-weight: 600; }
-
-        /* 手指点得准：所有表内按钮 ≥ 44px 高 */
-        :global(#rent-device-table button),
-        :global(#rent-order-table button) {
-            appearance: none; -webkit-appearance: none;
-            min-height: 2.75rem; min-width: 2.75rem;
-            padding: 0.5rem 0.75rem; border: 0; border-radius: 0.5rem;
-            background: var(--btn-regular-bg); color: var(--btn-content);
-            font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer;
-        }
-        :global(#rent-device-table button:active),
-        :global(#rent-order-table button:active) { background: var(--btn-regular-bg-hover); }
-        :global(#rent-device-table button:disabled),
-        :global(#rent-order-table button:disabled) { opacity: 0.55; cursor: progress; }
+        :global(#rent-device-table td:nth-child(7)::before) { content: none; }
         :global(#rent-device-table td:nth-child(7) button) { width: 100%; }
-        :global(#rent-order-table .rent-actions) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-        :global(#rent-order-table .rent-actions button) { flex: 1 1 7.5rem; }
 
-        /* ---------- 订单卡片 ---------- */
-        :global(.rent-order-list) { display: grid; gap: 1.1rem; }
-        @media (min-width: 1180px) {
-            :global(.rent-order-list) { grid-template-columns: 1fr 1fr; }
+        /* 优惠码：优惠码 / 优惠 / 已用 / 状态（第 5 列是按钮） */
+        :global(.promo-table td:nth-child(1)::before) { content: "优惠码"; }
+        :global(.promo-table td:nth-child(2)::before) { content: "优惠"; }
+        :global(.promo-table td:nth-child(3)::before) { content: "已用"; }
+        :global(.promo-table td:nth-child(4)::before) { content: "状态"; }
+        :global(.promo-table td:nth-child(5)) {
+            display: block;
+            margin-top: var(--s-1);
+            padding: var(--s-2) 0 0;
+            border-top: 1px dashed var(--hairline);
         }
-        :global(.order-card) {
-            border: 1px solid var(--line);
-            border-left: 6px solid var(--line);
-            border-radius: 14px;
-            padding: 1rem 1.15rem 0.85rem;
-            background: var(--btn-regular-bg);
-            display: flex;
-            flex-direction: column;
-            gap: 0.7rem;
-            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-        }
-        /* 状态色：左侧粗色条 + 整块淡渐变底，远看也能分清 */
-        :global(.order-card[data-status="pending"]) {
-            border-left-color: #e8a33d;
-            background: linear-gradient(90deg, rgba(232, 163, 61, 0.12), var(--btn-regular-bg) 45%);
-        }
-        :global(.order-card[data-status="paid"]) {
-            border-left-color: #38b48b;
-            background: linear-gradient(90deg, rgba(56, 180, 139, 0.12), var(--btn-regular-bg) 45%);
-        }
-        :global(.order-card[data-status="reserved"]) {
-            border-left-color: #5b8dd6;
-            background: linear-gradient(90deg, rgba(91, 141, 214, 0.12), var(--btn-regular-bg) 45%);
-        }
-        :global(.order-card.is-test) { opacity: 0.7; }
+        :global(.promo-table td:nth-child(5)::before) { content: none; }
+        :global(.promo-table td:nth-child(5) button) { width: 100%; }
 
-        :global(.order-card .oc-head) { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
-        :global(.order-card .oc-id) {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em; color: var(--text-90);
+        /* 空表提示（colspan 行）不要套标签列名 */
+        :global(.admin-table td[colspan]) {
+            display: block;
+            padding-left: 0;
+            text-align: center;
+            color: var(--ink-3);
         }
-        :global(.order-card .oc-badge) {
-            font-size: 0.72rem; padding: 0.14rem 0.6rem; border-radius: 999px;
-            border: 1px solid currentColor; line-height: 1.6; font-weight: 600; color: #fff;
-        }
-        :global(.order-card[data-status="pending"] .oc-badge) { background: #e8a33d; border-color: #e8a33d; }
-        :global(.order-card[data-status="paid"] .oc-badge) { background: #38b48b; border-color: #38b48b; }
-        :global(.order-card[data-status="reserved"] .oc-badge) { background: #5b8dd6; border-color: #5b8dd6; }
-        :global(.order-card .oc-test) { background: transparent; color: #9aa6b6; border-color: #9aa6b6; }
+        :global(.admin-table td[colspan]::before) { content: none; }
 
-        :global(.order-card .oc-grid) {
-            display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem;
-            font-size: 0.82rem; line-height: 1.65;
+        /* 转化：一步一张卡；数字两两并排，别让每个步骤竖着占 5 行 */
+        :global(#rent-funnel .admin-table tbody tr) {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            column-gap: var(--s-3);
+            row-gap: var(--s-2);
         }
-        :global(.order-card .oc-grid dt) { color: var(--text-75); white-space: nowrap; }
-        :global(.order-card .oc-grid dd) { color: var(--text-90); margin: 0; word-break: break-all; }
-
-        :global(.order-card .oc-uu) {
-            border: 1px dashed #e8a33d; border-radius: 8px;
-            padding: 0.5rem 0.7rem; background: rgba(232, 163, 61, 0.08);
-            font-size: 0.8rem; line-height: 1.7;
-        }
-        :global(.order-card .oc-uu .k) { color: #b5761a; }
-        :global(.order-card .oc-uu .v) {
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-weight: 700; color: var(--text-90); letter-spacing: 0.04em;
-        }
-        :global(.order-card .oc-uu.missing) { border-color: var(--line); background: transparent; color: var(--text-75); }
-
-        :global(.order-card .oc-actions) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-        :global(.order-card .oc-actions button) {
-            flex: 1 1 auto; min-height: 40px; padding: 0.35rem 0.7rem;
-            border: 1px solid var(--line); border-radius: 8px;
-            background: transparent; color: var(--text-90); cursor: pointer; font-size: 0.8rem;
-        }
-        :global(.order-card .oc-actions button:hover) { background: var(--btn-regular-bg-hover); }
-        :global(.order-card .oc-actions button:disabled) { opacity: 0.55; cursor: progress; }
-        :global(.order-card .oc-actions button.primary) { border-color: var(--primary); color: var(--primary); }
-
-        :global(.rent-empty) {
-            border: 1px dashed var(--line); border-radius: 12px;
-            padding: 1.5rem; text-align: center; color: var(--text-75); font-size: 0.85rem;
-        }
-
-        /* 顶部工具条收紧，但不挤爆：标题小一号，按钮保持 44px */
-        :global(#rent-title) { font-size: 1.375rem; }
-        :global(#rent-refresh), :global(#rent-logout),
-        :global(#rent-add-device), :global(#rent-dismiss-token) {
-            min-height: 2.75rem;
-            padding-top: 0.5rem; padding-bottom: 0.5rem;
-        }
-
-        /* 转化统计块：小屏纵向排列，每个步骤一张卡 */
-        :global(#rent-funnel .admin-table td) { display: block; }
+        :global(#rent-funnel .admin-table td) { display: block; padding-left: 0; }
         :global(#rent-funnel .admin-table td::before) {
-            display: block; margin-bottom: 0.0625rem; white-space: normal;
+            position: static;
+            display: block;
+            width: auto;
+            margin-bottom: 1px;
+            white-space: normal;
         }
         :global(#rent-funnel .admin-table td:nth-child(1)) {
-            margin-bottom: 0.125rem; font-weight: 700; color: var(--deep-text);
+            grid-column: 1 / -1;
+            padding-bottom: var(--s-1);
+            border-bottom: 1px dashed var(--hairline);
+            font-size: var(--ft-3);
+            font-weight: 700;
+            color: var(--ink-1);
         }
         :global(#rent-funnel .admin-table td:nth-child(1)::before) { content: none; }
         :global(#rent-funnel .admin-table td:nth-child(2)::before) { content: "今日"; }
         :global(#rent-funnel .admin-table td:nth-child(3)::before) { content: "近 7 天（含今日）"; }
-        :global(#rent-funnel .admin-table td:nth-child(4)::before) { content: "今日转化率（相对上一步）"; }
-        :global(#rent-funnel .admin-table td:nth-child(5)::before) { content: "近 7 天转化率（相对上一步）"; }
+        :global(#rent-funnel .admin-table td:nth-child(4)::before) { content: "今日转化率"; }
+        :global(#rent-funnel .admin-table td:nth-child(5)::before) { content: "近 7 天转化率"; }
+        :global(#rent-funnel .admin-table td:nth-child(n + 2)) {
+            font-variant-numeric: tabular-nums;
+        }
 
-        /* 空表提示（colspan 行）不要套标签列名 */
-        :global(#rent-device-table td[colspan]),
-        :global(#rent-order-table td[colspan]),
-        :global(#rent-funnel .admin-table td[colspan]) { display: block; text-align: center; }
-        :global(#rent-device-table td[colspan]::before),
-        :global(#rent-order-table td[colspan]::before),
-        :global(#rent-funnel .admin-table td[colspan]::before) { content: none; }
+        /* 手机端卡片密度：信息块间距略收，但卡与卡之间保持 16px 断点 */
+        :global(.order-card) { padding: var(--s-3) var(--s-3) var(--s-4); }
+        :global(.admin-block-title) { font-size: var(--ft-2); }
+        /* 375px 两列并排时，金额数字从 18px 收到 16px 才不会折成两行 */
+        :global(#ordSummary b) { font-size: 1rem; letter-spacing: 0; }
     }
 </style>
 
@@ -456,27 +1178,124 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<span class="oc-badge">' + escape(statusText) + '</span>'
                 + (o.isTest === true ? '<span class="oc-badge oc-test">测试单</span>' : '')
                 + '</div>'
-                + '<dl class="oc-grid">'
-                + '<dt>客户</dt><dd>' + escape(o.name) + ' · ' + escape(o.contact) + '</dd>'
-                + '<dt>邮箱</dt><dd>' + escape(o.email || '—') + '</dd>'
-                + '<dt>套餐</dt><dd>' + escape(o.planName) + '</dd>'
-                + '<dt>金额</dt><dd>¥' + money + (o.discount ? '（优惠 ¥' + escape(String(o.discount)) + '）' : '') + '</dd>'
-                + '<dt>期望开始</dt><dd>' + escape(o.startDate || '—') + '</dd>'
-                + '<dt>设备 / 到期</dt><dd>' + escape(o.deviceId || '—') + ' · ' + escape(date(o.expiresAt)) + '</dd>'
-                + '<dt>下单时间</dt><dd>' + escape(date(o.createdAt)) + '</dd>'
-                + '<dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd>'
+                + '<div class="oc-lead">'
+                + '<div class="oc-who">'
+                + '<span class="oc-name">' + escape(o.name) + '</span>'
+                + '<span class="oc-contact">' + escape(o.contact) + '</span>'
+                + '</div>'
+                + '<div class="oc-money">¥' + money
+                + (o.discount ? '<span class="oc-off">优惠 ¥' + escape(String(o.discount)) + '</span>' : '')
+                + '</div>'
+                + '</div>'
+                + '<dl class="oc-meta">'
+                + '<div class="oc-meta-row"><dt>套餐</dt><dd>' + escape(o.planName) + '</dd></div>'
+                + '<div class="oc-meta-row"><dt>期望开始</dt><dd>' + escape(o.startDate || '—') + '</dd></div>'
+                + '<div class="oc-meta-row"><dt>设备</dt><dd>' + escape(o.deviceId || '—') + '</dd></div>'
+                + '<div class="oc-meta-row"><dt>到期</dt><dd>' + escape(date(o.expiresAt)) + '</dd></div>'
+                + '<div class="oc-meta-row oc-meta-row--wide"><dt>邮箱</dt><dd>' + escape(o.email || '—') + '</dd></div>'
+                + '<div class="oc-meta-row oc-meta-row--wide"><dt>下单时间</dt><dd>' + escape(date(o.createdAt)) + '</dd></div>'
+                + '<div class="oc-meta-row oc-meta-row--wide"><dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd></div>'
                 + '</dl>'
                 + uuBlock
                 + '<div class="oc-actions">' + actions.join('') + '</div>'
                 + '</article>';
         }
 
+        /** 按工具栏的搜索/筛选/排序得到要显示的订单 */
+        function visibleOrders() {
+            const q = (document.getElementById('ordSearch')?.value || '').trim().toLowerCase();
+            const st = document.getElementById('ordStatus')?.value || '';
+            const pl = document.getElementById('ordPlan')?.value || '';
+            const sort = document.getElementById('ordSort')?.value || 'created-desc';
+            const now = Date.now();
+
+            let list = orders.slice();
+            if (q) {
+                list = list.filter((o) => {
+                    const hay = [o.id, o.name, o.contact, o.email, o.deviceId, o.planName, o.adminNote]
+                        .filter(Boolean).join(' ').toLowerCase();
+                    return hay.includes(q);
+                });
+            }
+            if (st === 'expired') {
+                list = list.filter((o) => o.status === 'paid' && Number(o.expiresAt) > 0 && Number(o.expiresAt) <= now);
+            } else if (st) {
+                list = list.filter((o) => o.status === st);
+            }
+            if (pl) list = list.filter((o) => o.planName === pl);
+
+            const cmp = {
+                'created-desc': (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
+                'created-asc': (a, b) => (a.createdAt || 0) - (b.createdAt || 0),
+                'amount-desc': (a, b) => (b.amount || 0) - (a.amount || 0),
+                'expires-asc': (a, b) => (a.expiresAt || Infinity) - (b.expiresAt || Infinity),
+            }[sort] || ((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+            return list.sort(cmp);
+        }
+
+        /** 待收款汇总 + 催款提示 */
+        function renderSummary() {
+            const box = document.getElementById('ordSummary');
+            if (!box) return;
+            const now = Date.now();
+            const pending = orders.filter((o) => o.status === 'pending' && o.isTest !== true);
+            const pendingSum = pending.reduce((sum, o) => sum + Number(o.amount || 0), 0);
+            const overdue = pending.filter((o) => now - (o.createdAt || 0) > 24 * 3600 * 1000);
+            const paidActive = orders.filter((o) => o.status === 'paid' && Number(o.expiresAt) > now);
+            const activeSum = paidActive.reduce((sum, o) => sum + Number(o.amount || 0), 0);
+
+            let html = '<div class="rounded-xl border border-(--line) px-4 py-3 text-sm flex flex-wrap gap-x-6 gap-y-1">'
+                + '<span>待收款：<b class="text-90">' + pending.length + ' 单 · ¥' + pendingSum.toLocaleString('zh-CN') + '</b></span>'
+                + '<span>进行中：<b class="text-90">' + paidActive.length + ' 单 · ¥' + activeSum.toLocaleString('zh-CN') + '</b></span>';
+            if (overdue.length) {
+                html += '<span class="font-semibold" style="color:#e8a33d">⚠ ' + overdue.length + ' 单待付款超过 24 小时，该催一下了</span>';
+            }
+            html += '</div>';
+            box.innerHTML = html;
+        }
+
+        function exportCsv() {
+            const list = visibleOrders();
+            if (!list.length) { status.textContent = '没有可导出的订单。'; return; }
+            const head = ['订单号', '客户', '联系方式', '邮箱', '套餐', '金额', '优惠', '状态', '设备号', '下单时间', '交付时间', '到期时间', '优惠码', '备注'];
+            const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+            const rows = list.map((o) => [
+                o.id, o.name, o.contact, o.email, o.planName, o.amount, o.discount || 0,
+                ({ pending: '待付款', paid: '已到账', reserved: '预定' }[o.status] || o.status),
+                o.deviceId || '', date(o.createdAt), date(o.deliveredAt), date(o.expiresAt),
+                o.code || '', o.adminNote || '',
+            ].map(esc).join(','));
+            const csv = '\ufeff' + [head.map(esc).join(','), ...rows].join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'rent-orders-' + new Date().toISOString().slice(0, 10) + '.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(a.href);
+            status.textContent = '已导出 ' + list.length + ' 条订单。';
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
-            box.innerHTML = orders.length
-                ? orders.map(orderCard).join('')
-                : '<div class="rent-empty">还没有订单</div>';
+            // 套餐下拉选项跟着订单走
+            const planSel = document.getElementById('ordPlan');
+            if (planSel && planSel.options.length <= 1) {
+                const names = [...new Set(orders.map((o) => o.planName).filter(Boolean))].sort();
+                for (const name of names) {
+                    const opt = document.createElement('option');
+                    opt.value = name;
+                    opt.textContent = name;
+                    planSel.appendChild(opt);
+                }
+            }
+            renderSummary();
+            const list = visibleOrders();
+            box.innerHTML = list.length
+                ? list.map(orderCard).join('')
+                : '<div class="rent-empty">' + (orders.length ? '没有符合筛选条件的订单' : '还没有订单') + '</div>';
         }
         // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底
         async function api(path, body) {
@@ -813,6 +1632,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 okBtn.disabled = false;
             }
         });
+
+        // ---- 订单工具栏 ----
+        const ordSearch = document.getElementById('ordSearch');
+        if (ordSearch) {
+            let timer = 0;
+            ordSearch.addEventListener('input', () => {
+                clearTimeout(timer);
+                timer = setTimeout(renderOrders, 150);
+            });
+        }
+        for (const id of ['ordStatus', 'ordPlan', 'ordSort']) {
+            document.getElementById(id)?.addEventListener('change', renderOrders);
+        }
+        document.getElementById('ordExport')?.addEventListener('click', exportCsv);
 
         document.getElementById('rent-refresh').addEventListener('click', load);
 

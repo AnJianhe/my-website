@@ -6,15 +6,35 @@ const updated = "2026-12-09";
 ---
 
 <RentLayout title={title} description="Mac mini 租赁服务的隐私声明。">
-    <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
-        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+    <div class="flex w-full rounded-(--radius-large) overflow-clip relative min-h-32">
+        <div class="card-base doc-card z-10 px-6 md:px-10 py-8 relative w-full">
             <h1 class="text-2xl font-bold text-90 mb-1">隐私声明</h1>
             <p class="text-75 text-sm mb-8">生效日期：{updated} · 本页说明我们收集哪些信息、用来做什么、以及你有哪些权利</p>
 
-            <div class="flex flex-col gap-7 text-sm leading-relaxed text-75">
+            <div class="doc-layout">
+                {/* 章节索引：桌面端吸顶侧栏，移动端为可横向滑动的锚点胶囊条 */}
+                <nav class="doc-toc" aria-label="章节索引">
+                    <p class="doc-toc-title">章节索引</p>
+                    <ol>
+                        <li><a href="#privacy-collect">一、我们收集的信息</a></li>
+                        <li><a href="#privacy-use">二、我们如何使用这些信息</a></li>
+                        <li><a href="#privacy-never">三、我们不会做的事</a></li>
+                        <li><a href="#privacy-retention">四、存储与保留期限</a></li>
+                        <li class="doc-toc-sub"><a href="#privacy-monitor">四之二、设备运行监测说明</a></li>
+                        <li><a href="#privacy-thirdparty">五、第三方服务</a></li>
+                        <li><a href="#privacy-rights">六、你的权利</a></li>
+                        <li><a href="#privacy-minors">七、未成年人</a></li>
+                        <li><a href="#privacy-security">八、安全措施</a></li>
+                        <li><a href="#privacy-changes">九、声明变更</a></li>
+                        <li><a href="#privacy-contact">十、联系我们</a></li>
+                    </ol>
+                    <p class="doc-toc-legend">琥珀色标记为建议重点阅读的条款</p>
+                </nav>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">一、我们收集的信息</h2>
+                <div class="doc-body flex flex-col gap-7 text-sm leading-relaxed text-75">
+
+                <section id="privacy-collect" class="doc-section">
+                    <h2 class="doc-h2">一、我们收集的信息</h2>
                     <div class="overflow-x-auto rounded-xl border border-(--line)">
                         <table class="w-full text-sm">
                             <thead>
@@ -55,9 +75,9 @@ const updated = "2026-12-09";
                     </div>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">二、我们如何使用这些信息</h2>
-                    <ul class="m-0 pl-5">
+                <section id="privacy-use" class="doc-section">
+                    <h2 class="doc-h2">二、我们如何使用这些信息</h2>
+                    <ul class="doc-list m-0 pl-5">
                         <li>准备并交付机器、开通远程连接；</li>
                         <li>到期前提醒续费、处理换机与售后；</li>
                         <li>对账与必要的争议处理；</li>
@@ -66,34 +86,34 @@ const updated = "2026-12-09";
                     <p class="mt-2 mb-0">除上述目的外，不用于其他用途，不做用户画像，不做广告投放。</p>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">三、我们不会做的事</h2>
-                    <ul class="m-0 pl-5">
-                        <li><span class="text-90">不查看、不复制、不导出你机器上的文件与账号内容</span>；</li>
+                <section id="privacy-never" class="doc-section">
+                    <h2 class="doc-h2">三、我们不会做的事</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li class="doc-key"><span class="text-90">不查看、不复制、不导出你机器上的文件与账号内容</span>；</li>
                         <li>不在机器上安装监控程序或录制你的操作；</li>
                         <li>不向任何第三方出售、出租你的姓名与联系方式。</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">四、存储与保留期限</h2>
-                    <ul class="m-0 pl-5">
+                <section id="privacy-retention" class="doc-section">
+                    <h2 class="doc-h2">四、存储与保留期限</h2>
+                    <ul class="doc-list m-0 pl-5">
                         <li>订单信息存储于 Cloudflare 的服务器，仅用于上述目的。</li>
                         <li>订单记录在服务结束后保留不超过 <span class="text-90">2 年</span>（用于对账与争议处理），期满删除。</li>
-                        <li>机器数据：租期内保留在机器上；<span class="text-90">到期不续费即清空</span>，清空后不可恢复。</li>
-                        <li>设备运行记录（CPU、内存、磁盘、流量大小、进程名称、登录时间与 IP）：按《网络安全法》第二十一条要求留存<span class="text-90">不少于 6 个月</span>，期满删除。</li>
+                        <li class="doc-key">机器数据：租期内保留在机器上；<span class="text-90">到期不续费即清空</span>，清空后不可恢复。</li>
+                        <li class="doc-key">设备运行记录（CPU、内存、磁盘、流量大小、进程名称、登录时间与 IP）：按《网络安全法》第二十一条要求留存<span class="text-90">不少于 6 个月</span>，期满删除。</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">四之二、设备运行监测说明</h2>
+                <section id="privacy-monitor" class="doc-section doc-panel">
+                    <h2 class="doc-h2">四之二、设备运行监测说明</h2>
                     <p class="m-0 mb-2">
                         租赁的机器属于我方运营的网络设施。依据《中华人民共和国网络安全法》第二十一条，
                         我方必须采取监测和记录网络运行状态的技术措施，并留存网络日志不少于六个月。
                         因此我方会采集设备的运行指标（CPU 与内存占用、磁盘使用量、网络流量大小、进程名称、登录时间与来源 IP）。
                     </p>
                     <p class="m-0 mb-2">这些监测<span class="text-90">不涉及你的文件内容</span>。我方明确不会：</p>
-                    <ul class="m-0 pl-5">
+                    <ul class="doc-list m-0 pl-5">
                         <li>读取、复制或查看你存储在设备上的文件；</li>
                         <li>录屏、截屏或记录你的屏幕；</li>
                         <li>抓取或还原网络报文内容（只看流量大小与连接目标，不看内容）；</li>
@@ -102,19 +122,19 @@ const updated = "2026-12-09";
                     <p class="mt-2 mb-0 text-sm text-75">完整条文见《服务协议》第五条「使用规范」中的监测条款。</p>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">五、第三方服务</h2>
+                <section id="privacy-thirdparty" class="doc-section">
+                    <h2 class="doc-h2">五、第三方服务</h2>
                     <p class="m-0 mb-2">以下服务由各自运营方独立提供，其信息处理适用对方条款，不在本声明范围内：</p>
-                    <ul class="m-0 pl-5">
+                    <ul class="doc-list m-0 pl-5">
                         <li>支付渠道（微信 / 支付宝 / 银行转账等）；</li>
                         <li>远程连接工具（UU 远程、ToDesk 等）；</li>
                         <li>你在机器上使用的 AI 服务（Claude、Codex、OpenAI 等）与网站（YouTube 等）。</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">六、你的权利</h2>
-                    <ul class="m-0 pl-5">
+                <section id="privacy-rights" class="doc-section">
+                    <h2 class="doc-h2">六、你的权利</h2>
+                    <ul class="doc-list m-0 pl-5">
                         <li>查询我们保存了你的哪些信息；</li>
                         <li>要求更正错误信息；</li>
                         <li>在服务结束后要求删除订单信息（法律法规要求保留的除外）。</li>
@@ -122,36 +142,37 @@ const updated = "2026-12-09";
                     <p class="mt-2 mb-0">来信说明即可，我们在合理期限内处理。</p>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">七、未成年人</h2>
+                <section id="privacy-minors" class="doc-section">
+                    <h2 class="doc-h2">七、未成年人</h2>
                     <p class="m-0">
                         未满 18 周岁的使用者须取得监护人同意。我们不会主动收集与服务无关的未成年人信息；如发现误收集，将尽快删除。
                     </p>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">八、安全措施</h2>
-                    <ul class="m-0 pl-5">
+                <section id="privacy-security" class="doc-section">
+                    <h2 class="doc-h2">八、安全措施</h2>
+                    <ul class="doc-list m-0 pl-5">
                         <li>远程连接信息单独交付，不在公开页面展示；</li>
                         <li>机器一人一台，不与他人共用；</li>
                         <li>站点使用 HTTPS 传输。</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">九、声明变更</h2>
+                <section id="privacy-changes" class="doc-section">
+                    <h2 class="doc-h2">九、声明变更</h2>
                     <p class="m-0">本声明更新后在本页公示，重大变更会另行通知。</p>
                 </section>
 
-                <section>
-                    <h2 class="text-lg font-bold text-90 mb-2">十、联系我们</h2>
+                <section id="privacy-contact" class="doc-section">
+                    <h2 class="doc-h2">十、联系我们</h2>
                     <p class="m-0">
                         隐私相关问题、查询或删除请求：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
                     </p>
                 </section>
 
-                <div class="rounded-xl border border-(--line) px-5 py-4 text-xs leading-relaxed">
+                <div class="doc-footnote rounded-xl border border-(--line) px-5 py-4 text-xs leading-relaxed">
                     本声明为一般性说明，不构成法律意见。如与你所在地区的强制性规定冲突，以强制性规定为准。
+                </div>
                 </div>
             </div>
 
@@ -163,3 +184,306 @@ const updated = "2026-12-09";
         </div>
     </div>
 </RentLayout>
+
+<style>
+	/* ============================================================
+	   长文本阅读系统：章节索引 / 标题锚点 / 关键条款 / 阅读节奏
+	   只改排版与视觉，不改任何条款文字。
+	   ============================================================ */
+
+	/* 让桌面端吸顶目录生效：祖先 overflow 用 clip（不建立滚动容器，仍裁剪圆角）。
+	   同时在这里定义「琥珀色 = 需要重点注意」的语义色，供下方条款强调复用。 */
+	.doc-card {
+		overflow: clip;
+		--sig-amber: oklch(0.74 0.13 72);
+		--sig-amber-ink: oklch(0.45 0.11 62);
+		--sig-amber-line: color-mix(in oklab, var(--sig-amber) 38%, var(--line-color));
+		--sig-amber-bg: color-mix(in oklab, var(--sig-amber) 11%, var(--card-bg));
+	}
+
+	/* ---------- 章节索引 ---------- */
+	.doc-toc {
+		border: 1px solid var(--line-color);
+		border-radius: 0.9rem;
+		background: color-mix(in oklab, var(--btn-regular-bg) 42%, transparent);
+		padding: 0.85rem 0.7rem;
+		margin-bottom: 1.6rem;
+	}
+	.doc-toc-title {
+		margin: 0 0 0.55rem;
+		padding-left: 0.55rem;
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		color: var(--content-meta);
+	}
+	.doc-toc ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.12rem;
+	}
+	.doc-toc a {
+		display: block;
+		padding: 0.33rem 0.55rem;
+		border-radius: 0.5rem;
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		color: var(--content-meta);
+		text-decoration: none;
+		transition:
+			color 0.15s ease,
+			background-color 0.15s ease;
+	}
+	.doc-toc a:hover {
+		color: var(--deep-text);
+		background: var(--btn-plain-bg-hover);
+	}
+	.doc-toc a:focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: 1px;
+	}
+	.doc-toc-sub a {
+		position: relative;
+		padding-left: 1.35rem;
+		font-size: 0.78rem;
+		color: color-mix(in oklab, var(--sig-amber-ink) 62%, var(--content-meta));
+	}
+	.doc-toc-sub a::before {
+		content: "";
+		position: absolute;
+		left: 0.62rem;
+		top: 50%;
+		width: 0.34rem;
+		height: 0.34rem;
+		border-radius: 1px;
+		background: var(--sig-amber);
+		transform: translateY(-50%) rotate(45deg);
+	}
+	.doc-toc-legend {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0.5rem 0 0;
+		padding: 0.55rem 0.55rem 0;
+		border-top: 1px dashed var(--line-color);
+		font-size: 0.7rem;
+		line-height: 1.5;
+		color: var(--content-meta);
+	}
+	.doc-toc-legend::before {
+		content: "";
+		flex: none;
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 2px;
+		background: var(--sig-amber);
+	}
+
+	/* ---------- 正文：控制行宽与阅读节奏 ---------- */
+	.doc-body {
+		max-width: 46rem;
+		font-size: 0.9375rem;
+		line-height: 1.9;
+		color: color-mix(in oklab, var(--deep-text) 82%, transparent);
+	}
+	.doc-body p {
+		margin: 0 0 1.15em;
+	}
+	.doc-body p:last-child {
+		margin-bottom: 0;
+	}
+	/* 已有 text-90 行内强调统一加粗，让人扫读时先抓到这些判断句 */
+	.doc-body .text-90 {
+		color: var(--deep-text);
+		font-weight: 600;
+	}
+	.doc-body a {
+		color: var(--btn-content);
+		text-decoration: underline;
+		text-decoration-style: dashed;
+		text-decoration-color: var(--link-underline);
+		text-underline-offset: 0.22em;
+	}
+	.doc-body a:hover {
+		text-decoration-style: solid;
+		text-decoration-color: currentColor;
+	}
+
+	/* ---------- 章节：每章成为独立视觉块 ---------- */
+	.doc-section {
+		scroll-margin-top: 1.25rem;
+	}
+	.doc-section + .doc-section {
+		padding-top: 1.7rem;
+		border-top: 1px solid var(--line-color);
+	}
+
+	/* ---------- 章节标题：明确的视觉锚点 ---------- */
+	.doc-h2 {
+		display: flex;
+		align-items: baseline;
+		gap: 0.6rem;
+		margin: 0 0 0.9rem;
+		font-size: 1.1875rem;
+		line-height: 1.5;
+		font-weight: 700;
+		letter-spacing: 0.01em;
+		color: var(--deep-text);
+	}
+	.doc-h2::before {
+		content: "";
+		flex: 0 0 auto;
+		width: 0.25rem;
+		height: 1em;
+		border-radius: 99px;
+		background: var(--primary);
+		transform: translateY(0.12em);
+	}
+
+	/* ---------- 列表：短横线前缀，项与项拉开 ---------- */
+	.doc-body .doc-list {
+		list-style: none;
+		margin: 0 0 1em;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+	.doc-list > li {
+		position: relative;
+		padding-left: 1.35rem;
+	}
+	.doc-list > li::before {
+		content: "—";
+		position: absolute;
+		left: 0;
+		top: 0;
+		color: color-mix(in oklab, var(--primary) 72%, transparent);
+		font-weight: 700;
+	}
+
+	/* ---------- 关键条款：琥珀色底块（只用于真正需要客户读到的条款） ---------- */
+	.doc-body li.doc-key {
+		padding: 0.5rem 0.85rem 0.5rem 2.2rem;
+		margin: 0.1rem 0;
+		border-left: 3px solid var(--sig-amber);
+		border-radius: 0 0.55rem 0.55rem 0;
+		background: var(--sig-amber-bg);
+		color: var(--deep-text);
+	}
+	.doc-body li.doc-key::before {
+		left: 1rem;
+		color: var(--sig-amber-ink);
+	}
+
+	/* ---------- 监测说明：整节作为强调面板（含边框与底色） ---------- */
+	.doc-body .doc-panel {
+		border: 1px solid var(--sig-amber-line);
+		border-left: 3px solid var(--sig-amber);
+		border-radius: 0.9rem;
+		padding: 1.15rem 1.2rem;
+		background: linear-gradient(
+			180deg,
+			color-mix(in oklab, var(--sig-amber) 9%, var(--card-bg)),
+			color-mix(in oklab, var(--sig-amber) 3%, var(--card-bg))
+		);
+	}
+	.doc-body .doc-panel .doc-list {
+		margin-bottom: 0.4em;
+	}
+
+	/* ---------- 信息收集表：表头可扫、行可区分 ---------- */
+	.doc-body table {
+		border-collapse: collapse;
+		font-size: 0.875rem;
+	}
+	.doc-body thead th {
+		background: color-mix(in oklab, var(--btn-regular-bg) 55%, transparent);
+		color: var(--deep-text);
+		font-weight: 700;
+		text-align: left;
+		white-space: nowrap;
+	}
+	.doc-body tbody tr:nth-child(even) {
+		background: color-mix(in oklab, var(--btn-regular-bg) 24%, transparent);
+	}
+	.doc-body tbody td {
+		vertical-align: top;
+	}
+
+	/* ---------- 页脚说明 ---------- */
+	.doc-body .doc-footnote {
+		border: 1px dashed var(--line-color);
+		border-radius: 0.75rem;
+		background: color-mix(in oklab, var(--btn-regular-bg) 28%, transparent);
+		font-size: 0.75rem;
+		line-height: 1.75;
+		color: var(--content-meta);
+	}
+
+	/* ---------- 桌面：侧栏吸顶目录 + 正文单列 ---------- */
+	@media (min-width: 1024px) {
+		.doc-layout {
+			display: grid;
+			grid-template-columns: 13.5rem minmax(0, 1fr);
+			gap: 2.75rem;
+			align-items: start;
+		}
+		.doc-toc {
+			position: sticky;
+			top: 1rem;
+			margin-bottom: 0;
+			max-height: calc(100vh - 2rem);
+			overflow: auto;
+		}
+	}
+
+	/* ---------- 移动：目录变成可横滑的锚点胶囊条 ---------- */
+	@media (max-width: 1023px) {
+		.doc-toc {
+			padding: 0.55rem 0.6rem;
+			margin-bottom: 1.5rem;
+		}
+		.doc-toc-title {
+			display: none;
+		}
+		.doc-toc ol {
+			flex-direction: row;
+			gap: 0.4rem;
+			overflow-x: auto;
+			overscroll-behavior-x: contain;
+			scrollbar-width: none;
+			padding-bottom: 0.1rem;
+		}
+		.doc-toc ol::-webkit-scrollbar {
+			display: none;
+		}
+		.doc-toc a {
+			white-space: nowrap;
+			padding: 0.28rem 0.7rem;
+			border-radius: 999px;
+			background: var(--btn-regular-bg);
+			color: var(--btn-content);
+			font-size: 0.78rem;
+		}
+		.doc-toc-sub a {
+			padding-left: 0.7rem;
+		}
+		.doc-toc-sub a::before,
+		.doc-toc-legend {
+			display: none;
+		}
+		.doc-body {
+			font-size: 0.90625rem;
+		}
+		.doc-h2 {
+			font-size: 1.0625rem;
+		}
+		.doc-section {
+			scroll-margin-top: 0.75rem;
+		}
+	}
+</style>

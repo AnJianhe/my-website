@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  每 5 分钟跑一次 rent-agent.sh。
+
+  安装：
+    cp rent-agent.sh.example.env ~/.rent-agent/rent-agent.env   # 填好后 chmod 600
+    mkdir -p ~/.rent-agent
+    cp rent-agent.sh com.cathe.rentagent.plist ~/.rent-agent/
+    # 编辑下面的路径为实际路径，然后：
+    launchctl load ~/.rent-agent/com.cathe.rentagent.plist
+    launchctl start com.cathe.rentagent
+
+  查看日志：
+    tail -f ~/.rent-agent/rent-agent.log
+
+  卸载：
+    launchctl unload ~/.rent-agent/com.cathe.rentagent.plist
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.cathe.rentagent</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>/Users/REPLACE_ME/.rent-agent/rent-agent.sh</string>
+	</array>
+
+	<key>WorkingDirectory</key>
+	<string>/Users/REPLACE_ME/.rent-agent</string>
+
+	<key>StartInterval</key>
+	<integer>300</integer>
+
+	<key>RunAtLoad</key>
+	<true/>
+
+	<key>StandardOutPath</key>
+	<string>/Users/REPLACE_ME/.rent-agent/rent-agent.log</string>
+
+	<key>StandardErrorPath</key>
+	<string>/Users/REPLACE_ME/.rent-agent/rent-agent.log</string>
+
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+
+	<!-- 机器空闲时也能跑，但别抢客户的计算资源 -->
+	<key>ProcessType</key>
+	<string>Background</string>
+
+	<key>LowPriorityIO</key>
+	<true/>
+</dict>
+</plist>

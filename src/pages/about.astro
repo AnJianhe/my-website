@@ -17,9 +17,131 @@ const { Content } = await render(aboutPost);
 <MainGridLayout title={i18n(I18nKey.about)} description={i18n(I18nKey.about)}>
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-9 py-6 relative w-full ">
-            <Markdown class="mt-2">
-                <Content />
-            </Markdown>
+            <div class="about-shell">
+                <Markdown class="mt-2 about-md">
+                    <Content />
+                </Markdown>
+            </div>
         </div>
     </div>
 </MainGridLayout>
+
+<style>
+	/* ============================================================
+	   关于页：提升长文本的层级与可读性（内容来自 spec/about.md，只改呈现）
+	   ============================================================ */
+
+	/* 主题色文字（about 页支持暗色，不能用只存在于亮色的 --deep-text） */
+	.about-shell {
+		--about-ink: rgba(0, 0, 0, 0.9);
+		--about-body: rgba(0, 0, 0, 0.76);
+	}
+	:global(:root.dark) .about-shell {
+		--about-ink: rgba(255, 255, 255, 0.92);
+		--about-body: rgba(255, 255, 255, 0.76);
+	}
+
+	.about-shell :global(.about-md) {
+		max-width: 46rem;
+		font-size: 1rem;
+		line-height: 1.85;
+		color: var(--about-body);
+	}
+
+	/* 标题：h1 有主题色短下划线，h2 有左侧色条，形成明确的视觉锚点 */
+	.about-shell :global(.about-md h1) {
+		position: relative;
+		margin: 0 0 1.15rem;
+		padding-bottom: 0.85rem;
+		border-bottom: 1px solid var(--line-color);
+		font-size: clamp(1.6rem, 3.4vw, 2.1rem);
+		font-weight: 750;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+		color: var(--about-ink);
+	}
+	.about-shell :global(.about-md h1::after) {
+		content: "";
+		position: absolute;
+		left: 0;
+		bottom: -1px;
+		width: 3.5rem;
+		height: 2px;
+		border-radius: 99px;
+		background: var(--primary);
+	}
+	.about-shell :global(.about-md h2) {
+		margin: 2.1rem 0 0.95rem;
+		padding-left: 0.75rem;
+		border-left: 3px solid var(--primary);
+		font-size: 1.2rem;
+		font-weight: 700;
+		line-height: 1.5;
+		color: var(--about-ink);
+	}
+
+	/* 段落间距大于行距，扫读时能一眼区分「段」与「行」 */
+	.about-shell :global(.about-md p) {
+		margin: 0 0 1.1em;
+	}
+	.about-shell :global(.about-md p:first-child) {
+		margin-top: 0;
+	}
+	.about-shell :global(.about-md strong) {
+		color: var(--about-ink);
+		font-weight: 700;
+	}
+
+	/* 列表：短横线前缀，不用密集小圆点 */
+	.about-shell :global(.about-md ul) {
+		list-style: none;
+		margin: 0.2em 0 1.2em;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+	.about-shell :global(.about-md ul li) {
+		position: relative;
+		padding-left: 1.35rem;
+	}
+	.about-shell :global(.about-md ul li::before) {
+		content: "—";
+		position: absolute;
+		left: 0;
+		color: color-mix(in oklab, var(--primary) 72%, transparent);
+		font-weight: 700;
+	}
+
+	.about-shell :global(.about-md a) {
+		color: var(--btn-content);
+		text-decoration: underline;
+		text-decoration-style: dashed;
+		text-decoration-color: var(--link-underline);
+		text-underline-offset: 0.22em;
+		font-weight: 500;
+	}
+	.about-shell :global(.about-md a:hover) {
+		text-decoration-style: solid;
+		text-decoration-color: currentColor;
+	}
+	.about-shell :global(.about-md hr) {
+		margin: 2rem 0 1.25rem;
+		border: 0;
+		border-top: 1px dashed var(--line-color);
+	}
+	.about-shell :global(.about-md em) {
+		font-style: normal;
+		font-size: 0.9em;
+		color: var(--content-meta);
+	}
+
+	@media (max-width: 767px) {
+		.about-shell :global(.about-md) {
+			font-size: 0.9375rem;
+		}
+		.about-shell :global(.about-md h2) {
+			margin-top: 1.7rem;
+		}
+	}
+</style>
