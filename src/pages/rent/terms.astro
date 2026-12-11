@@ -2,7 +2,7 @@
 import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "用户服务协议";
-const updated = "2026-12-09";
+const updated = "2026-12-12";
 ---
 
 <RentLayout title={title} description="Mac mini 租赁服务条款。">
@@ -43,9 +43,31 @@ const updated = "2026-12-09";
                         <li>预装 Claude Code、Claude 桌面端、Codex 等常用工具；</li>
                         <li>远程连接方式（UU 远程 / ToDesk 等）的交付与协助。</li>
                     </ul>
-                    <p class="mt-2 mb-0">
-                        <span class="text-90">服务不包含任何第三方平台的账号</span>（包括但不限于 Claude、OpenAI）。相关账号由你自行注册、自行付费、自行承担使用后果。
+
+                    <p class="mt-3 mb-2">
+                        套餐分两类，下单时由你自行选择：
                     </p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>
+                            <span class="text-90">「只租机器」</span>：只租硬件与网络。
+                            第三方平台账号（Claude、OpenAI 等）由你自行注册、自行付费、自行承担使用后果，我方不参与。
+                        </li>
+                        <li>
+                            <span class="text-90">「代订阅」</span>：除机器外，我方另行为你准备一个可用的
+                            Claude / Codex 订阅席位，费用已包含在套餐价里。具体规则见下一条。
+                        </li>
+                    </ul>
+
+                    <div class="mt-3 rounded-xl border border-(--line) p-4">
+                        <p class="m-0 mb-2 font-semibold text-90">关于「代订阅」你需要知道的</p>
+                        <ul class="doc-list m-0 pl-5">
+                            <li>席位<b>只给你一个人用</b>，禁止转租、共享、拆分给多人，或用于对外提供 API / 中转服务。</li>
+                            <li>我方提供的是「可用的订阅席位与代付」，<span class="text-90">不转让账号所有权</span>；服务结束时席位收回。</li>
+                            <li>第三方平台的账号规则、地区政策由平台方单方调整。<span class="text-90">若因平台政策变化导致席位不可用</span>，我方会按剩余租期比例退费，或协助你迁移到自有账号，<b>但不承担账号本身被封导致的间接损失</b>。</li>
+                            <li>我方不承诺「绝对不被封号」。能保证的是：机器在韩国、是真实设备、IP 是住宅宽带、环境与韩国一致、一台只给一个人。</li>
+                            <li>因你违规使用（共享、转售、批量分发、违规内容）导致席位被封的，费用不退。</li>
+                        </ul>
+                    </div>
                 </section>
 
                 <section id="terms-order" class="doc-section">
