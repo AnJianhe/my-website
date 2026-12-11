@@ -106,6 +106,30 @@ async function track(request, kv) {
 		if (!kv || request.method !== "POST") return noContent();
 		const body = await readJson(request);
 		const step = body && typeof body === "object" && typeof body.s === "string" ? body.s : "";
+
+		// 停留时长：独立统计，不进漏斗步骤，避免影响转化率计算
+		if (step === "dwell") {
+			const ms = Number(body.ms);
+			if (!Number.isFinite(ms) || ms <= 300 || ms > 3600000) return noContent();
+			const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+			const dkey = "dwl:" + day;
+			let agg = null;
+			try {
+				const rawAgg = await kv.get(dkey);
+				agg = rawAgg ? JSON.parse(rawAgg) : null;
+			} catch { agg = null; }
+			if (!agg || typeof agg !== "object") agg = { day, count: 0, totalMs: 0, maxMs: 0, b10: 0, b30: 0, b60: 0, b180: 0 };
+			agg.count += 1;
+			agg.totalMs += ms;
+			agg.maxMs = Math.max(agg.maxMs || 0, ms);
+			if (ms < 10000) agg.b10 += 1;
+			else if (ms < 30000) agg.b30 += 1;
+			else if (ms < 60000) agg.b60 += 1;
+			else if (ms < 180000) agg.b180 += 1;
+			await kv.put(dkey, JSON.stringify(agg), { expirationTtl: TRACK_TTL });
+			return noContent();
+		}
+
 		if (!TRACK_STEPS.has(step)) return noContent();
 		const ip = request.headers.get("cf-connecting-ip") || "";
 		const dedupeKey = trackDedupeKey(ip, step);
