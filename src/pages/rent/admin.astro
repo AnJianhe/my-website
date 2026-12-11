@@ -148,6 +148,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <div class="mb-3"><button type="button" id="invoiceExport" class="admin-btn admin-btn--ghost">导出开票数据 CSV</button></div>
                             <div id="rent-invoice" class="admin-funnel" role="status">正在统计…</div>
                         </section>
+
+                        <section id="rent-finance-section" class="admin-block" aria-labelledby="admin-h-finance">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-finance" class="admin-block-title">财务</h2>
+                            </div>
+                            <p class="admin-note">税费按小规模纳税人估算：增值税 1% + 附加税费约 6% + 企业所得税 5%。实际以申报为准，这里只做心里有数。</p>
+                            <div class="mb-3 flex flex-wrap gap-2">
+                                <button type="button" id="expenseAdd" class="admin-btn admin-btn--ghost">记一笔支出</button>
+                            </div>
+                            <div id="rent-finance" class="admin-funnel" role="status">正在统计…</div>
+                        </section>
                     </div>
                     <dialog id="bind-dialog" class="rent-dialog">
                         <form method="dialog">
@@ -1611,6 +1622,111 @@ import RentLayout from "@/layouts/RentLayout.astro";
             status.textContent = '已导出 ' + rows.length + ' 条开票记录。';
         }
 
+        /** 财务：月度经营报表 / 税费估算 / 支出流水 / 收款方式 */
+        let expenses = [];
+
+        function renderFinance() {
+            const box = document.getElementById('rent-finance');
+            if (!box) return;
+            const now = Date.now();
+            const real = orders.filter((o) => o.isTest !== true);
+            const paid = real.filter((o) => o.status === 'paid' && o.paidAt);
+            const refunded = real.filter((o) => o.status === 'refunded' && o.refundedAt);
+            const money = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('zh-CN');
+            const monthKey = (ts) => {
+                const d = new Date(Number(ts));
+                return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            };
+
+            // 按月汇总收入 / 支出 / 退款
+            const income = new Map();
+            for (const o of paid) income.set(monthKey(o.paidAt), (income.get(monthKey(o.paidAt)) || 0) + Number(o.amount || 0));
+            const refund = new Map();
+            for (const o of refunded) {
+                const k = monthKey(o.refundedAt);
+                refund.set(k, (refund.get(k) || 0) + Number(o.refundAmount || o.amount || 0));
+            }
+            const cost = new Map();
+            for (const e of expenses) {
+                const k = monthKey(e.at);
+                cost.set(k, (cost.get(k) || 0) + Number(e.amount || 0));
+            }
+            const months = [...new Set([...income.keys(), ...refund.keys(), ...cost.keys()])]
+                .filter((k) => k >= monthKey(now - 180 * 86400000))
+                .sort()
+                .reverse()
+                .slice(0, 6);
+
+            const rows = months.map((k) => {
+                const inc = income.get(k) || 0;
+                const ref = refund.get(k) || 0;
+                const exp = cost.get(k) || 0;
+                const net = inc - ref - exp;
+                return { k, inc, ref, exp, net };
+            });
+
+            const report = rows.length
+                ? '<table class="biz-table"><thead><tr><th>月份</th><th>到账</th><th>退款</th><th>支出</th><th>结余</th></tr></thead><tbody>'
+                    + rows.map((r) => '<tr><td>' + escape(r.k) + '</td>'
+                        + '<td class="biz-num">' + money(r.inc) + '</td>'
+                        + '<td class="biz-num">' + money(r.ref) + '</td>'
+                        + '<td class="biz-num">' + money(r.exp) + '</td>'
+                        + '<td class="biz-num" style="color:' + (r.net >= 0 ? '#38b48b' : '#d1495b') + '">' + money(r.net) + '</td></tr>').join('')
+                    + '</tbody></table>'
+                : '<p class="biz-empty">还没有已到账的订单或支出记录</p>';
+
+            // 税费估算：按当前自然年累计
+            const year = new Date(now).getFullYear();
+            const yearIncome = paid.filter((o) => new Date(Number(o.paidAt)).getFullYear() === year)
+                .reduce((s, o) => s + Number(o.amount || 0), 0);
+            const yearRefund = refunded.filter((o) => new Date(Number(o.refundedAt)).getFullYear() === year)
+                .reduce((s, o) => s + Number(o.refundAmount || o.amount || 0), 0);
+            const taxable = Math.max(0, yearIncome - yearRefund);
+            const vat = taxable / 1.01 * 0.01;
+            const surtax = vat * 0.06;
+            const profit = Math.max(0, taxable - expenses.filter((e) => new Date(Number(e.at)).getFullYear() === year)
+                .reduce((s, e) => s + Number(e.amount || 0), 0));
+            const cit = profit * 0.05;
+            const tax = '<table class="biz-table"><thead><tr><th>项目</th><th>估算</th></tr></thead><tbody>'
+                + '<tr><td>' + year + ' 年应税收入</td><td class="biz-num">' + money(taxable) + '</td></tr>'
+                + '<tr><td>增值税（1%）</td><td class="biz-num">' + money(vat) + '</td></tr>'
+                + '<tr><td>附加税费（约 6%）</td><td class="biz-num">' + money(surtax) + '</td></tr>'
+                + '<tr><td>估算利润</td><td class="biz-num">' + money(profit) + '</td></tr>'
+                + '<tr><td>企业所得税（5%）</td><td class="biz-num">' + money(cit) + '</td></tr>'
+                + '<tr><td><b>合计税费</b></td><td class="biz-num"><b>' + money(vat + surtax + cit) + '</b></td></tr>'
+                + '</tbody></table>';
+
+            // 收款方式统计（目前只有人工确认，按状态区分）
+            const byMethod = new Map();
+            for (const o of paid) {
+                const k = o.payProvider ? ('支付宝 ' + o.payProvider) : '人工确认（未接支付渠道）';
+                byMethod.set(k, (byMethod.get(k) || 0) + Number(o.amount || 0));
+            }
+            const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]);
+
+            const expenseList = expenses.length
+                ? '<table class="biz-table"><thead><tr><th>日期</th><th>类别</th><th>说明</th><th>金额</th><th></th></tr></thead><tbody>'
+                    + expenses.slice(0, 20).map((e) => '<tr>'
+                        + '<td>' + escape(date(e.at)) + '</td>'
+                        + '<td>' + escape(e.category || '其他') + '</td>'
+                        + '<td>' + escape(e.note || '—') + '</td>'
+                        + '<td class="biz-num">' + money(e.amount) + '</td>'
+                        + '<td><button type="button" data-action="expense-del" data-id="' + escape(e.id) + '">删</button></td></tr>').join('')
+                    + '</tbody></table>'
+                : '<p class="biz-empty">还没有支出记录。点上面「记一笔支出」。</p>';
+
+            box.innerHTML = '<div class="biz-grid">'
+                + '<div class="biz-block"><h4>月度经营报表</h4>' + report + '</div>'
+                + '<div class="biz-block"><h4>税费估算</h4>' + tax + '</div>'
+                + '<div class="biz-block"><h4>收款方式</h4>'
+                + (methods.length
+                    ? '<table class="biz-table"><tbody>' + methods.map(([k, v]) => '<tr><td>' + escape(k) + '</td><td class="biz-num">' + money(v) + '</td></tr>').join('') + '</tbody></table>'
+                    : '<p class="biz-empty">还没有到账记录</p>')
+                + '</div>'
+                + '<div class="biz-block"><h4>支出流水</h4>' + expenseList + '</div>'
+                + '</div>';
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
@@ -1629,6 +1745,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             renderSelection();
             renderBusiness();
             renderInvoice();
+            renderFinance();
             const list = visibleOrders();
             box.innerHTML = list.length
                 ? list.map(orderCard).join('')
@@ -1731,6 +1848,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (!Array.isArray(orderData.orders) || !Array.isArray(deviceData.devices)) throw new Error('接口数据格式不符合约定');
                 orders = orderData.orders;
                 devices = deviceData.devices;
+                try {
+                    const expData = await api('expenses');
+                    expenses = Array.isArray(expData.expenses) ? expData.expenses : [];
+                } catch {
+                    expenses = [];
+                }
                 const now = Date.now();
                 const due = orders.filter(o => o.status === 'paid' && Number(o.expiresAt) > now && Number(o.expiresAt) <= now + 3 * 86400000);
                 document.getElementById('rent-alerts').innerHTML = due.length
@@ -2005,6 +2128,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (next && !confirm('把订单 ' + id + ' 归档？归档后默认列表不再显示，可以用下拉切到「全部」找回。')) return;
                 path = 'archive';
                 body = { id, archived: next };
+            } else if (button.dataset.action === 'expense-del') {
+                if (!confirm('删除这条支出记录？')) return;
+                try {
+                    await api('expense-delete', { id });
+                    await load();
+                } catch (error) {
+                    status.textContent = '删除失败：' + error.message;
+                }
+                return;
             } else if (button.dataset.action === 'timeline') {
                 const card = button.closest('.order-card');
                 const tl = card && card.querySelector('.oc-timeline');
@@ -2140,6 +2272,25 @@ import RentLayout from "@/layouts/RentLayout.astro";
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);
         document.getElementById('invoiceExport')?.addEventListener('click', exportInvoiceCsv);
+        document.getElementById('expenseAdd')?.addEventListener('click', async () => {
+            const amountText = prompt('支出金额（元）');
+            if (amountText === null) return;
+            const amount = Number(amountText);
+            if (!Number.isFinite(amount) || amount <= 0) { status.textContent = '金额不合法。'; return; }
+            const category = prompt('类别（机器 / 宽带 / 电费 / 软件 / 其他）', '机器');
+            if (category === null) return;
+            const note = prompt('说明（例如：mini-02 采购）', '');
+            if (note === null) return;
+            const atText = prompt('日期（YYYY-MM-DD，留空=今天）', new Date().toISOString().slice(0, 10));
+            if (atText === null) return;
+            try {
+                await api('expense', { amount, category: category.trim(), note: note.trim(), at: atText.trim() });
+                status.textContent = '支出已记录。';
+                await load();
+            } catch (error) {
+                status.textContent = '记录失败：' + error.message;
+            }
+        });
 
         // ---- 批量操作 ----
         document.getElementById('rent-orders')?.addEventListener('change', (event) => {

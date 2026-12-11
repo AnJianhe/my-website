@@ -230,6 +230,15 @@ export async function handleRentAdmin(request, env) {
 				.slice(0, 100);
 			return json({ ok: true, alerts, notice: NOTICE });
 		}
+		// 支出记录：买机器、宽带、电费、软件订阅等
+		if (request.method === "GET" && path === "expenses") {
+			const expenses = (await list(kv, "exp:"))
+				.map((r) => r.value)
+				.filter((v) => v && typeof v === "object" && Number.isFinite(Number(v.amount)))
+				.sort((a, b) => (b.at || 0) - (a.at || 0))
+				.slice(0, 500);
+			return json({ ok: true, expenses, notice: NOTICE });
+		}
 		if (request.method === "GET" && path === "receipt") {
 			const id = url.searchParams.get("id") || "";
 			if (!/^[a-f0-9]{16}$/.test(id)) return fail("订单号格式不对");
@@ -289,6 +298,26 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 支出记录：新增 / 删除（不需要订单号，所以放在 id 校验之前）
+		if (path === "expense") {
+			const amount = Number(body.amount);
+			if (!Number.isFinite(amount) || amount <= 0 || amount > 10000000) return fail("金额不合法");
+			// 允许传 YYYY-MM-DD（按北京时区当天 0 点）或完整带时区时间
+			const rawAt = String(body.at || "").trim();
+			const at = /^\d{4}-\d{2}-\d{2}$/.test(rawAt) ? instant(rawAt + "T00:00:00+08:00") : instant(rawAt);
+			const when = at ?? Date.now();
+			const category = String(body.category || "其他").trim().slice(0, 20);
+			const note = String(body.note || "").trim().slice(0, 200);
+			const id = "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+			await kv.put("exp:" + id, JSON.stringify({ id, at: when, amount, category, note, createdAt: Date.now() }));
+			return json({ ok: true, id, notice: NOTICE });
+		}
+		if (path === "expense-delete") {
+			const id = String(body.id || "").trim();
+			if (!/^e[a-z0-9]{4,20}$/.test(id)) return fail("支出编号格式不对");
+			await kv.delete("exp:" + id);
+			return json({ ok: true, notice: NOTICE });
+		}
 		// 给设备下发固定 token：装到 Mac 上一次，以后换租客不用再动
 		if (path === "device-token") {
 			const deviceId = body.deviceId;
