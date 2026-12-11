@@ -11,7 +11,7 @@
  */
 
 const TO_ADDRESS = "2789791910@qq.com";
-const FROM = { email: "notify@mycathe.com", name: "Mac mini 租赁" };
+const FROM = { email: "cathe@mycathe.com", name: "CatHe" };
 
 function beijingTime(ts) {
 	if (!Number.isFinite(ts)) return "—";
