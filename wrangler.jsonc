@@ -9,6 +9,10 @@
 	"kv_namespaces": [
 		{ "binding": "STATS", "id": "be3f4daaca614f0bae64e55d5a3b8c3a" }
 	],
+	// 邮件通知：只允许发到你自己已验证的地址（Workers 免费版限制）
+	"send_email": [
+		{ "name": "EMAIL", "allowed_destination_addresses": ["2789791910@qq.com"] }
+	],
 	"assets": {
 		"directory": "./dist",
 		"binding": "ASSETS",

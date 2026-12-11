@@ -27,6 +27,7 @@ import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
+import { notifyExpiringOrders } from "./rent/notify.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
@@ -48,7 +49,7 @@ export default {
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
 			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
-			return handleRentApi(request, { KV: env.STATS, ADMIN_TOKEN: rentAdminToken });
+			return handleRentApi(request, { KV: env.STATS, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
 		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------
@@ -184,6 +185,12 @@ export async function scheduled(event, env, ctx) {
 		syncPostsToGitHub(env)
 			.then((r) => console.log("sync:", JSON.stringify(r)))
 			.catch((e) => console.error("sync failed:", e.message)),
+	);
+	// 到期前 3 天提醒：每个订单只发一次；没有 EMAIL 绑定或发信失败都只记日志
+	ctx.waitUntil(
+		notifyExpiringOrders(env)
+			.then((r) => console.log("rent notify:", JSON.stringify(r)))
+			.catch((e) => console.error("rent notify failed:", e.message)),
 	);
 }
 

@@ -10,6 +10,8 @@
  * 同 IP 同步步骤 60 秒去重；任何失败都静默 204，绝不影响下单。
  */
 
+import { notifyNewOrder } from "./notify.js";
+
 const ORDER_PREFIX = "ord:";
 const DEVICE_PREFIX = "dev:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
@@ -166,7 +168,12 @@ async function handle(request, env) {
 		if (!Object.hasOwn(PLANS, plan)) return json({ ok: false, error: "请选择租期" }, 400);
 		if (!validDateString(startDate)) return json({ ok: false, error: "请选择有效的期望开始日期" }, 400);
 		const id = randomHex(8);
-		await putOrder(kv, { id, name, contact, plan, planName: PLANS[plan].name, months: PLANS[plan].months, startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" });
+		const order = { id, name, contact, plan, planName: PLANS[plan].name, months: PLANS[plan].months, startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		await putOrder(kv, order);
+		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单
+		const job = notifyNewOrder(env, env.ctx, order);
+		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
+		else await job;
 		return json({ ok: true, orderNo: id });
 	}
 	if (path === "/lease" && request.method === "GET") {
