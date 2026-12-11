@@ -72,9 +72,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                         <option value="amount-desc">金额 ↓</option>
                                         <option value="expires-asc">到期时间 ↑</option>
                                     </select>
+                                    <select id="ordArchive">
+                                        <option value="active">未归档</option>
+                                        <option value="all">全部（含归档）</option>
+                                        <option value="archived">只看归档</option>
+                                    </select>
                                     <button type="button" id="ordExport" class="admin-btn admin-btn--ghost">导出 CSV</button>
                                     <button type="button" id="ordBatchPaid" class="admin-btn admin-btn--ghost" hidden>批量确认到账</button>
                                 </div>
+                                <div id="ordHistory" class="ord-history"></div>
                                 <div id="ordSelectionBar" hidden></div>
                                 <div id="ordSummary"></div>
                             </div>
@@ -724,6 +730,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
     :global(.order-card .oc-pick) {
         width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--primary);
     }
+    :global(.order-card .oc-tag) {
+        font-size: var(--ft-4); padding: 1px 7px; border-radius: 999px;
+        background: color-mix(in oklab, var(--primary) 14%, transparent);
+        color: var(--primary); font-weight: 600;
+    }
+    :global(.ord-history) {
+        display: flex; flex-wrap: wrap; gap: 6px; margin-top: var(--s-2);
+        font-size: var(--ft-4); color: var(--ink-4);
+    }
+    :global(.ord-history button) {
+        padding: 2px 9px; border: 1px dashed var(--hairline); border-radius: 999px;
+        background: transparent; color: var(--ink-3); cursor: pointer; font-size: var(--ft-4);
+    }
+    :global(.ord-history button:hover) { color: var(--ink-1); border-style: solid; }
     :global(.order-card .oc-tl-toggle) {
         margin-left: auto; font-size: var(--ft-4); padding: 2px 8px;
         border: 1px solid var(--hairline); border-radius: 999px;
@@ -1243,6 +1263,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 actions.push('<button type="button" class="primary" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>');
             }
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
+            actions.push('<button type="button" data-action="tag" data-id="' + escape(o.id) + '">标签</button>');
+            actions.push('<button type="button" data-action="archive" data-id="' + escape(o.id) + '">'
+                + (o.archived === true ? '取消归档' : '归档') + '</button>');
             actions.push('<button type="button" data-action="export" data-id="' + escape(o.id) + '">导出信息</button>');
             if (o.status === 'paid' && o.isTest !== true) {
                 actions.push('<button type="button" data-action="invoice" data-id="' + escape(o.id) + '">'
@@ -1278,6 +1301,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<span class="oc-id">' + escape(o.id) + '</span>'
                 + '<span class="oc-badge">' + escape(statusText) + '</span>'
                 + (o.isTest === true ? '<span class="oc-badge oc-test">测试单</span>' : '')
+                + (o.archived === true ? '<span class="oc-badge oc-test">已归档</span>' : '')
+                + (Array.isArray(o.tags) ? o.tags.map((t) => '<span class="oc-tag">' + escape(t) + '</span>').join('') : '')
                 + '<button type="button" class="oc-tl-toggle" data-action="timeline" data-id="' + escape(o.id) + '">时间线</button>'
                 + '</div>'
                 + '<div class="oc-lead">'
@@ -1341,6 +1366,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const lastMonthStart = new Date(dayStart.getFullYear(), dayStart.getMonth() - 1, 1).getTime();
 
             let list = orders.slice();
+            // 归档过滤：默认只看未归档
+            const arc = document.getElementById('ordArchive')?.value || 'active';
+            if (arc === 'active') list = list.filter((o) => o.archived !== true);
+            else if (arc === 'archived') list = list.filter((o) => o.archived === true);
             if (q) {
                 list = list.filter((o) => {
                     const hay = [o.id, o.name, o.contact, o.email, o.deviceId, o.planName, o.adminNote]
@@ -1914,6 +1943,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (!confirm('确认抹除订单 ' + id + ' 的个人信息？\n会清空姓名/联系方式/邮箱/IP/备注/凭据/发票抬头。\n金额和时间保留，用于对账报税。\n此操作不可恢复。')) return;
                 path = 'anonymize';
                 body = { id, confirmOrderId: id };
+            } else if (button.dataset.action === 'tag') {
+                const o = orders.find((x) => x.id === id);
+                if (!o) return;
+                const current = Array.isArray(o.tags) ? o.tags.join(', ') : '';
+                const input = prompt('订单标签（逗号分隔，最多 6 个，每个不超过 12 字）\n例如：VIP, 学生, 企业', current);
+                if (input === null) return;
+                const tags = input.split(/[,，、]/).map((s) => s.trim()).filter(Boolean).slice(0, 6);
+                path = 'tag';
+                body = { id, tags };
+            } else if (button.dataset.action === 'archive') {
+                const o = orders.find((x) => x.id === id);
+                if (!o) return;
+                const next = o.archived !== true;
+                if (next && !confirm('把订单 ' + id + ' 归档？归档后默认列表不再显示，可以用下拉切到「全部」找回。')) return;
+                path = 'archive';
+                body = { id, archived: next };
             } else if (button.dataset.action === 'timeline') {
                 const card = button.closest('.order-card');
                 const tl = card && card.querySelector('.oc-timeline');
@@ -1998,14 +2043,47 @@ import RentLayout from "@/layouts/RentLayout.astro";
 
         // ---- 订单工具栏 ----
         const ordSearch = document.getElementById('ordSearch');
+        const HISTORY_KEY = 'rent-search-history';
+        function readHistory() {
+            try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter((s) => typeof s === 'string'); }
+            catch { return []; }
+        }
+        function writeHistory(list) {
+            try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 8))); }
+            catch { /* 隐私模式忽略 */ }
+        }
+        function renderHistory() {
+            const box = document.getElementById('ordHistory');
+            if (!box) return;
+            const items = readHistory();
+            if (!items.length) { box.innerHTML = ''; return; }
+            box.innerHTML = '<span>最近搜过：</span>'
+                + items.map((s) => '<button type="button" data-q="' + s.replace(/"/g, '') + '">' + s.replace(/</g, '&lt;') + '</button>').join('');
+            for (const btn of box.querySelectorAll('button')) {
+                btn.addEventListener('click', () => {
+                    if (ordSearch) ordSearch.value = btn.dataset.q || '';
+                    renderOrders();
+                });
+            }
+        }
         if (ordSearch) {
             let timer = 0;
             ordSearch.addEventListener('input', () => {
                 clearTimeout(timer);
                 timer = setTimeout(renderOrders, 150);
             });
+            ordSearch.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter') return;
+                const q = ordSearch.value.trim();
+                if (!q) return;
+                const list = readHistory().filter((s) => s !== q);
+                list.unshift(q);
+                writeHistory(list);
+                renderHistory();
+            });
         }
-        for (const id of ['ordStatus', 'ordPlan', 'ordSort', 'ordRange']) {
+        renderHistory();
+        for (const id of ['ordStatus', 'ordPlan', 'ordSort', 'ordRange', 'ordArchive']) {
             document.getElementById(id)?.addEventListener('change', renderOrders);
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);

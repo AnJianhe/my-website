@@ -410,6 +410,22 @@ export async function handleRentAdmin(request, env) {
 			order.invoiceTaxNo = "";
 			order.anonymizedAt = Date.now();
 			await save();
+		} else if (path === "tag") {
+			// 订单标签：最多 6 个，每个不超过 12 字
+			const raw = Array.isArray(body.tags) ? body.tags : [];
+			const tags = [];
+			for (const t of raw) {
+				const s = String(t == null ? "" : t).trim().slice(0, 12);
+				if (s && !tags.includes(s)) tags.push(s);
+				if (tags.length >= 6) break;
+			}
+			order.tags = tags;
+			await save();
+		} else if (path === "archive") {
+			// 归档：把已结束的订单收起来，列表默认不显示
+			order.archived = body.archived !== false;
+			order.archivedAt = order.archived ? Date.now() : 0;
+			await save();
 		} else if (path === "mark-test" || path === "delete-test") {
 			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可标记或删除", 409);
 			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
