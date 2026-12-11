@@ -168,6 +168,15 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "promo") {
 			return json({ ok: true, promos: await listPromos(kv), notice: NOTICE });
 		}
+		if (request.method === "GET" && path === "receipt") {
+			const id = url.searchParams.get("id") || "";
+			if (!/^[a-f0-9]{16}$/.test(id)) return fail("订单号格式不对");
+			const raw = await kv.get("rcpt:" + id);
+			if (!raw) return fail("这个订单还没有上传截图", 404);
+			let rec;
+			try { rec = JSON.parse(raw); } catch { return fail("截图记录损坏", 500); }
+			return json({ ok: true, dataUrl: rec.dataUrl, at: rec.at, size: rec.size, notice: NOTICE });
+		}
 		if (request.method !== "POST") return fail("接口不存在", 404);
 		if (request.headers.get("origin") !== url.origin) return fail("请求来源不合法", 403);
 		if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return fail("需要 JSON 请求");

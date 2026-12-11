@@ -225,10 +225,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
         root.dataset.authReady = '1';
         const loading = el('loading');
         try {
-            const response = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
-            const data = await response.json();
-            if (!response.ok || !data.ok || !data.user) {
-                location.href = '/login/';
+            // 刚登录完立刻跳过来时，KV 可能还没同步到当前边缘，先重试两次再判失败
+            let response = null;
+            let data = null;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                response = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
+                try { data = await response.json(); } catch { data = null; }
+                if (response.ok && data && data.ok && data.user) break;
+                if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
+            }
+            if (!response || !response.ok || !data || !data.ok || !data.user) {
+                location.href = '/login/?next=/rent/admin/';
                 return;
             }
             const role = data.user.role;

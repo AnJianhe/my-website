@@ -16,6 +16,9 @@ import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from ".
 import { getStock } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
+const RECEIPT_PREFIX = "rcpt:";
+// 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
+const DEPOSIT_AMOUNT = 199;
 const DEVICE_PREFIX = "dev:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
@@ -151,6 +154,29 @@ async function handle(request, env) {
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
 	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
 	if (path === "/track" && request.method === "POST") return track(request, kv);
+	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
+	if (path === "/order" && request.method === "GET") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const no = String(url.searchParams.get("no") || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号是 16 位字母数字，请核对" }, 400);
+		const o = await getOrder(kv, no);
+		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
+		const stock = await getStock(kv);
+		return json({
+			ok: true,
+			orderNo: o.id,
+			planName: o.planName || "",
+			amount: o.amount || 0,
+			discount: o.discount || 0,
+			status: o.status || "",
+			reserved: o.status === "reserved",
+			paid: o.status === "paid",
+			startDate: o.startDate || "",
+			receiptAt: o.receiptAt || 0,
+			deposit: DEPOSIT_AMOUNT,
+			nextFreeAt: stock.nextFreeAt,
+		});
+	}
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		const body = await readJson(request);
@@ -194,6 +220,31 @@ async function handle(request, env) {
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
 		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt });
+	}
+	// 付款截图：客户扫码付完款，把截图传上来，后台核对
+	if (path === "/receipt" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		if (!body || typeof body !== "object") return json({ ok: false, error: "请求格式错误" }, 400);
+		const orderNo = String(body.orderNo || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(orderNo)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		const order = await getOrder(kv, orderNo);
+		if (!order || order.id !== orderNo) return json({ ok: false, error: "没有这个订单" }, 404);
+		const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl : "";
+		const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
+		if (!m) return json({ ok: false, error: "请上传 JPG / PNG / WebP 格式的截图" }, 400);
+		// KV 单个值上限 25MB，这里卡到 4MB，手机截图够用
+		const bytes = Math.floor((m[2].length * 3) / 4);
+		if (bytes > 4 * 1024 * 1024) return json({ ok: false, error: "图片太大，请压缩到 4MB 以内" }, 400);
+		// 一个订单只留最新一张
+		const stage = body.stage === "deposit" ? "deposit" : "full";
+		await kv.put(RECEIPT_PREFIX + orderNo, JSON.stringify({ dataUrl, at: Date.now(), size: bytes, stage }), { expirationTtl: 60 * 60 * 24 * 180 });
+		order.receiptAt = Date.now();
+		order.receiptSize = bytes;
+		order.receiptStage = stage;
+		if (stage === "deposit") order.depositReportedAt = order.receiptAt;
+		await putOrder(kv, order);
+		return json({ ok: true, at: order.receiptAt, stage });
 	}
 	// 库存看板：实时算，空出时间一过自动变可租
 	if (path === "/stock" && request.method === "GET") {

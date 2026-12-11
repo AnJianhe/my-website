@@ -191,7 +191,12 @@ document.getElementById('go').addEventListener('click', async function(){
     var d = await r.json();
     if (d.ok) {
       msg.className = 'msg ok'; msg.textContent = '${isReg ? "注册成功，正在跳转…" : "登录成功，正在跳转…"}';
-      setTimeout(function(){ location.href = '${isReg ? "/login" : "/write"}'; }, 700);
+      // 优先回到 next 指定的同源路径；租赁管理员直接进租赁后台，不绕博客
+      var next = new URLSearchParams(location.search).get('next') || '';
+      var sameOrigin = next.charAt(0) === '/' && next.charAt(1) !== '/';
+      var target = sameOrigin ? next
+        : (d.user && d.user.role === 'rent_admin' ? '/rent/admin/' : '${isReg ? "/login" : "/write"}');
+      setTimeout(function(){ location.href = target; }, 700);
     } else {
       msg.className = 'msg err'; msg.textContent = d.error || '失败';
       btn.disabled = false;

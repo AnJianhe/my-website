@@ -210,6 +210,55 @@ const rateText = RATE.toFixed(2);
         </div>
     </div>
 
+    <!-- ============ 预订单付款 ============ -->
+    <div id="payLater" class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
+        <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
+            <h2 class="text-xl font-bold text-90 mb-2">已经下过单？在这里付款</h2>
+            <p class="text-75 text-sm mb-5">输入订单号，可以付定金锁位，也可以直接付全款。</p>
+
+            <div class="flex flex-wrap items-center gap-3">
+                <input id="lookupNo" placeholder="输入 16 位订单号" maxlength="16" autocomplete="off"
+                    class="btn-regular px-4 py-2.5 rounded-lg text-90 outline-none tracking-wider font-mono uppercase" />
+                <button id="lookupBtn" type="button"
+                    class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
+                    查询订单
+                </button>
+                <span id="lookupMsg" class="text-sm min-h-4" role="status" aria-live="polite"></span>
+            </div>
+
+            <div id="lookupResult" class="hidden mt-6">
+                <div class="rounded-xl border border-(--primary) px-5 py-4">
+                    <div class="text-xs text-75">订单编号</div>
+                    <div id="lkNo" class="text-2xl font-bold text-90 tracking-[0.15em] font-mono mt-1">--</div>
+                    <div id="lkInfo" class="text-sm text-90 mt-2"></div>
+                </div>
+
+                <div class="mt-4 flex flex-wrap gap-3">
+                    <button id="payDeposit" type="button"
+                        class="transition px-5 py-2.5 rounded-lg border border-(--primary) text-(--primary) font-semibold hover:opacity-90 active:scale-95">
+                        付定金 ¥199
+                    </button>
+                    <button id="payFull" type="button"
+                        class="transition px-5 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
+                        付全款
+                    </button>
+                </div>
+                <p class="text-xs text-75 mt-2 mb-0">付了定金，交付时从全款里扣掉 ¥199。</p>
+
+                <div id="lkQr" class="mt-5"></div>
+
+                <div id="lkUpload" class="hidden mt-5 pt-4 border-t border-(--line)">
+                    <div class="text-sm font-semibold text-90 mb-1">付完款，把截图传上来</div>
+                    <p class="text-xs text-75 mb-3">上传后我核对到账，会尽快联系你。</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <input id="lkReceiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="text-sm" />
+                        <span id="lkReceiptMsg" class="text-sm min-h-4"></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ============ 为什么挂在韩国才会被判定正常 ============ -->
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative mt-6">
         <div class="card-base z-10 px-6 md:px-10 py-8 relative w-full">
@@ -418,14 +467,25 @@ const rateText = RATE.toFixed(2);
                     <div id="amountLine" class="text-sm text-90 mt-2"></div>
                 </div>
 
-                <p class="text-red-500 font-bold text-sm mt-4 mb-0 leading-relaxed">
-                    ⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。
-                </p>
-                <p class="text-sm text-75 mt-1.5 mb-0 leading-relaxed">
-                    建议把上面这块<strong class="text-90">截图保存</strong>（含订单编号和金额），付款后连同截图发给我们，核对更快。
-                </p>
+                <div id="payHints">
+                    <p class="text-red-500 font-bold text-sm mt-4 mb-0 leading-relaxed">
+                        ⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。
+                    </p>
+                    <p class="text-sm text-75 mt-1.5 mb-0 leading-relaxed">
+                        建议把上面这块<strong class="text-90">截图保存</strong>（含订单编号和金额），付款后连同截图发给我们，核对更快。
+                    </p>
+                </div>
 
                 <div id="qrArea" class="mt-5"></div>
+
+                <div id="receiptBox" class="mt-5 pt-4 border-t border-(--line)">
+                    <div class="text-sm font-semibold text-90 mb-1">付完款后，把付款截图传上来</div>
+                    <p class="text-xs text-75 mb-3">上传后我核对到账，会尽快联系你确认交付。</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <input id="receiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="text-sm" />
+                        <span id="receiptMsg" class="text-sm min-h-4"></span>
+                    </div>
+                </div>
 
                 <p class="text-xs text-75 mt-4 mb-0">到账可能有延迟，我核对后会联系你。</p>
             </div>
@@ -813,6 +873,211 @@ const rateText = RATE.toFixed(2);
                 area.appendChild(wrap);
             }
 
+            // ---- 付款截图上传（客户端先压缩到 1600px，避免手机原图过大）----
+            var currentOrderNo = "";
+            var receiptFile = document.getElementById("receiptFile");
+            var receiptMsg = document.getElementById("receiptMsg");
+
+            function setReceiptMsg(text, cls) {
+                if (!receiptMsg) return;
+                receiptMsg.textContent = text;
+                receiptMsg.className = "text-sm min-h-4 " + (cls || "");
+            }
+
+            function shrinkImage(file, maxSide, quality) {
+                return new Promise(function (resolve, reject) {
+                    var img = new Image();
+                    var url = URL.createObjectURL(file);
+                    img.onload = function () {
+                        try {
+                            var scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+                            var w = Math.round(img.width * scale);
+                            var h = Math.round(img.height * scale);
+                            var cv = document.createElement("canvas");
+                            cv.width = w;
+                            cv.height = h;
+                            cv.getContext("2d").drawImage(img, 0, 0, w, h);
+                            URL.revokeObjectURL(url);
+                            resolve(cv.toDataURL("image/jpeg", quality));
+                        } catch (e) {
+                            URL.revokeObjectURL(url);
+                            reject(e);
+                        }
+                    };
+                    img.onerror = function () {
+                        URL.revokeObjectURL(url);
+                        reject(new Error("图片读取失败"));
+                    };
+                    img.src = url;
+                });
+            }
+
+            if (receiptFile) {
+                receiptFile.addEventListener("change", function () {
+                    var file = receiptFile.files && receiptFile.files[0];
+                    if (!file) return;
+                    if (!currentOrderNo) {
+                        setReceiptMsg("请先生成订单", "text-red-500");
+                        return;
+                    }
+                    setReceiptMsg("处理中…", "text-75");
+                    shrinkImage(file, 1600, 0.82)
+                        .then(function (dataUrl) {
+                            setReceiptMsg("上传中…", "text-75");
+                            return fetch("/rent/api/receipt", {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ orderNo: currentOrderNo, dataUrl: dataUrl }),
+                            }).then(function (r) { return r.json(); });
+                        })
+                        .then(function (d) {
+                            if (d && d.ok) {
+                                setReceiptMsg("已收到截图，我会尽快核对到账。", "text-(--primary)");
+                                receiptFile.value = "";
+                            } else {
+                                setReceiptMsg((d && d.error) || "上传失败，请重试", "text-red-500");
+                            }
+                        })
+                        .catch(function () {
+                            setReceiptMsg("上传失败，请检查网络后重试", "text-red-500");
+                        });
+                });
+            }
+
+            // ---- 预订单补付款：按订单号查询 → 付定金 / 付全款 → 传截图 ----
+            var lkOrder = null;
+            var lkStage = "full";
+
+            function lkMsg(text, cls) {
+                var el = document.getElementById("lookupMsg");
+                if (!el) return;
+                el.textContent = text;
+                el.className = "text-sm min-h-4 " + (cls || "");
+            }
+
+            function renderQrInto(el, amount) {
+                el.innerHTML = "";
+                var wrap = document.createElement("div");
+                wrap.className = "flex flex-wrap items-start gap-6";
+
+                var fixed = D.qrMap["alipay:" + amount];
+                if (fixed) {
+                    var box = document.createElement("div");
+                    box.className = "text-center";
+                    var img = document.createElement("img");
+                    img.src = fixed;
+                    img.alt = "支付宝收款码 ¥" + amount;
+                    img.className = "w-44 rounded-lg border border-(--line) bg-white";
+                    var cap = document.createElement("div");
+                    cap.className = "text-xs text-75 mt-2";
+                    cap.textContent = "支付宝 · ¥" + Number(amount).toLocaleString("zh-CN");
+                    box.appendChild(img);
+                    box.appendChild(cap);
+                    wrap.appendChild(box);
+                } else if (D.anyQr.length) {
+                    D.anyQr.forEach(function (c) {
+                        var box = document.createElement("div");
+                        box.className = "text-center";
+                        var img = document.createElement("img");
+                        img.src = c.src;
+                        img.alt = c.label + " 收款码";
+                        img.className = "w-44 rounded-lg border border-(--line) bg-white";
+                        box.appendChild(img);
+                        wrap.appendChild(box);
+                    });
+                    var tip = document.createElement("div");
+                    tip.className = "text-sm font-bold text-red-500 leading-relaxed self-center";
+                    tip.textContent = "扫码后请手动输入金额 ¥" + Number(amount).toLocaleString("zh-CN");
+                    wrap.appendChild(tip);
+                } else {
+                    var none = document.createElement("div");
+                    none.className = "text-sm text-75";
+                    none.textContent = "收款码暂未配置，请联系 2789791910@qq.com";
+                    wrap.appendChild(none);
+                }
+                el.appendChild(wrap);
+            }
+
+            var lookupBtn = document.getElementById("lookupBtn");
+            if (lookupBtn) {
+                lookupBtn.addEventListener("click", function () {
+                    var no = (document.getElementById("lookupNo").value || "").trim().toLowerCase();
+                    if (!/^[a-f0-9]{16}$/.test(no)) {
+                        lkMsg("订单号是 16 位，请核对后再试", "text-red-500");
+                        return;
+                    }
+                    lkMsg("查询中…", "text-75");
+                    fetch("/rent/api/order?no=" + encodeURIComponent(no))
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (!d || !d.ok) {
+                                lkMsg((d && d.error) || "查询失败", "text-red-500");
+                                return;
+                            }
+                            lkOrder = d;
+                            lkStage = "full";
+                            document.getElementById("lookupResult").classList.remove("hidden");
+                            document.getElementById("lkNo").textContent = d.orderNo;
+                            var stateText = d.paid ? "已到账" : d.reserved ? "预定中（缺货）" : "待付款";
+                            document.getElementById("lkInfo").textContent =
+                                d.planName + "　应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
+                                + (d.discount ? "（已优惠 ¥" + d.discount + "）" : "")
+                                + "　状态：" + stateText
+                                + (d.reserved && d.nextFreeAt ? "　预计 " + fmtBeijing(d.nextFreeAt) + " 空出" : "");
+                            document.getElementById("payDeposit").style.display = d.paid ? "none" : "";
+                            document.getElementById("payFull").style.display = d.paid ? "none" : "";
+                            document.getElementById("payFull").textContent = "付全款 ¥" + Number(d.amount).toLocaleString("zh-CN");
+                            document.getElementById("lkQr").innerHTML = "";
+                            document.getElementById("lkUpload").classList.add("hidden");
+                            lkMsg(d.paid ? "这笔订单已经到账了。" : "查到订单了，选择付定金或全款。", d.paid ? "text-(--primary)" : "text-75");
+                            document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
+                        })
+                        .catch(function () { lkMsg("查询失败，请稍后重试", "text-red-500"); });
+                });
+
+                document.getElementById("payDeposit").addEventListener("click", function () {
+                    if (!lkOrder) return;
+                    lkStage = "deposit";
+                    renderQrInto(document.getElementById("lkQr"), lkOrder.deposit || 199);
+                    document.getElementById("lkUpload").classList.remove("hidden");
+                    lkMsg("请扫码付定金 ¥" + (lkOrder.deposit || 199) + "，付完把截图传上来。", "text-(--primary)");
+                });
+
+                document.getElementById("payFull").addEventListener("click", function () {
+                    if (!lkOrder) return;
+                    lkStage = "full";
+                    renderQrInto(document.getElementById("lkQr"), lkOrder.amount);
+                    document.getElementById("lkUpload").classList.remove("hidden");
+                    lkMsg("请扫码付全款 ¥" + Number(lkOrder.amount).toLocaleString("zh-CN") + "，付完把截图传上来。", "text-(--primary)");
+                });
+
+                document.getElementById("lkReceiptFile").addEventListener("change", function () {
+                    var file = this.files && this.files[0];
+                    if (!file || !lkOrder) return;
+                    var msgEl = document.getElementById("lkReceiptMsg");
+                    var say = function (t, c) { msgEl.textContent = t; msgEl.className = "text-sm min-h-4 " + (c || ""); };
+                    say("处理中…", "text-75");
+                    shrinkImage(file, 1600, 0.82)
+                        .then(function (dataUrl) {
+                            say("上传中…", "text-75");
+                            return fetch("/rent/api/receipt", {
+                                method: "POST",
+                                headers: { "content-type": "application/json" },
+                                body: JSON.stringify({ orderNo: lkOrder.orderNo, dataUrl: dataUrl, stage: lkStage }),
+                            }).then(function (r) { return r.json(); });
+                        })
+                        .then(function (d) {
+                            if (d && d.ok) {
+                                say("已收到截图，我核对到账后联系你。", "text-(--primary)");
+                                document.getElementById("lkReceiptFile").value = "";
+                            } else {
+                                say((d && d.error) || "上传失败，请重试", "text-red-500");
+                            }
+                        })
+                        .catch(function () { say("上传失败，请检查网络", "text-red-500"); });
+                });
+            }
+
             form.addEventListener("submit", function (e) {
                 e.preventDefault();
                 var msg = document.getElementById("msg");
@@ -863,6 +1128,7 @@ const rateText = RATE.toFixed(2);
                             return;
                         }
 
+                        currentOrderNo = d.orderNo;
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
                             (d.reserved ? "预定金额 ¥" : "应付 ¥") + Number(d.amount).toLocaleString("zh-CN")
@@ -870,20 +1136,26 @@ const rateText = RATE.toFixed(2);
                             + "　" + (d.planName || "");
 
                         var qrArea = document.getElementById("qrArea");
+                        var receiptBox = document.getElementById("receiptBox");
+                        var payHints = document.getElementById("payHints");
                         if (d.reserved) {
-                            // 无现货：转成预定，不出现收款码
+                            // 预定：现在不收钱，所以不出现收款码，也不出现上传截图的框
                             msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
                             msg.textContent = "现在没有现货，已为你预定并保留名额。";
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
-                                + '<b class="text-90">你现在可以预定，我们给你保留。</b><br>'
+                                + '<b class="text-90">预定成功，位置已为你保留。</b><br>'
                                 + '最近一台预计 ' + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "近期")
-                                + ' 空出，空出后我第一时间联系你确认付款和交付。<br>'
-                                + '定金和优惠都不用现在付，等确认了再说。</div>';
+                                + ' 空出。空出后我会主动联系你，确认付款和交付。<br>'
+                                + '<span class="text-amber-700 font-semibold">现在不需要付款，也不用转定金。</span></div>';
+                            if (receiptBox) receiptBox.classList.add("hidden");
+                            if (payHints) payHints.classList.add("hidden");
                         } else {
                             msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
                             msg.textContent = "订单已生成，请按下方收款码付款。";
                             renderQr(d.amount);
+                            if (receiptBox) receiptBox.classList.remove("hidden");
+                            if (payHints) payHints.classList.remove("hidden");
                         }
 
                         var box = document.getElementById("payBox");

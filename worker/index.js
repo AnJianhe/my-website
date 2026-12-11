@@ -45,7 +45,7 @@ export default {
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
-			if (!["/rent/api/order", "/rent/api/health", "/rent/api/promo", "/rent/api/stock"].includes(path)) {
+			if (!["/rent/api/order", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt"].includes(path)) {
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";

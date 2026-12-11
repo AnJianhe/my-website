@@ -12,7 +12,9 @@
 
 import { isPublishedPost } from "./post-visibility.js";
 
-const SESSION_TTL = 60 * 60 * 24 * 7; // 7 天
+// 会话有效期。Chromium 系浏览器（含鸿蒙 ArkWeb）对 cookie 生命周期的上限是 400 天，
+// 写更长的值会被截断，所以这里就取 400 天。cookie 和 KV 记录用同一个值，避免一个过期一个还在。
+const SESSION_TTL = 60 * 60 * 24 * 400; // 400 天
 const PBKDF2_ITER = 10000;
 
 /* ---------------- 工具 ---------------- */
