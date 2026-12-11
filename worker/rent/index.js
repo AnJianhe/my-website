@@ -154,6 +154,31 @@ async function handle(request, env) {
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
 	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
 	if (path === "/track" && request.method === "POST") return track(request, kv);
+	// 设备端上报 UU 远程凭据（Mac mini 上的定时脚本调用，用设备 token 认证）
+	if (path === "/device/report" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const body = await readJson(request);
+		const deviceId = String(body?.deviceId || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const raw = await kv.get(DEVICE_PREFIX + deviceId);
+		let rec;
+		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
+		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
+			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		const order = await getOrder(kv, rec.orderId);
+		if (!order) return json({ ok: false, error: "找不到对应订单" }, 404);
+		const code = String(body?.code || "").trim().slice(0, 64);
+		const pass = String(body?.pass || "").trim().slice(0, 64);
+		if (!code) return json({ ok: false, error: "缺少设备码" }, 400);
+		order.uuCode = code;
+		order.uuPass = pass;
+		order.uuUpdatedAt = Date.now();
+		await putOrder(kv, order);
+		return json({ ok: true, at: order.uuUpdatedAt });
+	}
 	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
 	if (path === "/order" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
@@ -182,6 +207,7 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		if (!body || typeof body !== "object") return json({ ok: false, error: "请求格式错误" }, 400);
 		const name = String(body.name || "").trim(), contact = String(body.contact || "").trim();
+		const email = String(body.email || "").trim().toLowerCase();
 		const startDate = String(body.startDate || "").trim();
 		const platform = String(body.platform || "").trim();
 		const tier = String(body.tier || "").trim();
@@ -189,6 +215,10 @@ async function handle(request, env) {
 		const note = String(body.note || "").trim().slice(0, 300);
 		if (name.length < 2 || name.length > 20) return json({ ok: false, error: "姓名请填 2–20 个字" }, 400);
 		if (contact.length < 3 || contact.length > 60) return json({ ok: false, error: "请填写有效的联系方式" }, 400);
+		// 交付凭据发邮箱，所以邮箱是必填
+		if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+			return json({ ok: false, error: "请填写有效邮箱，交付信息会发到这里" }, 400);
+		}
 		// 价格只认服务端这张表，前端传什么金额都不采信
 		const baseAmount = priceFor(platform, tier, months);
 		if (baseAmount === null) return json({ ok: false, error: "请选择有效的套餐" }, 400);
@@ -211,7 +241,7 @@ async function handle(request, env) {
 		const stock = await getStock(kv);
 		const reserved = stock.available <= 0;
 		const id = randomHex(8);
-		const order = { id, name, contact, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, email, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		await putOrder(kv, order);
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);

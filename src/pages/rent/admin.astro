@@ -32,10 +32,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                 <tbody id="rent-devices"></tbody>
                             </table></div>
                             <h3 class="font-bold text-90 mb-2">订单</h3>
-                            <div class="table-scroll overflow-x-auto"><table id="rent-order-table" class="admin-table w-full text-sm">
-                                <thead><tr class="text-75 text-left border-b border-(--line)"><th>订单</th><th>客户</th><th>租期</th><th>状态</th><th>设备 / 到期</th><th>备注</th><th>操作</th></tr></thead>
-                                <tbody id="rent-orders"></tbody>
-                            </table></div>
+                            <div id="rent-orders" class="rent-order-list"></div>
                             <h3 class="font-bold text-90 mb-2 mt-6">优惠码</h3>
                             <div class="rounded-xl border border-(--line) p-4 mb-3">
                                 <div class="grid grid-cols-2 md:grid-cols-5 gap-3 items-end">
@@ -70,6 +67,43 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <p class="text-xs text-75 mb-2">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
                             <div id="rent-funnel" class="text-sm text-75" role="status">正在读取转化数据…</div>
                         </div>
+
+                        <!-- 交付绑定对话框 -->
+                        <dialog id="bind-dialog" class="rent-dialog">
+                            <form method="dialog">
+                                <h3 class="text-lg font-bold text-90 mb-3">交付绑定</h3>
+
+                                <label class="flex flex-col gap-1 mb-3">
+                                    <span class="text-sm text-75">设备编号（6–64 位字母/数字/下划线/横线）</span>
+                                    <input id="bind-device" class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none"
+                                        placeholder="mini-01" autocomplete="off" />
+                                </label>
+
+                                <label class="flex flex-col gap-1 mb-2">
+                                    <span class="text-sm text-75">实际交付时间</span>
+                                    <input id="bind-time" type="datetime-local" step="60"
+                                        class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none" />
+                                </label>
+
+                                <div class="flex flex-wrap gap-2 mb-3">
+                                    <button type="button" id="bind-now" class="btn-regular px-3 py-1.5 rounded-lg text-sm">现在</button>
+                                    <button type="button" id="bind-today-9" class="btn-regular px-3 py-1.5 rounded-lg text-sm">今天 09:00</button>
+                                </div>
+
+                                <label id="bind-months-wrap" class="flex flex-col gap-1 mb-3 hidden">
+                                    <span class="text-sm text-75">自定义租期（月，1–36）</span>
+                                    <input id="bind-months" type="number" min="1" max="36" value="1"
+                                        class="btn-regular w-full px-3 py-2 rounded-lg text-90 outline-none" />
+                                </label>
+
+                                <p id="bind-msg" class="text-sm min-h-5 mb-2" role="status" aria-live="polite"></p>
+
+                                <div class="flex gap-2 justify-end">
+                                    <button value="cancel" class="btn-regular px-4 py-2 rounded-lg text-sm">取消</button>
+                                    <button value="ok" id="bind-ok" class="transition px-4 py-2 rounded-lg bg-(--primary) text-white font-semibold text-sm hover:opacity-90">确认绑定</button>
+                                </div>
+                            </form>
+                        </dialog>
                     </section>
                 </div>
             </div>
@@ -177,6 +211,74 @@ import RentLayout from "@/layouts/RentLayout.astro";
         :global(#rent-device-table td:nth-child(7) button) { width: 100%; }
         :global(#rent-order-table .rent-actions) { display: flex; flex-wrap: wrap; gap: 0.5rem; }
         :global(#rent-order-table .rent-actions button) { flex: 1 1 7.5rem; }
+
+        /* ---------- 订单卡片 ---------- */
+        :global(.rent-order-list) { display: grid; gap: 0.875rem; }
+        @media (min-width: 1180px) {
+            :global(.rent-order-list) { grid-template-columns: 1fr 1fr; }
+        }
+        :global(.order-card) {
+            border: 1px solid var(--line);
+            border-left: 4px solid var(--line);
+            border-radius: 12px;
+            padding: 0.9rem 1.1rem 0.75rem;
+            background: var(--btn-regular-bg);
+            display: flex;
+            flex-direction: column;
+            gap: 0.6rem;
+        }
+        :global(.order-card[data-status="pending"]) { border-left-color: #e8a33d; }
+        :global(.order-card[data-status="paid"]) { border-left-color: #38b48b; }
+        :global(.order-card[data-status="reserved"]) { border-left-color: #5b8dd6; }
+        :global(.order-card.is-test) { opacity: 0.7; }
+
+        :global(.order-card .oc-head) { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+        :global(.order-card .oc-id) {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.95rem; font-weight: 700; letter-spacing: 0.06em; color: var(--text-90);
+        }
+        :global(.order-card .oc-badge) {
+            font-size: 0.7rem; padding: 0.12rem 0.5rem; border-radius: 999px;
+            border: 1px solid currentColor; line-height: 1.5;
+        }
+        :global(.order-card[data-status="pending"] .oc-badge) { color: #e8a33d; }
+        :global(.order-card[data-status="paid"] .oc-badge) { color: #38b48b; }
+        :global(.order-card[data-status="reserved"] .oc-badge) { color: #5b8dd6; }
+        :global(.order-card .oc-test) { font-size: 0.7rem; color: #9aa6b6; border-color: #9aa6b6; }
+
+        :global(.order-card .oc-grid) {
+            display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.75rem;
+            font-size: 0.82rem; line-height: 1.65;
+        }
+        :global(.order-card .oc-grid dt) { color: var(--text-75); white-space: nowrap; }
+        :global(.order-card .oc-grid dd) { color: var(--text-90); margin: 0; word-break: break-all; }
+
+        :global(.order-card .oc-uu) {
+            border: 1px dashed #e8a33d; border-radius: 8px;
+            padding: 0.5rem 0.7rem; background: rgba(232, 163, 61, 0.08);
+            font-size: 0.8rem; line-height: 1.7;
+        }
+        :global(.order-card .oc-uu .k) { color: #b5761a; }
+        :global(.order-card .oc-uu .v) {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-weight: 700; color: var(--text-90); letter-spacing: 0.04em;
+        }
+        :global(.order-card .oc-uu.missing) { border-color: var(--line); background: transparent; color: var(--text-75); }
+
+        :global(.order-card .oc-actions) { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+        :global(.order-card .oc-actions button) {
+            flex: 1 1 auto; min-height: 40px; padding: 0.35rem 0.7rem;
+            border: 1px solid var(--line); border-radius: 8px;
+            background: transparent; color: var(--text-90); cursor: pointer; font-size: 0.8rem;
+        }
+        :global(.order-card .oc-actions button:hover) { background: var(--btn-regular-bg-hover); }
+        :global(.order-card .oc-actions button:disabled) { opacity: 0.55; cursor: progress; }
+        :global(.order-card .oc-actions button.primary) { border-color: var(--primary); color: var(--primary); }
+
+        :global(.rent-empty) {
+            border: 1px dashed var(--line); border-radius: 12px;
+            padding: 1.5rem; text-align: center; color: var(--text-75); font-size: 0.85rem;
+        }
 
         /* 顶部工具条收紧，但不挤爆：标题小一号，按钮保持 44px */
         :global(#rent-title) { font-size: 1.375rem; }
@@ -294,6 +396,74 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const d = new Date(value);
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
         };
+
+        const STATUS_LABEL = { pending: '待付款', paid: '已到账', reserved: '预定（缺货）' };
+
+        /** 一条订单 = 一张卡片；状态用左侧色条 + 徽章区分 */
+        function orderCard(o) {
+            const statusText = STATUS_LABEL[o.status] || o.status || '未知';
+            const money = Number(o.amount || 0).toLocaleString('zh-CN');
+            const actions = [];
+
+            actions.push(
+                '<button type="button" data-action="paid" data-id="' + escape(o.id) + '">'
+                + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>'
+            );
+            if (o.status === 'paid' && !o.deviceId && o.isTest !== true) {
+                actions.push('<button type="button" class="primary" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>');
+            }
+            actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
+            actions.push('<button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>');
+            if (o.isTest === true) {
+                actions.push('<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>');
+            } else {
+                actions.push('<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>');
+            }
+
+            // UU 远程凭据：有就显示成可复制区块，没有就提示去设备端上报
+            let uuBlock;
+            if (o.uuCode) {
+                uuBlock = '<div class="oc-uu">'
+                    + '<div><span class="k">UU 设备码</span> <span class="v" data-uu="code">' + escape(o.uuCode) + '</span></div>'
+                    + '<div><span class="k">验证码</span> <span class="v" data-uu="pass">' + escape(o.uuPass || '—') + '</span></div>'
+                    + '<div class="mt-1 flex gap-2">'
+                    + '<button type="button" data-action="copy-uu" data-id="' + escape(o.id) + '">复制凭据</button>'
+                    + '<button type="button" data-action="mail-uu" data-id="' + escape(o.id) + '">发邮件给客户</button>'
+                    + '</div>'
+                    + '<div class="text-xs mt-1" style="color:var(--text-75)">更新于 ' + escape(date(o.uuUpdatedAt)) + '</div>'
+                    + '</div>';
+            } else {
+                uuBlock = '<div class="oc-uu missing">UU 凭据还没上报。在 Mac 上跑一次上报脚本，或手工让客户用设备码连接。</div>';
+            }
+
+            return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '">'
+                + '<div class="oc-head">'
+                + '<span class="oc-id">' + escape(o.id) + '</span>'
+                + '<span class="oc-badge">' + escape(statusText) + '</span>'
+                + (o.isTest === true ? '<span class="oc-badge oc-test">测试单</span>' : '')
+                + '</div>'
+                + '<dl class="oc-grid">'
+                + '<dt>客户</dt><dd>' + escape(o.name) + ' · ' + escape(o.contact) + '</dd>'
+                + '<dt>邮箱</dt><dd>' + escape(o.email || '—') + '</dd>'
+                + '<dt>套餐</dt><dd>' + escape(o.planName) + '</dd>'
+                + '<dt>金额</dt><dd>¥' + money + (o.discount ? '（优惠 ¥' + escape(String(o.discount)) + '）' : '') + '</dd>'
+                + '<dt>期望开始</dt><dd>' + escape(o.startDate || '—') + '</dd>'
+                + '<dt>设备 / 到期</dt><dd>' + escape(o.deviceId || '—') + ' · ' + escape(date(o.expiresAt)) + '</dd>'
+                + '<dt>下单时间</dt><dd>' + escape(date(o.createdAt)) + '</dd>'
+                + '<dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd>'
+                + '</dl>'
+                + uuBlock
+                + '<div class="oc-actions">' + actions.join('') + '</div>'
+                + '</article>';
+        }
+
+        function renderOrders() {
+            const box = document.getElementById('rent-orders');
+            if (!box) return;
+            box.innerHTML = orders.length
+                ? orders.map(orderCard).join('')
+                : '<div class="rent-empty">还没有订单</div>';
+        }
         // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底
         async function api(path, body) {
             const isGet = body === undefined;
@@ -395,7 +565,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     const online = d.online === 'online' ? '在线' : d.online === 'offline' ? '离线' : '未知';
                     return '<tr><td>' + escape(d.deviceId) + '</td><td>' + escape([d.label,d.model,d.serial,d.note].filter(Boolean).join(' / ') || '—') + '</td><td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + '</td><td>' + escape(o?.name || '—') + '</td><td>' + escape(date(o?.deliveredAt)) + '</td><td>' + escape(date(o?.expiresAt)) + '</td><td><button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button></td></tr>';
                 }).join('') || '<tr><td colspan="7">没有设备记录</td></tr>';
-                document.getElementById('rent-orders').innerHTML = orders.map(o => '<tr><td>' + escape(o.id) + (o.isTest === true ? '<br>测试单' : '') + '</td><td>' + escape(o.name) + '<br>' + escape(o.contact) + '</td><td>' + escape(o.planName) + '</td><td>' + ({ pending: '待付款', paid: '已到账', reserved: '预定（缺货）' }[o.status] || o.status) + '</td><td>' + escape(o.deviceId || '—') + '<br>' + escape(date(o.expiresAt)) + '</td><td>' + escape(o.adminNote || '—') + '</td><td><div class="rent-actions"><button type="button" data-action="paid" data-id="' + escape(o.id) + '">' + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>' + (o.status === 'paid' && !o.deviceId && o.isTest !== true ? '<button type="button" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>' : '') + '<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button><button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>' + (o.isTest === true ? '<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>' : '<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>') + '</div></td></tr>').join('') || '<tr><td colspan="7">没有订单</td></tr>';
+                renderOrders();
                 status.textContent = '数据来自租赁管理接口。时间按北京时间显示。';
                 content.classList.remove('hidden');
                 await funnelTask;
@@ -405,6 +575,51 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 status.textContent = '租赁管理加载失败或超时：' + error.message + '。请点击刷新重试。';
             }
         }
+        /** 拼给客户直接可读的一段话 */
+        function buildUuText(o) {
+            return [
+                '你的 Mac mini 已就绪，远程连接信息如下：',
+                '',
+                '订单号：' + o.id,
+                '套餐：' + (o.planName || ''),
+                '到期时间：' + date(o.expiresAt),
+                '',
+                'UU 远程设备码：' + (o.uuCode || ''),
+                '验证码：' + (o.uuPass || ''),
+                '',
+                '使用方法：打开 UU 远程 → 远程协助 → 开始协助 → 填入上面的设备码 → 再填验证码。',
+                '建议用你自己的 UU 账号连接，同一时间只在一台设备上登录。',
+            ].join('\n');
+        }
+
+        const pad2 = n => String(n).padStart(2, '0');
+        function toLocalInputValue(ts) {
+            const d = new Date(ts);
+            return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate())
+                + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+        }
+
+        let bindOrder = null;
+
+        function openBindDialog(order) {
+            bindOrder = order;
+            const dlg = document.getElementById('bind-dialog');
+            const msg = document.getElementById('bind-msg');
+            msg.textContent = '';
+            msg.className = 'text-sm min-h-5 mb-2';
+            document.getElementById('bind-device').value = '';
+            document.getElementById('bind-time').value = toLocalInputValue(Date.now());
+            const wrap = document.getElementById('bind-months-wrap');
+            if (order.plan === 'custom') {
+                wrap.classList.remove('hidden');
+                document.getElementById('bind-months').value = '1';
+            } else {
+                wrap.classList.add('hidden');
+            }
+            dlg.showModal();
+            setTimeout(() => document.getElementById('bind-device').focus(), 30);
+        }
+
         root.addEventListener('click', async event => {
             const button = event.target.closest('button[data-action]');
             if (!button || !root.contains(button)) return;
@@ -454,22 +669,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } else if (button.dataset.action === 'bind') {
                 if (!document.getElementById('rent-credential').classList.contains('hidden')) { status.textContent = '请先安全保存并关闭当前设备凭据，再进行下一次绑定。'; return; }
                 if (!order || order.status !== 'paid' || order.deviceId || order.isTest === true) return;
-                const deviceId = prompt('输入交付设备编号（6–64 位字母、数字、下划线或横线）');
-                if (deviceId === null) return;
-                if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId.trim())) { status.textContent = '设备编号格式不正确。'; return; }
-                const deliveredAt = prompt('输入实际交付时间（必须带时区，例如 2026-12-09T12:00:00+08:00）');
-                if (deliveredAt === null) return;
-                if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-]\d{2}:\d{2})$/.test(deliveredAt) || !Number.isFinite(Date.parse(deliveredAt)) || Date.parse(deliveredAt) > Date.now()) { status.textContent = '请输入带时区的有效实际交付时间，且不能晚于当前时间。'; return; }
-                let months;
-                if (order.plan === 'custom') {
-                    const input = prompt('自定义套餐：请输入实际租期（月数，1–36 整月）');
-                    if (input === null) return;
-                    months = Number(input);
-                    if (!Number.isInteger(months) || months < 1 || months > 36) { status.textContent = '自定义套餐租期必须为 1–36 的整月数。'; return; }
-                }
-                if (!confirm('确认订单 ' + id + ' 于 ' + deliveredAt + ' 交付设备 ' + deviceId.trim() + (months ? '，租期 ' + months + ' 个月' : '') + '？设备凭据仅显示一次，请准备安全保存。')) return;
-                path = 'bind'; body = {id, deviceId:deviceId.trim(), deliveredAt};
-                if (months !== undefined) body.months = months;
+                openBindDialog(order);
+                return;
             } else if (button.dataset.action === 'device') {
                 const device = devices.find(d => d.deviceId === id);
                 if (!device) return;
@@ -482,6 +683,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 const note = prompt('设备备注（留空清除）', device.note || '');
                 if (note === null) return;
                 path = 'device'; body = {deviceId:id, label, model, serial, note};
+            } else if (button.dataset.action === 'copy-uu') {
+                const o = orders.find(x => x.id === id);
+                if (!o || !o.uuCode) { status.textContent = '这个订单还没有 UU 凭据。'; return; }
+                const text = buildUuText(o);
+                try {
+                    await navigator.clipboard.writeText(text);
+                    status.textContent = '已复制 UU 凭据，直接粘贴给客户即可。';
+                } catch {
+                    status.textContent = '复制失败（浏览器限制），请手动选中凭据文字复制：' + text;
+                }
+                return;
+            } else if (button.dataset.action === 'mail-uu') {
+                status.textContent = '邮件发送接口还没接好，先用「复制凭据」发给客户。';
+                return;
             } else return;
             button.disabled = true;
             try {
@@ -504,6 +719,61 @@ import RentLayout from "@/layouts/RentLayout.astro";
             document.getElementById('rent-device-token').value = '';
             document.getElementById('rent-credential').classList.add('hidden');
         });
+        // ---- 交付绑定对话框 ----
+        const bindDialog = document.getElementById('bind-dialog');
+        const bindTime = document.getElementById('bind-time');
+        document.getElementById('bind-now').addEventListener('click', () => {
+            bindTime.value = toLocalInputValue(Date.now());
+        });
+        document.getElementById('bind-today-9').addEventListener('click', () => {
+            const d = new Date();
+            d.setHours(9, 0, 0, 0);
+            bindTime.value = toLocalInputValue(d.getTime());
+        });
+        document.getElementById('bind-ok').addEventListener('click', async (e) => {
+            e.preventDefault();
+            const msg = document.getElementById('bind-msg');
+            const setMsg = (t, c) => { msg.textContent = t; msg.className = 'text-sm min-h-5 mb-2 ' + (c || ''); };
+            if (!bindOrder) return;
+
+            const deviceId = document.getElementById('bind-device').value.trim();
+            if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return setMsg('设备编号格式不对（6–64 位字母/数字/下划线/横线）', 'text-red-400');
+
+            const raw = bindTime.value;
+            if (!raw) return setMsg('请选择交付时间', 'text-red-400');
+            const ts = new Date(raw).getTime();
+            if (!Number.isFinite(ts)) return setMsg('时间格式不对', 'text-red-400');
+            if (ts > Date.now() + 60000) return setMsg('交付时间不能是未来', 'text-red-400');
+
+            const body = {
+                id: bindOrder.id,
+                deviceId,
+                deliveredAt: new Date(ts).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+            };
+            if (bindOrder.plan === 'custom') {
+                const m = Number(document.getElementById('bind-months').value);
+                if (!Number.isInteger(m) || m < 1 || m > 36) return setMsg('租期须为 1–36 整月', 'text-red-400');
+                body.months = m;
+            }
+
+            setMsg('提交中…', 'text-75');
+            const okBtn = document.getElementById('bind-ok');
+            okBtn.disabled = true;
+            try {
+                const result = await api('bind', body);
+                bindDialog.close();
+                if (typeof result.deviceToken === 'string' && result.deviceToken) {
+                    document.getElementById('rent-device-token').value = result.deviceToken;
+                    document.getElementById('rent-credential').classList.remove('hidden');
+                }
+                await load();
+            } catch (error) {
+                setMsg('绑定失败：' + error.message, 'text-red-400');
+            } finally {
+                okBtn.disabled = false;
+            }
+        });
+
         document.getElementById('rent-refresh').addEventListener('click', load);
 
         document.getElementById('promo-create').addEventListener('click', async () => {
