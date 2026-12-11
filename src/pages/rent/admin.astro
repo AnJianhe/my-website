@@ -133,6 +133,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <p class="admin-note">全部由订单数据现算，不依赖额外接口。金额按订单原始金额统计（含定金单与测试单，测试单已在卡片上标出）。</p>
                             <div id="rent-biz" class="admin-funnel" role="status">正在统计…</div>
                         </section>
+
+                        <section id="rent-invoice-section" class="admin-block" aria-labelledby="admin-h-invoice">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-invoice" class="admin-block-title">发票台账</h2>
+                            </div>
+                            <p class="admin-note">税目按「*生产生活服务*计算机及通讯设备租赁费」，小规模征收率 1%。导出后可交给代账公司。</p>
+                            <div class="mb-3"><button type="button" id="invoiceExport" class="admin-btn admin-btn--ghost">导出开票数据 CSV</button></div>
+                            <div id="rent-invoice" class="admin-funnel" role="status">正在统计…</div>
+                        </section>
                     </div>
                     <dialog id="bind-dialog" class="rent-dialog">
                         <form method="dialog">
@@ -1218,7 +1227,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
         };
 
-        const STATUS_LABEL = { pending: '待付款', paid: '已到账', reserved: '预定（缺货）' };
+        const STATUS_LABEL = { pending: '待付款', paid: '已到账', reserved: '预定（缺货）', refunded: '已退款' };
 
         /** 一条订单 = 一张卡片；状态用左侧色条 + 徽章区分 */
         function orderCard(o) {
@@ -1234,6 +1243,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 actions.push('<button type="button" class="primary" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>');
             }
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
+            if (o.status === 'paid' && o.isTest !== true) {
+                actions.push('<button type="button" data-action="invoice" data-id="' + escape(o.id) + '">'
+                    + (o.invoiceNo || o.invoiceTitle ? '改发票信息' : '登记开票') + '</button>');
+                actions.push('<button type="button" data-action="refund" data-id="' + escape(o.id) + '">退款</button>');
+            }
             actions.push('<button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>');
             if (o.isTest === true) {
                 actions.push('<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>');
@@ -1392,7 +1406,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
             const rows = list.map((o) => [
                 o.id, o.name, o.contact, o.email, o.planName, o.amount, o.discount || 0,
-                ({ pending: '待付款', paid: '已到账', reserved: '预定' }[o.status] || o.status),
+                ({ pending: '待付款', paid: '已到账', reserved: '预定', refunded: '已退款' }[o.status] || o.status),
                 o.deviceId || '', date(o.createdAt), date(o.deliveredAt), date(o.expiresAt),
                 o.code || '', o.adminNote || '',
             ].map(esc).join(','));
@@ -1496,6 +1510,77 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '</div>';
         }
 
+        /** 发票台账：已登记开票的订单 + 未开票的已到账单 */
+        function invoiceRows() {
+            return orders
+                .filter((o) => o.status === 'paid' && o.isTest !== true)
+                .map((o) => ({
+                    orderNo: o.id,
+                    name: o.name || '',
+                    title: o.invoiceTitle || '',
+                    taxNo: o.invoiceTaxNo || '',
+                    type: o.invoiceType || '',
+                    invoiceNo: o.invoiceNo || '',
+                    amount: Number(o.invoiceAmount != null ? o.invoiceAmount : o.amount || 0),
+                    invoicedAt: o.invoicedAt || 0,
+                    paidAt: o.paidAt || 0,
+                }));
+        }
+
+        function renderInvoice() {
+            const box = document.getElementById('rent-invoice');
+            if (!box) return;
+            const rows = invoiceRows();
+            const done = rows.filter((r) => r.invoiceNo || r.invoicedAt);
+            const todo = rows.filter((r) => !(r.invoiceNo || r.invoicedAt));
+            const doneSum = done.reduce((s, r) => s + r.amount, 0);
+            const todoSum = todo.reduce((s, r) => s + r.amount, 0);
+
+            let html = '<div class="oc-selbar" style="border-color:var(--hairline);background:transparent">'
+                + '已开票 <b>' + done.length + '</b> 张 · 合计 <b>¥' + doneSum.toLocaleString('zh-CN') + '</b>'
+                + '　<span class="oc-selbar-hint">待开票 ' + todo.length + ' 单 · ¥' + todoSum.toLocaleString('zh-CN') + '</span>'
+                + '</div>';
+
+            if (!done.length) {
+                html += '<p class="biz-empty">还没有登记过发票。在上面订单卡片点「登记开票」。</p>';
+            } else {
+                html += '<table class="biz-table"><thead><tr>'
+                    + '<th>订单号</th><th>抬头</th><th>税号</th><th>票种</th><th>发票号</th><th>金额</th>'
+                    + '</tr></thead><tbody>'
+                    + done.slice(0, 50).map((r) =>
+                        '<tr><td>' + escape(r.orderNo) + '</td>'
+                        + '<td>' + escape(r.title || '—') + '</td>'
+                        + '<td>' + escape(r.taxNo || '—') + '</td>'
+                        + '<td>' + escape(r.type || '—') + '</td>'
+                        + '<td>' + escape(r.invoiceNo || '—') + '</td>'
+                        + '<td class="biz-num">¥' + r.amount.toLocaleString('zh-CN') + '</td></tr>').join('')
+                    + '</tbody></table>';
+            }
+            box.innerHTML = html;
+        }
+
+        function exportInvoiceCsv() {
+            const rows = invoiceRows().filter((r) => r.invoiceNo || r.invoicedAt);
+            if (!rows.length) { status.textContent = '还没有已登记的发票可导出。'; return; }
+            const head = ['订单号', '客户', '发票抬头', '纳税人识别号', '票种', '发票号码', '金额', '税目', '开票日期', '到账日期'];
+            const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+            const body = rows.map((r) => [
+                r.orderNo, r.name, r.title, r.taxNo, r.type, r.invoiceNo, r.amount,
+                '*生产生活服务*计算机及通讯设备租赁费',
+                r.invoicedAt ? date(r.invoicedAt) : '', r.paidAt ? date(r.paidAt) : '',
+            ].map(esc).join(','));
+            const csv = '\ufeff' + [head.map(esc).join(','), ...body].join('\r\n');
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'invoices-' + new Date().toISOString().slice(0, 10) + '.csv';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(a.href);
+            status.textContent = '已导出 ' + rows.length + ' 条开票记录。';
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
@@ -1513,6 +1598,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             renderSummary();
             renderSelection();
             renderBusiness();
+            renderInvoice();
             const list = visibleOrders();
             box.innerHTML = list.length
                 ? list.map(orderCard).join('')
@@ -1777,6 +1863,35 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } else if (button.dataset.action === 'mail-uu') {
                 status.textContent = '邮件发送接口还没接好，先用「复制凭据」发给客户。';
                 return;
+            } else if (button.dataset.action === 'invoice') {
+                const o = orders.find((x) => x.id === id);
+                if (!o) return;
+                const title = prompt('发票抬头（公司全称或个人姓名）', o.invoiceTitle || o.name || '');
+                if (title === null) return;
+                if (!title.trim()) { status.textContent = '发票抬头不能为空。'; return; }
+                const taxNo = prompt('纳税人识别号（个人抬头可留空）', o.invoiceTaxNo || '');
+                if (taxNo === null) return;
+                const type = prompt('票种：普通发票 / 专用发票', o.invoiceType || '普通发票');
+                if (type === null) return;
+                const invoiceNo = prompt('发票号码（还没开可以留空）', o.invoiceNo || '');
+                if (invoiceNo === null) return;
+                path = 'invoice';
+                body = { id, invoiceTitle: title.trim(), invoiceTaxNo: taxNo.trim(), invoiceType: type.trim(), invoiceNo: invoiceNo.trim() };
+            } else if (button.dataset.action === 'refund') {
+                const o = orders.find((x) => x.id === id);
+                if (!o) return;
+                const reason = prompt('退款原因（会记进台账）', o.refundReason || '');
+                if (reason === null) return;
+                const amountText = prompt('退款金额（默认全额 ¥' + Number(o.amount || 0).toLocaleString('zh-CN') + '）', String(o.amount || 0));
+                if (amountText === null) return;
+                const amount = Number(amountText);
+                if (!Number.isFinite(amount) || amount <= 0 || amount > Number(o.amount || 0)) {
+                    status.textContent = '退款金额必须大于 0 且不超过订单金额。';
+                    return;
+                }
+                if (!confirm('确认对订单 ' + id + ' 退款 ¥' + amount.toLocaleString('zh-CN') + '？\n退款后设备会释放回可用池，订单状态改为「已退款」。\n注意：这只是登记，实际退款要你去支付宝操作。')) return;
+                path = 'refund';
+                body = { id, refundAmount: amount, refundReason: reason.trim() };
             } else if (button.dataset.action === 'timeline') {
                 const card = button.closest('.order-card');
                 const tl = card && card.querySelector('.oc-timeline');
@@ -1872,6 +1987,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             document.getElementById(id)?.addEventListener('change', renderOrders);
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);
+        document.getElementById('invoiceExport')?.addEventListener('click', exportInvoiceCsv);
 
         // ---- 批量操作 ----
         document.getElementById('rent-orders')?.addEventListener('change', (event) => {
