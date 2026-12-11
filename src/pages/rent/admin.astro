@@ -465,6 +465,19 @@ import RentLayout from "@/layouts/RentLayout.astro";
     :global(.rent-toolbar input) { grid-column: 1 / -1; }
     :global(.rent-toolbar input::placeholder) { color: var(--ink-4); }
     :global(.rent-toolbar button) { font-weight: 700; cursor: pointer; }
+
+    /* 设备表里的在线状态点（每 90 秒自动刷新时跟着变） */
+    :global(.dev-live) {
+        display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+        margin-right: 5px; vertical-align: middle;
+    }
+    :global(.dev-live.on) { background: #38b48b; animation: devPulse 2.4s infinite; }
+    :global(.dev-live.off) { background: #9aa6b6; }
+    @keyframes devPulse {
+        0% { box-shadow: 0 0 0 0 rgba(56, 180, 139, 0.5); }
+        70% { box-shadow: 0 0 0 6px rgba(56, 180, 139, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(56, 180, 139, 0); }
+    }
     @media (min-width: 640px) {
         :global(.rent-toolbar) {
             display: flex;
@@ -2143,14 +2156,43 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             + earned.toLocaleString('zh-CN') + ' / ¥' + cost.toLocaleString('zh-CN') + '）</span>'
                         : '<br><span class="text-xs text-75">未设采购成本</span>';
 
+                    // 使用率：这台机器被租走的天数 / 从购入到今天的天数
+                    const nowTs = Date.now();
+                    const acquired = Number(d.acquiredAt) || 0;
+                    const mine = orders.filter((x) => x.deviceId === d.deviceId && Number(x.deliveredAt) > 0);
+                    let busyMs = 0;
+                    for (const x of mine) {
+                        const from = Number(x.deliveredAt);
+                        const to = Math.min(Number(x.expiresAt) || nowTs, nowTs);
+                        if (to > from) busyMs += to - from;
+                    }
+                    const sinceTs = acquired || (mine.length ? Math.min(...mine.map((x) => Number(x.deliveredAt))) : 0);
+                    const spanMs = sinceTs ? nowTs - sinceTs : 0;
+                    const usage = spanMs > 86400000 * 3
+                        ? '<br><span class="text-xs text-75">使用率 ' + Math.min(100, Math.round((busyMs / spanMs) * 100)) + '%</span>'
+                        : '';
+
+                    // 空闲天数：最后一次租期结束后过了几天
+                    let idleText = '';
+                    if (!d.orderId) {
+                        const lastEnd = mine.length
+                            ? Math.max(...mine.map((x) => Number(x.releasedAt) || Number(x.expiresAt) || 0))
+                            : (acquired || 0);
+                        if (lastEnd > 0 && nowTs > lastEnd) {
+                            const idleDays = Math.floor((nowTs - lastEnd) / 86400000);
+                            idleText = '<br><span class="text-xs" style="color:' + (idleDays >= 14 ? '#e8a33d' : 'var(--text-75)') + '">'
+                                + (idleDays > 0 ? '空闲 ' + idleDays + ' 天' : '刚空出') + '</span>';
+                        }
+                    }
+
                     const faultCount = Array.isArray(d.faults) ? d.faults.length : 0;
                     const faultTag = faultCount
                         ? '<br><span class="text-xs" style="color:#e8a33d">故障 ' + faultCount + ' 次</span>'
                         : '';
 
-                    return '<tr><td>' + escape(d.deviceId) + risk + '</td>'
-                        + '<td>' + escape([d.label, d.model, d.serial, d.note].filter(Boolean).join(' / ') || '—') + payback + '</td>'
-                        + '<td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + faultTag + '</td>'
+                    return '<tr><td>' + escape(d.deviceId) + risk + '<br>' + idleText + '</td>'
+                        + '<td>' + escape([d.label, d.model, d.serial, d.note].filter(Boolean).join(' / ') || '—') + payback + usage + '</td>'
+                        + '<td><span class="dev-live ' + (d.online === 'online' ? 'on' : 'off') + '"></span>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + faultTag + '</td>'
                         + '<td>' + escape(o?.name || '—') + '</td>'
                         + '<td>' + escape(date(o?.deliveredAt)) + '</td>'
                         + '<td>' + escape(date(o?.expiresAt)) + '</td>'
@@ -2662,6 +2704,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
         });
 
         document.getElementById('rent-refresh').addEventListener('click', load);
+
+        // ---- 自动刷新：每 90 秒一次，保证在线状态与告警是最新的 ----
+        // 有输入框聚焦或弹窗打开时跳过，避免打断正在进行的操作
+        let autoTimer = 0;
+        function autoTick() {
+            if (document.hidden) return;
+            const ae = document.activeElement;
+            if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+            const dlg = document.getElementById('bind-dialog');
+            if (dlg && dlg.open) return;
+            load();
+        }
+        autoTimer = setInterval(autoTick, 90000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden) load();
+        });
 
         document.getElementById('promo-create').addEventListener('click', async () => {
             const msg = document.getElementById('promo-msg');
