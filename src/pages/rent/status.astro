@@ -1,0 +1,142 @@
+---
+import RentLayout from "@/layouts/RentLayout.astro";
+
+const title = "服务状态";
+const updated = "2026-12-12";
+---
+
+<RentLayout title={title} description="Mac mini 租赁服务的实时可用情况与近期维护记录。">
+    <div class="flex w-full rounded-(--radius-large) overflow-clip relative min-h-32">
+        <div class="card-base doc-card z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">服务状态</h1>
+            <p class="text-75 text-sm mb-8">最后更新：{updated} · 数据实时读取，页面打开时刷新一次</p>
+
+            <section class="status-block">
+                <h2 class="status-h2">当前可租情况</h2>
+                <div id="statusStock" class="status-grid" role="status" aria-live="polite">
+                    <p class="status-loading">正在读取…</p>
+                </div>
+                <p class="status-hint">
+                    数字来自库存接口，包含正在使用和已经排期的机器。想赶某个时间点用上，可以先用页面的档期咨询问一下。
+                </p>
+            </section>
+
+            <section class="status-block">
+                <h2 class="status-h2">最近维护记录</h2>
+                <ul class="status-log">
+                    <li>
+                        <span class="status-date">2026-12-12</span>
+                        <span class="status-text">新增设备运行状态监测说明，写入服务协议与隐私声明。</span>
+                    </li>
+                    <li>
+                        <span class="status-date">2026-12-12</span>
+                        <span class="status-text">上线客户自助查看连接凭据、订单进度与到期倒计时。</span>
+                    </li>
+                    <li>
+                        <span class="status-date">2026-12-11</span>
+                        <span class="status-text">全站改用 HTTPS 强制跳转，修复部分手机浏览器登录后跳回登录页的问题。</span>
+                    </li>
+                    <li>
+                        <span class="status-date">2026-12-10</span>
+                        <span class="status-text">租赁管理后台改为订单卡片视图，支持搜索、筛选与导出。</span>
+                    </li>
+                </ul>
+            </section>
+
+            <section class="status-block">
+                <h2 class="status-h2">出故障时会怎么通知你</h2>
+                <ul class="status-list">
+                    <li>机器掉线或异常，我会先收到告警，然后主动联系受影响的客户。</li>
+                    <li>计划内维护会提前打招呼，避开你的使用高峰。</li>
+                    <li>如果你那边连不上，先看<a href="/rent/terms/" class="status-link">服务协议</a>里的排查顺序，或者直接微信找我。</li>
+                </ul>
+            </section>
+
+            <p class="status-foot">
+                这个页面只显示聚合数字，不公开具体机器编号与客户信息。
+                如果你需要更细的情况，直接联系我。
+            </p>
+        </div>
+    </div>
+</RentLayout>
+
+<style>
+    .status-block { margin-bottom: 2rem; }
+    .status-h2 {
+        font-size: 1.05rem; font-weight: 700; color: var(--text-90);
+        margin: 0 0 0.85rem; padding-left: 0.65rem;
+        border-left: 3px solid var(--primary);
+    }
+    .status-grid {
+        display: grid; gap: 0.75rem;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    @media (min-width: 640px) { .status-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .status-loading { grid-column: 1 / -1; margin: 0; font-size: 0.85rem; color: var(--text-75); }
+    .status-cell {
+        border: 1px solid var(--line); border-radius: 12px;
+        padding: 0.85rem 0.9rem; background: var(--btn-regular-bg);
+    }
+    .status-cell .k { display: block; font-size: 0.72rem; color: var(--text-75); margin-bottom: 0.25rem; }
+    .status-cell .v {
+        display: block; font-size: 1.5rem; font-weight: 800;
+        color: var(--text-90); font-variant-numeric: tabular-nums; line-height: 1.2;
+    }
+    .status-cell .v.small { font-size: 0.9rem; font-weight: 600; }
+    .status-cell .v.accent { color: var(--primary); }
+    .status-hint { margin: 0.75rem 0 0; font-size: 0.78rem; color: var(--text-75); line-height: 1.7; }
+    .status-log, .status-list { list-style: none; margin: 0; padding: 0; }
+    .status-log li {
+        display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: baseline;
+        padding: 0.55rem 0; border-bottom: 1px solid var(--line); font-size: 0.85rem;
+    }
+    .status-log li:last-child { border-bottom: 0; }
+    .status-date {
+        font-variant-numeric: tabular-nums; color: var(--text-75);
+        font-size: 0.78rem; min-width: 5.5rem;
+    }
+    .status-text { color: var(--text-90); line-height: 1.65; }
+    .status-list li {
+        position: relative; padding: 0.35rem 0 0.35rem 0.9rem;
+        font-size: 0.85rem; color: var(--text-90); line-height: 1.7;
+    }
+    .status-list li::before {
+        content: ""; position: absolute; left: 0; top: 0.95em;
+        width: 6px; height: 2px; background: var(--primary); border-radius: 1px;
+    }
+    .status-link { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+    .status-foot {
+        margin: 0; padding-top: 1rem; border-top: 1px solid var(--line);
+        font-size: 0.78rem; color: var(--text-75); line-height: 1.7;
+    }
+</style>
+
+<script>
+    (function () {
+        function fmt(ts) {
+            if (!ts) return "—";
+            var d = new Date(Number(ts));
+            return d.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+        }
+        fetch("/rent/api/stock", { cache: "no-store" })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                var box = document.getElementById("statusStock");
+                if (!box) return;
+                if (!d || !d.ok) { box.innerHTML = '<p class="status-loading">库存数据暂时读不到，稍后再试。</p>'; return; }
+                var total = Number(d.total || 0);
+                var inUse = Number(d.inUse || 0);
+                var avail = Number(d.available || 0);
+                var next = Number(d.nextFreeAt || 0);
+                box.innerHTML =
+                    '<div class="status-cell"><span class="k">机器总数</span><span class="v">' + total + '</span></div>'
+                    + '<div class="status-cell"><span class="k">使用中</span><span class="v">' + inUse + '</span></div>'
+                    + '<div class="status-cell"><span class="k">剩余可租</span><span class="v accent">' + avail + '</span></div>'
+                    + '<div class="status-cell"><span class="k">最近空出</span><span class="v small">' + fmt(next) + '</span></div>';
+            })
+            .catch(function () {
+                var box = document.getElementById("statusStock");
+                if (box) box.innerHTML = '<p class="status-loading">库存数据暂时读不到，稍后再试。</p>';
+            });
+    })();
+</script>
