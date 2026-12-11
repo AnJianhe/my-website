@@ -26,6 +26,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         </div>
                         <div id="rent-content" class="hidden">
                             <div id="rent-alerts" class="mb-4"></div>
+                            <div id="rent-device-alerts" class="mb-4"></div>
                             <div class="flex justify-between items-center gap-3 mb-2"><h3 class="font-bold text-90">设备台账</h3><button id="rent-add-device" type="button" class="btn-regular px-3 py-1 rounded-lg text-sm">新增设备</button></div>
                             <div class="table-scroll overflow-x-auto mb-4"><table id="rent-device-table" class="admin-table w-full text-sm">
                                 <thead><tr class="text-75 text-left border-b border-(--line)"><th>编号</th><th>配置</th><th>在线状态</th><th>当前客户</th><th>交付</th><th>到期</th><th>操作</th></tr></thead>
@@ -582,8 +583,28 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 document.getElementById('rent-devices').innerHTML = deviceData.devices.map(d => {
                     const o = orders.find(item => item.id === d.orderId);
                     const online = d.online === 'online' ? '在线' : d.online === 'offline' ? '离线' : '未知';
-                    return '<tr><td>' + escape(d.deviceId) + '</td><td>' + escape([d.label,d.model,d.serial,d.note].filter(Boolean).join(' / ') || '—') + '</td><td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + '</td><td>' + escape(o?.name || '—') + '</td><td>' + escape(date(o?.deliveredAt)) + '</td><td>' + escape(date(o?.expiresAt)) + '</td><td><button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button></td></tr>';
+                    const risk = d.risk && d.risk.level && d.risk.level !== 'ok'
+                        ? '<br><span class="oc-badge" style="background:#d1495b;border-color:#d1495b;color:#fff">' + escape(d.risk.level) + '</span>'
+                        : '';
+                    const m = d.metrics;
+                    const live = m
+                        ? '<br><span class="text-xs text-75">CPU ' + Math.round(m.cpu || 0) + '% · 上行 ' + ((m.netTx || 0) / 1073741824).toFixed(1) + 'G</span>'
+                        : '';
+                    return '<tr><td>' + escape(d.deviceId) + risk + '</td><td>' + escape([d.label,d.model,d.serial,d.note].filter(Boolean).join(' / ') || '—') + '</td><td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + '</td><td>' + escape(o?.name || '—') + '</td><td>' + escape(date(o?.deliveredAt)) + '</td><td>' + escape(date(o?.expiresAt)) + '</td><td><button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button></td></tr>';
                 }).join('') || '<tr><td colspan="7">没有设备记录</td></tr>';
+                // 设备异常告警
+                try {
+                    const alertData = await api('alerts');
+                    const box = document.getElementById('rent-device-alerts');
+                    const items = Array.isArray(alertData.alerts) ? alertData.alerts.slice(0, 8) : [];
+                    box.innerHTML = items.length
+                        ? '<div class="rounded-xl border p-3" style="border-color:#d1495b">'
+                            + '<p class="text-sm font-bold mb-2" style="color:#d1495b">设备异常告警（最近 ' + items.length + ' 条）</p>'
+                            + items.map(a => '<div class="text-sm mb-1"><span class="oc-badge" style="background:#d1495b;border-color:#d1495b;color:#fff">' + escape(a.level) + '</span> '
+                                + escape(a.deviceId) + ' · ' + escape(date(a.at)) + '<br><span class="text-75">' + escape((a.detail || []).join('；')) + '</span></div>').join('')
+                            + '</div>'
+                        : '';
+                } catch { /* 告警接口不可用不影响主流程 */ }
                 renderOrders();
                 status.textContent = '数据来自租赁管理接口。时间按北京时间显示。';
                 content.classList.remove('hidden');

@@ -10,6 +10,8 @@
  * 同 IP 同步步骤 60 秒去重；任何失败都静默 204，绝不影响下单。
  */
 
+import { dispatchAlert, shouldAlert } from "./alert.js";
+import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
@@ -168,16 +170,33 @@ async function handle(request, env) {
 		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
 			return json({ ok: false, error: "设备认证失败" }, 401);
 		}
-		const order = await getOrder(kv, rec.orderId);
-		if (!order) return json({ ok: false, error: "找不到对应订单" }, 404);
+		// UU 凭据（可选）
 		const code = String(body?.code || "").trim().slice(0, 64);
 		const pass = String(body?.pass || "").trim().slice(0, 64);
-		if (!code) return json({ ok: false, error: "缺少设备码" }, 400);
-		order.uuCode = code;
-		order.uuPass = pass;
-		order.uuUpdatedAt = Date.now();
-		await putOrder(kv, order);
-		return json({ ok: true, at: order.uuUpdatedAt });
+		if (code) {
+			const order = await getOrder(kv, rec.orderId);
+			if (!order) return json({ ok: false, error: "找不到对应订单" }, 404);
+			order.uuCode = code;
+			order.uuPass = pass;
+			order.uuUpdatedAt = Date.now();
+			await putOrder(kv, order);
+		}
+
+		// 运行指标（可选）：评估风险，必要时告警
+		let alertSent = null;
+		if (body?.metrics && typeof body.metrics === "object") {
+			const { risk, alert } = await recordMetrics(kv, deviceId, body.metrics);
+			if (alert && (await shouldAlert(kv, deviceId + ":" + alert.codes.join("+")))) {
+				const at = Date.now();
+				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 30 });
+				alertSent = await dispatchAlert(env, alert.level, "[租机告警] " + deviceId + " · " + alert.level, alert.detail);
+				console.log("alert:", deviceId, alert.level, alert.codes.join(","));
+			}
+			return json({ ok: true, risk, alert: alertSent });
+		}
+
+		if (!code) return json({ ok: false, error: "缺少设备码或运行指标" }, 400);
+		return json({ ok: true, at: Date.now() });
 	}
 	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
 	if (path === "/order" && request.method === "GET") {
