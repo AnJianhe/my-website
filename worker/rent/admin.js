@@ -2,6 +2,7 @@
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
 import { sendCustomerMail } from "./notify.js";
+import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 /**
  * 自动交付：从「已下发 token 且当前空闲」的设备里挑一台，直接挂到订单上。
@@ -230,6 +231,23 @@ export async function handleRentAdmin(request, env) {
 				.slice(0, 100);
 			return json({ ok: true, alerts, notice: NOTICE });
 		}
+		// 数据快照：列出 / 下载 / 立即生成
+		if (request.method === "GET" && path === "snapshots") {
+			return json({ ok: true, snapshots: await listSnapshots(env), notice: NOTICE });
+		}
+		if (request.method === "GET" && path === "snapshot") {
+			if (me.role !== "admin") return fail("只有 admin 能下载完整快照", 403);
+			const day = String(url.searchParams.get("day") || "");
+			const data = await getSnapshot(env, day);
+			if (!data) return fail("没有这一天的快照", 404);
+			return new Response(JSON.stringify(data), {
+				headers: {
+					"content-type": "application/json; charset=utf-8",
+					"content-disposition": `attachment; filename="rent-snapshot-${day}.json"`,
+					"cache-control": "no-store",
+				},
+			});
+		}
 		// 支出记录：买机器、宽带、电费、软件订阅等
 		if (request.method === "GET" && path === "expenses") {
 			const expenses = (await list(kv, "exp:"))
@@ -298,6 +316,12 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 立即生成一份快照
+		if (path === "snapshot-now") {
+			const result = await makeSnapshot(env);
+			if (!result.ok) return fail(result.reason || "生成失败", 500);
+			return json({ ok: true, result, notice: NOTICE });
+		}
 		// 支出记录：新增 / 删除（不需要订单号，所以放在 id 校验之前）
 		if (path === "expense") {
 			const amount = Number(body.amount);
