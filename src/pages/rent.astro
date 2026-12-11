@@ -398,7 +398,12 @@ const rateText = RATE.toFixed(2);
                         class="transition px-6 py-2.5 rounded-lg bg-(--primary) text-white font-semibold hover:opacity-90 active:scale-95">
                         提交订单
                     </button>
-                    <span class="text-sm text-75">提交后立刻显示付款码</span>
+                    <span id="submitHint" class="text-sm text-75">提交后立刻显示付款码</span>
+                </div>
+
+                <div id="soldOutBar" class="md:col-span-2 hidden rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">
+                    <b class="text-90">现在没有现货 —— 可以先预定，我们给你保留。</b><br>
+                    <span id="soldOutText" class="text-75"></span>
                 </div>
 
                 <p id="msg" class="md:col-span-2 text-sm min-h-5" role="status" aria-live="polite"></p>
@@ -732,7 +737,23 @@ const rateText = RATE.toFixed(2);
                         if (note) {
                             note.textContent = d.available > 0
                                 ? "现在有 " + d.available + " 台可以直接交付。"
-                                : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出，可以先下单排队。";
+                                : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出。";
+                        }
+                        // 没现货时，下单自动变成预定
+                        var bar = document.getElementById("soldOutBar");
+                        var barText = document.getElementById("soldOutText");
+                        var hint = document.getElementById("submitHint");
+                        if (d.available > 0) {
+                            if (bar) bar.classList.add("hidden");
+                            if (hint) hint.textContent = "提交后立刻显示付款码";
+                        } else {
+                            if (bar) bar.classList.remove("hidden");
+                            if (barText) {
+                                barText.textContent = "最近一台预计 "
+                                    + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "近期")
+                                    + " 空出。现在提交算预定，我们给你保留，空出后再确认付款和交付。";
+                            }
+                            if (hint) hint.textContent = "现在提交为预定，空出后再付款";
                         }
                         set("stockUpdated", "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
                     })
@@ -842,16 +863,28 @@ const rateText = RATE.toFixed(2);
                             return;
                         }
 
-                        msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
-                        msg.textContent = "订单已生成，请按下方收款码付款。";
-
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
-                            "应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
+                            (d.reserved ? "预定金额 ¥" : "应付 ¥") + Number(d.amount).toLocaleString("zh-CN")
                             + (d.discount ? "（已优惠 ¥" + Number(d.discount).toLocaleString("zh-CN") + "）" : "")
                             + "　" + (d.planName || "");
 
-                        renderQr(d.amount);
+                        var qrArea = document.getElementById("qrArea");
+                        if (d.reserved) {
+                            // 无现货：转成预定，不出现收款码
+                            msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
+                            msg.textContent = "现在没有现货，已为你预定并保留名额。";
+                            qrArea.innerHTML =
+                                '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
+                                + '<b class="text-90">你现在可以预定，我们给你保留。</b><br>'
+                                + '最近一台预计 ' + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "近期")
+                                + ' 空出，空出后我第一时间联系你确认付款和交付。<br>'
+                                + '定金和优惠都不用现在付，等确认了再说。</div>';
+                        } else {
+                            msg.className = "md:col-span-2 text-sm min-h-5 text-(--primary)";
+                            msg.textContent = "订单已生成，请按下方收款码付款。";
+                            renderQr(d.amount);
+                        }
 
                         var box = document.getElementById("payBox");
                         show(box);

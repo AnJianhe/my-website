@@ -181,16 +181,19 @@ async function handle(request, env) {
 			amount = applied.amount;
 			discount = applied.discount;
 		}
+		// 库存：现在没有可租机器时，不直接成交，转为「预定」并保留名额
+		const stock = await getStock(kv);
+		const reserved = stock.available <= 0;
 		const id = randomHex(8);
-		const order = { id, name, contact, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: "pending", deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		await putOrder(kv, order);
-		// 核销优惠码（尽力而为，失败不影响已下的单）
-		if (promo) await consumePromo(kv, promo);
+		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
+		if (promo && !reserved) await consumePromo(kv, promo);
 		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName });
+		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt });
 	}
 	// 库存看板：实时算，空出时间一过自动变可租
 	if (path === "/stock" && request.method === "GET") {
