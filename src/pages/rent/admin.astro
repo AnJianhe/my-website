@@ -1521,6 +1521,29 @@ import RentLayout from "@/layouts/RentLayout.astro";
             }
             const custs = [...byCust.values()].sort((a, b) => b.total - a.total).slice(0, 8);
 
+            // 流失客户：已到期且没有新订单接过
+            const expired = real.filter((o) => o.status === 'paid' && Number(o.expiresAt) > 0 && Number(o.expiresAt) <= now);
+            const lost = [];
+            for (const o of expired) {
+                const key = (o.contact || '') + '|' + (o.name || '');
+                const cur = byCust.get(key);
+                if (!cur) continue;
+                // 这个客户所有订单都到期了才算流失
+                const stillActive = real.some((x) =>
+                    ((x.contact || '') + '|' + (x.name || '')) === key &&
+                    x.status === 'paid' && Number(x.expiresAt) > now);
+                if (stillActive) continue;
+                if (lost.some((x) => x.key === key)) continue;
+                lost.push({ key, name: o.name || '', contact: o.contact || '', last: Number(o.expiresAt), total: cur.total, count: cur.count });
+            }
+            lost.sort((a, b) => b.last - a.last);
+
+            // 客户生命周期：首单时间跨度
+            const life = [...byCust.values()]
+                .filter((c) => c.count >= 2)
+                .sort((a, b) => b.total - a.total)
+                .slice(0, 6);
+
             const pending = real.filter((o) => o.status === 'pending');
             const age = { '1 天内': 0, '1–3 天': 0, '3–7 天': 0, '超过 7 天': 0 };
             for (const o of pending) {
@@ -1548,6 +1571,14 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     money(c.total),
                 ]), ['客户', '累计消费'])
                 + block('应收账龄', Object.entries(age).map(([k, v]) => [k, money(v)]), ['未付款时长', '金额'])
+                + block('流失客户（已到期未续）', lost.slice(0, 8).map((c) => [
+                    c.name + (c.contact ? ' · ' + c.contact : '') + '　到期 ' + date(c.last),
+                    money(c.total),
+                ]), ['客户', '累计消费'])
+                + block('老客户（2 单以上）', life.map((c) => [
+                    c.name + '（' + c.count + ' 单，最近 ' + date(c.last) + '）',
+                    money(c.total),
+                ]), ['客户', '累计消费'])
                 + '</div>';
         }
 
