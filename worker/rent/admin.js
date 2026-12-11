@@ -221,6 +221,15 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "promo") {
 			return json({ ok: true, promos: await listPromos(kv), notice: NOTICE });
 		}
+		// 设备告警：最近 30 天内的异常记录，按时间倒序
+		if (request.method === "GET" && path === "alerts") {
+			const alerts = (await list(kv, "alt:"))
+				.map((r) => r.value)
+				.filter((v) => v && typeof v === "object" && v.at)
+				.sort((a, b) => b.at - a.at)
+				.slice(0, 100);
+			return json({ ok: true, alerts, notice: NOTICE });
+		}
 		if (request.method === "GET" && path === "receipt") {
 			const id = url.searchParams.get("id") || "";
 			if (!/^[a-f0-9]{16}$/.test(id)) return fail("订单号格式不对");

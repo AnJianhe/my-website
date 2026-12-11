@@ -1,0 +1,190 @@
+/**
+ * 告警通道。
+ *
+ * 设计原则：
+ *   · 所有通道都是可选的 —— 没配凭据就跳过，绝不抛错，绝不能因为告警失败影响主流程
+ *   · 分级：P0 全通道（含语音电话），P1 推送+邮件，P2 只邮件
+ *   · 去重：同一告警码 6 小时内只发一次，避免刷屏
+ */
+
+const DEDUPE_TTL = 60 * 60 * 6; // 6 小时
+
+/* ---------------- 基础通道 ---------------- */
+
+async function postJson(url, body, headers = {}) {
+	try {
+		const res = await fetch(url, {
+			method: "POST",
+			headers: { "content-type": "application/json", ...headers },
+			body: JSON.stringify(body),
+		});
+		if (!res.ok) console.log("alert: POST 失败", res.status, url.slice(0, 60));
+		return res.ok;
+	} catch (error) {
+		console.log("alert: POST 异常", error instanceof Error ? error.message : String(error));
+		return false;
+	}
+}
+
+/** 邮件：走 Resend（和客户邮件同一套凭据） */
+async function sendMail(env, to, subject, text) {
+	if (!env.RESEND_API_KEY || !to) return false;
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 告警 <onboarding@resend.dev>",
+				to: [to],
+				subject,
+				text,
+			}),
+		});
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
+
+/** Bark：iOS 推送，URL 里自带 token */
+async function sendBark(env, title, body) {
+	const base = env.BARK_URL; // 形如 https://api.day.app/xxxxxx
+	if (!base) return false;
+	return postJson(base.replace(/\/$/, ""), { title, body, group: "租机告警", level: "timeSensitive" });
+}
+
+/** 飞书 / 企业微信 / 钉钉 群机器人 */
+async function sendFeishu(env, title, text) {
+	if (!env.FEISHU_WEBHOOK) return false;
+	return postJson(env.FEISHU_WEBHOOK, { msg_type: "text", content: { text: title + "\n" + text } });
+}
+
+/** Telegram Bot */
+async function sendTelegram(env, title, text) {
+	if (!env.TG_BOT_TOKEN || !env.TG_CHAT_ID) return false;
+	return postJson(`https://api.telegram.org/bot${env.TG_BOT_TOKEN}/sendMessage`, {
+		chat_id: env.TG_CHAT_ID,
+		text: title + "\n" + text,
+		disable_web_page_preview: true,
+	});
+}
+
+/* ---------------- 阿里云 RPC 签名（短信 / 语音共用） ---------------- */
+
+function percentEncode(value) {
+	return encodeURIComponent(value).replace(/[!'()*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+}
+
+async function hmacSha1Base64(secret, message) {
+	const key = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(secret),
+		{ name: "HMAC", hash: "SHA-1" },
+		false,
+		["sign"],
+	);
+	const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(message));
+	let binary = "";
+	for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
+	return btoa(binary);
+}
+
+/**
+ * 调阿里云 RPC 接口（SMS / 语音都是这套签名）。
+ * host 例：dysmsapi.aliyuncs.com
+ */
+async function aliyunRpc(env, host, params) {
+	const id = env.ALIYUN_ACCESS_KEY_ID;
+	const secret = env.ALIYUN_ACCESS_KEY_SECRET;
+	if (!id || !secret) return { ok: false, reason: "未配置阿里云凭据" };
+
+	const all = {
+		Format: "JSON",
+		AccessKeyId: id,
+		SignatureMethod: "HMAC-SHA1",
+		SignatureVersion: "1.0",
+		SignatureNonce: crypto.randomUUID(),
+		Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+		...params,
+	};
+
+	const canonical = Object.keys(all)
+		.sort()
+		.map((k) => percentEncode(k) + "=" + percentEncode(String(all[k])))
+		.join("&");
+	const stringToSign = "GET&%2F&" + percentEncode(canonical);
+	const signature = await hmacSha1Base64(secret + "&", stringToSign);
+	const url = `https://${host}/?Signature=${percentEncode(signature)}&${canonical}`;
+
+	try {
+		const res = await fetch(url, { method: "GET" });
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok || data.Code) {
+			console.log("alert: 阿里云失败", host, data.Code || res.status, data.Message || "");
+			return { ok: false, reason: data.Code || "HTTP " + res.status };
+		}
+		return { ok: true, data };
+	} catch (error) {
+		console.log("alert: 阿里云异常", error instanceof Error ? error.message : String(error));
+		return { ok: false, reason: "网络异常" };
+	}
+}
+
+/** 阿里云短信 */
+async function sendAliyunSms(env, text) {
+	if (!env.ALIYUN_SMS_TEMPLATE_CODE || !env.ALERT_PHONE) return false;
+	const r = await aliyunRpc(env, "dysmsapi.aliyuncs.com", {
+		Action: "SendSms",
+		Version: "2017-05-25",
+		RegionId: "cn-hangzhou",
+		PhoneNumbers: env.ALERT_PHONE,
+		SignName: env.ALIYUN_SMS_SIGN_NAME || "",
+		TemplateCode: env.ALIYUN_SMS_TEMPLATE_CODE,
+		TemplateParam: JSON.stringify({ msg: text.slice(0, 40) }),
+	});
+	return r.ok;
+}
+
+/** 阿里云语音通知（TTS 外呼，真正会打你电话） */
+async function sendAliyunVoice(env, text) {
+	if (!env.ALIYUN_VOICE_TEMPLATE_CODE || !env.ALERT_PHONE) return false;
+	const r = await aliyunRpc(env, "dyvmsapi.aliyuncs.com", {
+		Action: "SingleCallByTts",
+		Version: "2017-05-25",
+		RegionId: "cn-hangzhou",
+		CalledNumber: env.ALERT_PHONE,
+		CalledShowNumber: env.ALIYUN_VOICE_SHOW_NUMBER || "",
+		TtsCode: env.ALIYUN_VOICE_TEMPLATE_CODE,
+		TtsParam: JSON.stringify({ msg: text.slice(0, 40) }),
+	});
+	return r.ok;
+}
+
+/* ---------------- 对外入口 ---------------- */
+
+/**
+ * 发一条告警。按级别决定走哪些通道。
+ * 返回各通道结果，方便后台展示「报警发到哪了」。
+ */
+export async function dispatchAlert(env, level, title, lines) {
+	const text = lines.join("\n");
+	const results = {};
+	results.mail = await sendMail(env, env.ALERT_EMAIL, title, text);
+	results.bark = await sendBark(env, title, text.slice(0, 200));
+	results.feishu = await sendFeishu(env, title, text);
+	results.telegram = await sendTelegram(env, title, text);
+	if (level === "P0") {
+		results.sms = await sendAliyunSms(env, title);
+		results.voice = await sendAliyunVoice(env, title);
+	}
+	return results;
+}
+
+/** 6 小时内同一个告警码只发一次 */
+export async function shouldAlert(kv, code) {
+	const key = "ald:" + code;
+	const seen = await kv.get(key);
+	if (seen) return false;
+	await kv.put(key, "1", { expirationTtl: DEDUPE_TTL });
+	return true;
+}
