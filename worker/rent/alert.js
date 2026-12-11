@@ -188,3 +188,48 @@ export async function shouldAlert(kv, code) {
 	await kv.put(key, "1", { expirationTtl: DEDUPE_TTL });
 	return true;
 }
+
+/* ---------------- 升级链 ---------------- */
+
+const ESCALATE_MS = 30 * 60 * 1000; // P1 发出 30 分钟没人确认就升级
+
+/**
+ * 登记一条待升级的告警。只有配了短信/语音才会真正打电话，
+ * 没配就是普通 P1，不会因为这条记录产生副作用。
+ */
+export async function scheduleEscalation(env, kv, title, lines) {
+	if (!kv) return;
+	const now = Date.now();
+	const key = "esc:" + now + ":" + Math.random().toString(36).slice(2, 8);
+	await kv.put(
+		key,
+		JSON.stringify({ title, lines: lines.slice(0, 6), dueAt: now + ESCALATE_MS, createdAt: now }),
+		{ expirationTtl: 60 * 60 * 3 },
+	);
+}
+
+/**
+ * 定时调用：把到点还没确认的 P1 升级成 P0（短信 + 语音电话）。
+ * 返回 { checked, escalated }。
+ */
+export async function escalateAlerts(env, kv) {
+	if (!kv) return { checked: 0, escalated: 0 };
+	const now = Date.now();
+	let checked = 0;
+	let escalated = 0;
+	const listed = await kv.list({ prefix: "esc:", limit: 100 });
+	for (const key of listed.keys) {
+		const raw = await kv.get(key.name);
+		if (!raw) continue;
+		checked++;
+		let rec;
+		try { rec = JSON.parse(raw); } catch { await kv.delete(key.name); continue; }
+		if (!rec || Number(rec.dueAt) > now) continue;
+		const sms = await sendAliyunSms(env, rec.title || "租机告警");
+		const voice = await sendAliyunVoice(env, rec.title || "租机告警");
+		await kv.delete(key.name);
+		escalated++;
+		console.log("alert: 升级为电话", rec.title, "sms=", sms, "voice=", voice);
+	}
+	return { checked, escalated };
+}
