@@ -74,6 +74,64 @@ export async function notifyNewOrder(env, ctx, order) {
  * 到期前 3 天提醒。每个订单只提醒一次（不是每天提醒）。
  * 由 worker/index.js 的 scheduled() 每 4 小时跑一次。
  */
+/**
+ * 给客户发「已就绪」邮件。
+ *
+ * Cloudflare Workers 免费版的 EMAIL 绑定只能发到自己已验证的邮箱，
+ * 发客户必须走第三方（这里用 Resend 免费额度 100 封/天）。
+ * 没配 RESEND_API_KEY 时不报错，只记日志，后台仍能复制凭据手动发。
+ */
+export async function sendCustomerMail(env, order) {
+	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
+	if (!env.RESEND_API_KEY) {
+		console.log("mail: 未配置 RESEND_API_KEY，跳过客户邮件", order.id);
+		return { sent: false, reason: "未配置发信服务" };
+	}
+	const lines = [
+		(order.name || "") + " 你好，",
+		"",
+		"你的 Mac mini 已经准备好了，按下面的信息就能连上。",
+		"",
+		"订单号：" + order.id,
+		"套餐：" + (order.planName || ""),
+		"到期时间：" + beijingTime(order.expiresAt),
+		"",
+		"UU 远程设备码：" + (order.uuCode || "（稍后单独发你）"),
+		"验证码：" + (order.uuPass || "（稍后单独发你）"),
+		"",
+		"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填设备码 → 再填验证码。",
+		"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
+		"",
+		"有问题直接回复这封邮件，或者微信找我。",
+		"",
+		"— CatHe",
+	];
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: {
+				authorization: "Bearer " + env.RESEND_API_KEY,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				to: [order.email],
+				subject: "你的 Mac mini 已就绪 · 订单 " + order.id,
+				text: lines.join("\n"),
+			}),
+		});
+		if (!res.ok) {
+			const detail = (await res.text()).slice(0, 300);
+			console.log("mail: Resend 返回失败", res.status, detail);
+			return { sent: false, reason: "HTTP " + res.status };
+		}
+		return { sent: true };
+	} catch (error) {
+		console.log("mail: 发送异常", error instanceof Error ? error.message : String(error));
+		return { sent: false, reason: "网络异常" };
+	}
+}
+
 export async function notifyExpiringOrders(env) {
 	const kv = env.KV || env.STATS;
 	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
