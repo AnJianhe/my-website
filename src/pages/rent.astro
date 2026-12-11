@@ -417,6 +417,7 @@ const rateText = RATE.toFixed(2);
                         <div class="field">
                             <label class="label" for="startDate">期望开始日期</label>
                             <input id="startDate" type="date" required class="input" />
+                            <span id="startDateHint" class="label-soft"></span>
                         </div>
                         <div class="field">
                             <label class="label" for="promoCode">优惠码<span class="label-soft">（有就填）</span></label>
@@ -1861,6 +1862,25 @@ const rateText = RATE.toFixed(2);
                             note.textContent = d.available > 0
                                 ? "现在有 " + d.available + " 台可以直接交付。"
                                 : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出。";
+                        }
+                        // 档期：最早可选今天，并把空出时间提示写在日期下面
+                        var dateEl = document.getElementById("startDate");
+                        var dateHint = document.getElementById("startDateHint");
+                        if (dateEl) {
+                            var today = new Date();
+                            var pad = function (n) { return String(n).padStart(2, "0"); };
+                            var todayStr = today.getFullYear() + "-" + pad(today.getMonth() + 1) + "-" + pad(today.getDate());
+                            dateEl.min = todayStr;
+                            if (!dateEl.value) dateEl.value = todayStr;
+                            if (dateHint) {
+                                if (d.available > 0) {
+                                    dateHint.textContent = "现在有空机，随时可以开始";
+                                } else if (d.nextFreeAt) {
+                                    dateHint.textContent = "最近一台预计 " + fmtBeijing(d.nextFreeAt) + " 空出；想更早开始的话，先预定排队";
+                                } else {
+                                    dateHint.textContent = "目前没有空机，可以先预定排队";
+                                }
+                            }
                         }
                         // 没现货时，下单自动变成预定
                         var bar = document.getElementById("soldOutBar");

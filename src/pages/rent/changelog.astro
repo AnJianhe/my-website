@@ -1,0 +1,114 @@
+---
+import RentLayout from "@/layouts/RentLayout.astro";
+
+const title = "更新日志";
+const updated = "2026-12-12";
+
+const entries = [
+    {
+        date: "2026-12-12",
+        tag: "协议",
+        items: [
+            "服务协议补充「关于代订阅你需要知道的」：明确席位只给一个人用、不转让账号所有权、平台政策变化时的处理方式、不承诺绝对不被封号。",
+            "协议补充「关于定金」：定金按订单金额的 20% 封顶，抵扣租金，双方违约后果写清楚。",
+            "隐私声明补充「数据出境说明」：逐项列出韩国机器、境外云服务商、设备记录、邮件服务商四个流向。",
+            "页面文案去掉「能上 YouTube」这类表述，主标题从「不是一台 VPN」改成「是一台真机器」。",
+        ],
+    },
+    {
+        date: "2026-12-11",
+        tag: "功能",
+        items: [
+            "新增客户自助：订单进度条、到期倒计时、自助查看连接凭据、用邮箱找回订单。",
+            "新增客户自助续费：输入订单号即可续费，到期提醒邮件里也带直达链接。",
+            "新增数据备份服务入口：租期结束前可以花 ¥19 把数据打包加密留存 7 天。",
+            "新增「服务状态」页，公开当前可租台数与最近维护记录。",
+        ],
+    },
+    {
+        date: "2026-12-10",
+        tag: "后台",
+        items: [
+            "管理后台改成订单卡片视图，支持搜索、状态/套餐/时间筛选、金额排序、导出 CSV。",
+            "每一单都有时间线：下单 → 上传截图 → 确认到账 → 交付 → 凭据上报 → 到期释放。",
+            "新增经营看板：收入按月、收入按套餐、客户复购、应收账龄。",
+            "新增发票台账与开票数据导出，退款流程同时把设备释放回可用池。",
+            "设备台账新增采购成本与回本进度、故障记录、token 下发入口。",
+        ],
+    },
+    {
+        date: "2026-12-09",
+        tag: "安全",
+        items: [
+            "全站强制 HTTPS 跳转，修复部分手机浏览器登录后跳回登录页的问题。",
+            "服务协议新增「设备运行状态监测」条款，写清楚会采集什么、绝对不会碰什么。",
+            "设备监控与异常告警上线：挖矿、扫描、发邮件、异常大流量会被识别并通知我。",
+        ],
+    },
+];
+---
+
+<RentLayout title={title} description="Mac mini 租赁服务的更新日志。">
+    <div class="flex w-full rounded-(--radius-large) overflow-clip relative min-h-32">
+        <div class="card-base doc-card z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">更新日志</h1>
+            <p class="text-75 text-sm mb-8">最后更新：{updated} · 按时间倒序，只记录对你有影响的改动</p>
+
+            <ol class="log">
+                {entries.map((e) => (
+                    <li class="log-item">
+                        <div class="log-head">
+                            <time class="log-date">{e.date}</time>
+                            <span class="log-tag">{e.tag}</span>
+                        </div>
+                        <ul class="log-list">
+                            {e.items.map((t) => <li>{t}</li>)}
+                        </ul>
+                    </li>
+                ))}
+            </ol>
+
+            <p class="log-foot">
+                想看更细的改动可以问我。涉及你权益的条款变动，我会在协议里改生效日期，
+                并在这里单独列一条。
+            </p>
+        </div>
+    </div>
+</RentLayout>
+
+<style>
+    .log { list-style: none; margin: 0; padding: 0; }
+    .log-item {
+        position: relative; padding: 0 0 1.6rem 1.3rem;
+        border-left: 2px solid var(--line);
+    }
+    .log-item:last-child { border-left-color: transparent; padding-bottom: 0; }
+    .log-item::before {
+        content: ""; position: absolute; left: -6px; top: 0.35rem;
+        width: 10px; height: 10px; border-radius: 50%;
+        background: var(--primary); border: 2px solid var(--card-base, #fff);
+    }
+    .log-head { display: flex; align-items: baseline; gap: 0.6rem; margin-bottom: 0.55rem; }
+    .log-date {
+        font-variant-numeric: tabular-nums; font-weight: 700;
+        font-size: 0.95rem; color: var(--text-90);
+    }
+    .log-tag {
+        font-size: 0.72rem; padding: 1px 8px; border-radius: 999px;
+        background: color-mix(in oklab, var(--primary) 14%, transparent);
+        color: var(--primary); font-weight: 600;
+    }
+    .log-list { list-style: none; margin: 0; padding: 0; }
+    .log-list li {
+        position: relative; padding: 0.28rem 0 0.28rem 0.85rem;
+        font-size: 0.86rem; line-height: 1.75; color: var(--text-90);
+    }
+    .log-list li::before {
+        content: ""; position: absolute; left: 0; top: 0.95em;
+        width: 6px; height: 2px; border-radius: 1px; background: var(--primary);
+    }
+    .log-foot {
+        margin: 1.8rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line);
+        font-size: 0.78rem; line-height: 1.7; color: var(--text-75);
+    }
+</style>
