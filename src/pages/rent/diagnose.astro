@@ -1,0 +1,165 @@
+---
+import RentLayout from "@/layouts/RentLayout.astro";
+
+const title = "连不上？先自查";
+---
+
+<RentLayout title={title} description="Mac mini 远程连接的自查清单与一键检测。">
+    <div class="flex w-full rounded-(--radius-large) overflow-clip relative min-h-32">
+        <div class="card-base doc-card z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">连不上？先自查</h1>
+            <p class="text-75 text-sm mb-8">按顺序走一遍，大多数问题自己就能解决。全部走完还不行，带着下面的结果找我，能省很多来回。</p>
+
+            <section class="diag-block">
+                <h2 class="diag-h2">一、一键检测</h2>
+                <p class="diag-hint">检查你的网络能不能正常访问本站。点一下就行，不会上传任何个人信息。</p>
+                <button type="button" id="diagRun" class="btn-regular px-5 py-2.5 rounded-xl text-90 font-semibold">开始检测</button>
+                <div id="diagResult" class="mt-4" role="status" aria-live="polite"></div>
+            </section>
+
+            <section class="diag-block">
+                <h2 class="diag-h2">二、按现象排查</h2>
+
+                <details class="diag-case">
+                    <summary>填了设备码，一直转圈连不上</summary>
+                    <ul>
+                        <li>确认填的是**这台机器**的设备码，不是你本机的「本装置 ID」——这两个很像，最容易搞混。</li>
+                        <li>确认机器在你租期内、没到期。到期后服务会停，连接会一直转圈。</li>
+                        <li>换一个网络试试（比如从公司网络切到手机热点）。有些公司网络会挡 P2P 打洞。</li>
+                        <li>把手机上 UU 远程更新到最新版。版本差太多连不上。</li>
+                    </ul>
+                </details>
+
+                <details class="diag-case">
+                    <summary>提示「验证码错误」</summary>
+                    <ul>
+                        <li>验证码可能被重置过。用订单页里显示的最新验证码，不要用聊天记录里旧的。</li>
+                        <li>粘贴时注意别带上空格。</li>
+                        <li>确认设备码选对了 —— 验证码配错机器也会报这个错。</li>
+                    </ul>
+                </details>
+
+                <details class="diag-case">
+                    <summary>连上了但很卡 / 画面糊</summary>
+                    <ul>
+                        <li>在 UU 远程里把画质调到「流畅」，别用「高清」。</li>
+                        <li>先关掉本地在跑的大流量程序（下载、视频）。</li>
+                        <li>家用宽带的上行带宽是关键，切到 5G 有时反而更稳。</li>
+                    </ul>
+                </details>
+
+                <details class="diag-case">
+                    <summary>进去之后 Claude Code 用不了</summary>
+                    <ul>
+                        <li>先在终端跑 `claude --version`，看有没有装好。</li>
+                        <li>如果是「账号未登录」，用你自己的账号登录，或者问我要代订阅的席位信息。</li>
+                        <li>如果是网络超时，在机器上跑 `curl -I https://api.anthropic.com` 看能不能通。</li>
+                    </ul>
+                </details>
+
+                <details class="diag-case">
+                    <summary>收不到交付邮件</summary>
+                    <ul>
+                        <li>看垃圾邮件箱，尤其 QQ / 163 邮箱，容易拦。</li>
+                        <li>在订单页输入订单号 + 下单时填的邮箱，可以直接在页面上看到连接凭据，不依赖邮件。</li>
+                        <li>邮箱确实填错了 —— 找我，我手动发给你。</li>
+                    </ul>
+                </details>
+            </section>
+
+            <section class="diag-block">
+                <h2 class="diag-h2">三、还是不行</h2>
+                <p class="diag-hint">
+                    在订单页点「报告问题」，把现象写清楚。或者直接微信找我，
+                    <b>把上面「一键检测」的结果一起发我</b>，我能少问好几轮。
+                </p>
+                <p class="diag-links">
+                    <a href="/rent/">回到租赁首页</a> ·
+                    <a href="/rent/status/">查看服务状态</a> ·
+                    <a href="/rent/terms/">服务协议</a>
+                </p>
+            </section>
+        </div>
+    </div>
+</RentLayout>
+
+<style>
+    .diag-block { margin-bottom: 2rem; }
+    .diag-h2 {
+        font-size: 1.05rem; font-weight: 700; color: var(--text-90);
+        margin: 0 0 0.6rem; padding-left: 0.65rem; border-left: 3px solid var(--primary);
+    }
+    .diag-hint { margin: 0 0 0.85rem; font-size: 0.85rem; line-height: 1.75; color: var(--text-75); }
+    .diag-case {
+        border: 1px solid var(--line); border-radius: 10px;
+        padding: 0.7rem 0.9rem; margin-bottom: 0.6rem;
+    }
+    .diag-case summary {
+        cursor: pointer; font-size: 0.88rem; font-weight: 600; color: var(--text-90);
+        list-style: none;
+    }
+    .diag-case summary::-webkit-details-marker { display: none; }
+    .diag-case summary::before { content: "▸ "; color: var(--primary); }
+    .diag-case[open] summary::before { content: "▾ "; }
+    .diag-case ul { margin: 0.6rem 0 0; padding-left: 1.1rem; }
+    .diag-case li { font-size: 0.84rem; line-height: 1.8; color: var(--text-90); }
+    .diag-links { margin: 0.8rem 0 0; font-size: 0.82rem; color: var(--text-75); }
+    .diag-links a { color: var(--primary); text-decoration: underline; text-underline-offset: 3px; }
+
+    .diag-row {
+        display: flex; justify-content: space-between; gap: 1rem;
+        padding: 0.45rem 0; border-bottom: 1px solid var(--line);
+        font-size: 0.84rem;
+    }
+    .diag-row:last-child { border-bottom: 0; }
+    .diag-row .k { color: var(--text-75); }
+    .diag-row .v { color: var(--text-90); font-weight: 600; text-align: right; word-break: break-all; }
+    .diag-ok { color: #38b48b; }
+    .diag-bad { color: #d1495b; }
+</style>
+
+<script>
+    (() => {
+        const btn = document.getElementById("diagRun") as HTMLButtonElement | null;
+        const box = document.getElementById("diagResult") as HTMLElement | null;
+        if (!btn || !box) return;
+        const btnEl = btn;
+        const boxEl = box;
+
+        function row(k, v, cls) {
+            return '<div class="diag-row"><span class="k">' + k + '</span><span class="v ' + (cls || "") + '">' + v + '</span></div>';
+        }
+
+        btnEl.addEventListener("click", function () {
+            btnEl.disabled = true;
+            boxEl.innerHTML = '<p class="diag-hint">检测中…</p>';
+            var started = Date.now();
+            fetch("/rent/api/health", { cache: "no-store" })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    var ms = Date.now() - started;
+                    var html = "";
+                    html += row("本站接口", res.ok && res.data && res.data.ok ? "正常" : "异常", res.ok && res.data && res.data.ok ? "diag-ok" : "diag-bad");
+                    html += row("响应耗时", ms + " ms", ms > 3000 ? "diag-bad" : "diag-ok");
+                    html += row("你的时区", (Intl.DateTimeFormat().resolvedOptions().timeZone || "未知"), "");
+                    html += row("当前时间", new Date().toLocaleString("zh-CN"), "");
+                    html += row("浏览器", (navigator.userAgent || "").slice(0, 60), "");
+                    html += row("网络类型", (navigator.connection && navigator.connection.effectiveType) || "浏览器不提供", "");
+                    if (!res.ok) {
+                        html += row("结论", "你的网络可能被限制了访问本站，换网络或关掉代理再试", "diag-bad");
+                    } else if (ms > 3000) {
+                        html += row("结论", "能访问但很慢，连接大概率也会卡", "diag-bad");
+                    } else {
+                        html += row("结论", "网络没问题，问题很可能在 UU 远程或机器那边，按下面第二节排查", "diag-ok");
+                    }
+                    boxEl.innerHTML = html;
+                })
+                .catch(function () {
+                    boxEl.innerHTML =
+                        row("本站接口", "访问失败", "diag-bad")
+                        + row("结论", "你的网络连不上本站。换一个网络（比如手机热点）再试一次", "diag-bad");
+                })
+                .finally(function () { btnEl.disabled = false; });
+        });
+    })();
+</script>

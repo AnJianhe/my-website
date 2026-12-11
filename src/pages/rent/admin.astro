@@ -1311,6 +1311,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     + '<div><span class="k">验证码</span> <span class="v" data-uu="pass">' + escape(o.uuPass || '—') + '</span></div>'
                     + '<div class="mt-1 flex gap-2">'
                     + '<button type="button" data-action="copy-uu" data-id="' + escape(o.id) + '">复制凭据</button>'
+                    + '<button type="button" data-action="copy-handover" data-id="' + escape(o.id) + '">复制交付话术</button>'
                     + '<button type="button" data-action="mail-uu" data-id="' + escape(o.id) + '">发邮件给客户</button>'
                     + '</div>'
                     + '<div class="text-xs mt-1" style="color:var(--text-75)">更新于 ' + escape(date(o.uuUpdatedAt)) + '</div>'
@@ -2052,6 +2053,41 @@ import RentLayout from "@/layouts/RentLayout.astro";
             ].join('\n');
         }
 
+        /** 完整交付话术：凭据 + 使用说明 + 注意事项，直接粘给客户就行 */
+        function buildHandoverText(o) {
+            const lines = [
+                '你好 ' + (o.name || '') + '，你的 Mac mini 已经准备好了。',
+                '',
+                '— 基本信息 —',
+                '订单号：' + o.id,
+                '套餐：' + (o.planName || ''),
+                '到期时间：' + date(o.expiresAt),
+                '',
+                '— 怎么连 —',
+                '1. 安装 UU 远程（手机/电脑都可以）',
+                '2. 打开后进「远程协助」→「开始协助」',
+                '3. 设备码填：' + (o.uuCode || '（待补充）'),
+                '4. 验证码填：' + (o.uuPass || '（待补充）'),
+                '5. 连上后就是完整的 macOS 桌面，直接打开终端用 Claude Code',
+                '',
+                '— 已经装好的东西 —',
+                'Claude Code、Claude 桌面端、Codex，环境按韩国本地配置。',
+                '',
+                '— 几条注意事项 —',
+                '· 这组设备码和验证码只给你自己用，不要转发给任何人',
+                '· 同一时间只在一台设备上登录，多人同时连会互相挤掉',
+                '· 机器在你租期内归你独享，可以自己装软件、改配置',
+                '· 你有自己的订单页，输入订单号就能看进度、到期时间和连接凭据',
+                '',
+                '— 到期前 —',
+                '到期前 3 天我会提醒你。想续费的话，在订单页输入订单号点「续费这台机器」就行。',
+                '不续费的话，记得把需要的文件拷出来，到期后数据会清理。',
+                '',
+                '有问题随时找我。',
+            ];
+            return lines.join('\n');
+        }
+
         const pad2 = n => String(n).padStart(2, '0');
         function toLocalInputValue(ts) {
             const d = new Date(ts);
@@ -2161,6 +2197,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 const note = prompt('设备备注（留空清除）', device.note || '');
                 if (note === null) return;
                 path = 'device'; body = {deviceId:id, label, model, serial, note};
+            } else if (button.dataset.action === 'copy-handover') {
+                const o = orders.find((x) => x.id === id);
+                if (!o) return;
+                const text = buildHandoverText(o);
+                try {
+                    await navigator.clipboard.writeText(text);
+                    status.textContent = '已复制完整交付话术，直接粘给客户就行。';
+                } catch {
+                    status.textContent = '复制失败（浏览器限制），请手动选中：' + text.slice(0, 80) + '…';
+                }
+                return;
             } else if (button.dataset.action === 'copy-uu') {
                 const o = orders.find(x => x.id === id);
                 if (!o || !o.uuCode) { status.textContent = '这个订单还没有 UU 凭据。'; return; }
