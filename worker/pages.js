@@ -154,6 +154,7 @@ export function shell({ title, user, body }) {
 (function(){
   var b = document.getElementById('logout');
   if (b) b.addEventListener('click', function(){
+    try { localStorage.removeItem('sid_token'); } catch (e) {}
     fetch('/api/auth/logout', { method:'POST', headers:{'content-type':'application/json'} })
       .then(function(){ location.href = '/blog/'; });
   });
@@ -191,6 +192,8 @@ document.getElementById('go').addEventListener('click', async function(){
     var d = await r.json();
     if (d.ok) {
       msg.className = 'msg ok'; msg.textContent = '${isReg ? "注册成功，正在跳转…" : "登录成功，正在跳转…"}';
+      // 存一份 token：万一浏览器不认 cookie，后面的请求用 Bearer 兜底
+      try { if (d.token) localStorage.setItem('sid_token', d.token); } catch (e) {}
       // 优先回到 next 指定的同源路径；租赁管理员直接进租赁后台，不绕博客
       var next = new URLSearchParams(location.search).get('next') || '';
       var sameOrigin = next.charAt(0) === '/' && next.charAt(1) !== '/';

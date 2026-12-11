@@ -229,7 +229,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             let response = null;
             let data = null;
             for (let attempt = 0; attempt < 3; attempt++) {
-                response = await fetch('/api/auth/me', { headers: { accept: 'application/json' }, cache: 'no-store' });
+                response = await fetch('/api/auth/me', { headers: authHeaders({ accept: 'application/json' }), cache: 'no-store' });
                 try { data = await response.json(); } catch { data = null; }
                 if (response.ok && data && data.ok && data.user) break;
                 if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
@@ -274,6 +274,16 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const d = new Date(value);
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
         };
+        // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底
+        function authHeaders(extra) {
+            const h = Object.assign({}, extra || {});
+            try {
+                const t = localStorage.getItem('sid_token');
+                if (t) h.authorization = 'Bearer ' + t;
+            } catch (e) {}
+            return h;
+        }
+
         async function api(path, body) {
             const isGet = body === undefined;
             let last;
@@ -282,8 +292,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 const timer = setTimeout(() => controller.abort(), 8000);
                 try {
                     const response = await fetch('/api/admin/rent/' + path, isGet
-                        ? {signal:controller.signal, cache:'no-store'}
-                        : {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify(body), signal:controller.signal});
+                        ? {headers:authHeaders(), signal:controller.signal, cache:'no-store'}
+                        : {method:'POST', headers:authHeaders({'content-type':'application/json'}), body:JSON.stringify(body), signal:controller.signal});
                     if (isGet && response.status >= 500 && attempt === 0) continue;
                     let data;
                     try { data = await response.json(); } catch { throw new Error('接口返回格式错误'); }

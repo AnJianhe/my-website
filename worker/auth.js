@@ -104,7 +104,13 @@ async function putUser(env, user) {
 }
 
 async function currentUser(request, env) {
-	const token = getCookie(request, "sid");
+	// 优先 cookie；cookie 写不进去的设备（部分手机浏览器）用 Authorization: Bearer 兜底
+	let token = getCookie(request, "sid");
+	if (!token) {
+		const auth = request.headers.get("authorization") || "";
+		const m = /^Bearer\s+([0-9a-f]{64})$/i.exec(auth);
+		if (m) token = m[1];
+	}
 	if (!token) return null;
 	const raw = await env.STATS.get("s:" + token);
 	if (!raw) return null;
@@ -200,7 +206,8 @@ async function handleLogin(request, env) {
 	});
 
 	return json(
-		{ ok: true, user: { name: user.name, role: user.role } },
+		// 同时返回 token：cookie 写不进去的浏览器可以存起来，用 Authorization: Bearer 兜底
+		{ ok: true, user: { name: user.name, role: user.role }, token },
 		200,
 		{ "set-cookie": sessionCookie(token) },
 	);
