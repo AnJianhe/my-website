@@ -1746,7 +1746,35 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     const live = m
                         ? '<br><span class="text-xs text-75">CPU ' + Math.round(m.cpu || 0) + '% · 上行 ' + ((m.netTx || 0) / 1073741824).toFixed(1) + 'G</span>'
                         : '';
-                    return '<tr><td>' + escape(d.deviceId) + risk + '</td><td>' + escape([d.label,d.model,d.serial,d.note].filter(Boolean).join(' / ') || '—') + '</td><td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + '</td><td>' + escape(o?.name || '—') + '</td><td>' + escape(date(o?.deliveredAt)) + '</td><td>' + escape(date(o?.expiresAt)) + '</td><td><button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button></td></tr>';
+
+                    // 回本进度：这台机器累计赚了多少 / 采购成本
+                    const earned = orders
+                        .filter((x) => x.deviceId === d.deviceId && (x.status === 'paid' || x.status === 'refunded'))
+                        .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                    const cost = Number(d.cost || 0);
+                    const payback = cost > 0
+                        ? '<br><span class="text-xs" style="color:' + (earned >= cost ? '#38b48b' : 'var(--text-75)') + '">回本 '
+                            + Math.min(999, Math.round((earned / cost) * 100)) + '%（¥'
+                            + earned.toLocaleString('zh-CN') + ' / ¥' + cost.toLocaleString('zh-CN') + '）</span>'
+                        : '<br><span class="text-xs text-75">未设采购成本</span>';
+
+                    const faultCount = Array.isArray(d.faults) ? d.faults.length : 0;
+                    const faultTag = faultCount
+                        ? '<br><span class="text-xs" style="color:#e8a33d">故障 ' + faultCount + ' 次</span>'
+                        : '';
+
+                    return '<tr><td>' + escape(d.deviceId) + risk + '</td>'
+                        + '<td>' + escape([d.label, d.model, d.serial, d.note].filter(Boolean).join(' / ') || '—') + payback + '</td>'
+                        + '<td>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + faultTag + '</td>'
+                        + '<td>' + escape(o?.name || '—') + '</td>'
+                        + '<td>' + escape(date(o?.deliveredAt)) + '</td>'
+                        + '<td>' + escape(date(o?.expiresAt)) + '</td>'
+                        + '<td><div class="oc-actions">'
+                        + '<button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button>'
+                        + '<button type="button" data-action="device-cost" data-id="' + escape(d.deviceId) + '">成本</button>'
+                        + '<button type="button" data-action="device-fault" data-id="' + escape(d.deviceId) + '">记故障</button>'
+                        + '<button type="button" data-action="device-token" data-id="' + escape(d.deviceId) + '">下发 token</button>'
+                        + '</div></td></tr>';
                 }).join('') || '<tr><td colspan="7">没有设备记录</td></tr>';
                 // 设备异常告警
                 try {
@@ -1867,6 +1895,24 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (!order || order.status !== 'paid' || order.deviceId || order.isTest === true) return;
                 openBindDialog(order);
                 return;
+            } else if (button.dataset.action === 'device-cost') {
+                const dev = devices.find((x) => x.deviceId === id);
+                const costText = prompt('采购成本（元，填 0 表示清除）\n用来算回本进度', String(dev && dev.cost ? dev.cost : 0));
+                if (costText === null) return;
+                const cost = Number(costText);
+                if (!Number.isFinite(cost) || cost < 0) { status.textContent = '采购成本不合法。'; return; }
+                path = 'device';
+                body = { deviceId: id, cost };
+            } else if (button.dataset.action === 'device-fault') {
+                const note = prompt('故障描述（例如：风扇异响，已联系维修）');
+                if (note === null) return;
+                if (!note.trim()) { status.textContent = '故障描述不能为空。'; return; }
+                path = 'fault';
+                body = { deviceId: id, note: note.trim() };
+            } else if (button.dataset.action === 'device-token') {
+                if (!confirm('给设备 ' + id + ' 下发固定 token？\n如果已经有 token，会被替换，旧 token 立刻失效。\n新 token 只显示一次，记得马上存到 Mac 上。')) return;
+                path = 'device-token';
+                body = { deviceId: id, reset: true };
             } else if (button.dataset.action === 'device') {
                 const device = devices.find(d => d.deviceId === id);
                 if (!device) return;
@@ -1976,6 +2022,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     if (typeof result.deviceToken !== 'string' || !result.deviceToken) throw new Error('绑定响应缺少设备凭据');
                     document.getElementById('rent-device-token').value = result.deviceToken;
                     document.getElementById('rent-credential').classList.remove('hidden');
+                }
+                if (path === 'device-token') {
+                    if (typeof result.deviceToken !== 'string' || !result.deviceToken) throw new Error('响应缺少设备凭据');
+                    document.getElementById('rent-device-token').value = result.deviceToken;
+                    document.getElementById('rent-credential').classList.remove('hidden');
+                    status.textContent = '设备 ' + (body && body.deviceId) + ' 的 token 已生成，只显示这一次，请马上装到 Mac 上。';
                 }
                 await load();
             }
