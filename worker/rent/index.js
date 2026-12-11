@@ -27,7 +27,7 @@ const DEPOSIT_AMOUNT = 199;
  * 所以小单（比如 899/月）不能收 199，要按 20% 算出来 179。
  * 只有大单才用满 199。
  */
-function depositFor(amount) {
+export function depositFor(amount) {
 	const cap = Math.floor(Number(amount || 0) * 0.2);
 	const value = Math.min(DEPOSIT_AMOUNT, cap);
 	return value >= 50 ? value : 0; // 小于 50 就不收定金了，没意义
