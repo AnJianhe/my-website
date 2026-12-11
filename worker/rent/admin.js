@@ -1,6 +1,33 @@
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
+import { sendCustomerMail } from "./notify.js";
+
+/**
+ * 自动交付：从「已下发 token 且当前空闲」的设备里挑一台，直接挂到订单上。
+ * 只处理标准套餐（custom 需要人工定月数）。
+ * 返回设备号，交付不了返回 null。
+ */
+async function autoDeliver(kv, order) {
+	if (order.deviceId) return null;
+	const months = order.plan === "custom" ? NaN : Number(order.months);
+	if (!Number.isInteger(months) || months < 1 || months > 36) return null;
+	const devs = await list(kv, "dev:");
+	const free = devs.find((r) => r.value && typeof r.value === "object" && r.value.tokenHash && !r.value.orderId);
+	if (!free) return null;
+	const deviceId = free.key.slice(4);
+	const now = Date.now();
+	const expiresAt = addMonths(now, months);
+	if (expiresAt === null) return null;
+	order.deviceId = deviceId;
+	order.deliveredAt = now;
+	order.expiresAt = expiresAt;
+	order.deviceTokenHash = free.value.tokenHash;
+	order.autoDelivered = true;
+	await kv.put("ord:" + order.id, JSON.stringify(order));
+	await kv.put("dev:" + deviceId, JSON.stringify({ ...free.value, orderId: order.id }));
+	return deviceId;
+}
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -227,6 +254,22 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 给设备下发固定 token：装到 Mac 上一次，以后换租客不用再动
+		if (path === "device-token") {
+			const deviceId = body.deviceId;
+			if (!deviceOk(deviceId)) return fail("设备号格式不对");
+			const existing = await read(kv, "dev:" + deviceId);
+			if (existing && existing.tokenHash && body.reset !== true) {
+				return fail("这台设备已经有 token 了。要重新下发请传 reset:true，旧的会立即失效。", 409);
+			}
+			const bytes = crypto.getRandomValues(new Uint8Array(32));
+			const deviceToken = [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
+			const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deviceToken));
+			const tokenHash = [...new Uint8Array(hashBuf)].map((v) => v.toString(16).padStart(2, "0")).join("");
+			// orderId 为空表示这台机器现在空闲
+			await kv.put("dev:" + deviceId, JSON.stringify({ tokenHash, orderId: existing ? existing.orderId || "" : "" }));
+			return json({ ok: true, deviceId, deviceToken, notice: NOTICE });
+		}
 		if (path === "device") {
 			const id = body.deviceId;
 			if (!deviceOk(id)) return fail("设备号格式不对");
@@ -258,6 +301,14 @@ export async function handleRentAdmin(request, env) {
 		} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
+			// 确认到账后自动交付：挑一台空闲机器挂上，再给客户发信
+			if (body.status === "paid") {
+				const deviceId = await autoDeliver(kv, order);
+				if (deviceId) {
+					const mail = await sendCustomerMail(env, order);
+					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deviceId, mail, notice: NOTICE });
+				}
+			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
 			if (!deviceOk(deviceId) || deliveredAt === null || deliveredAt > Date.now()) return fail("设备号或交付时间无效，交付时间需带时区且不在未来");
