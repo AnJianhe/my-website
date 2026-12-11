@@ -31,6 +31,7 @@ import { notifyExpiringOrders } from "./rent/notify.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
+	scheduled,
 	async fetch(request, env, ctx) {
 		const url = new URL(request.url);
 		const path = url.pathname;
@@ -44,12 +45,12 @@ export default {
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
-			if (!["/rent/api/order", "/rent/api/health"].includes(path)) {
+			if (!["/rent/api/order", "/rent/api/health", "/rent/api/promo"].includes(path)) {
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
 			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
-			return handleRentApi(request, { KV: env.STATS, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
+			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
 		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------
