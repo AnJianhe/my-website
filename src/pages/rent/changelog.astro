@@ -72,6 +72,26 @@ const entries = [
                 想看更细的改动可以问我。涉及你权益的条款变动，我会在协议里改生效日期，
                 并在这里单独列一条。
             </p>
+
+            <section class="ver-block">
+                <h2 class="ver-h2">协议版本记录</h2>
+                <p class="ver-hint">每次下单都会记录当时同意的版本号，出争议时以订单里记录的版本为准。</p>
+                <table class="ver-table">
+                    <thead><tr><th>版本号</th><th>生效日期</th><th>主要改动</th></tr></thead>
+                    <tbody>
+                        <tr>
+                            <td class="ver-code">2026-12-12b</td>
+                            <td>2026-12-12</td>
+                            <td>区分「只租机器」与「代订阅」；补充代订阅席位规则；补充定金 20% 上限与违约后果。</td>
+                        </tr>
+                        <tr>
+                            <td class="ver-code">2026-12-12</td>
+                            <td>2026-12-09</td>
+                            <td>新增「设备运行状态监测」条款，写清采集范围与明确不碰的内容。</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </section>
         </div>
     </div>
 </RentLayout>
@@ -110,5 +130,23 @@ const entries = [
     .log-foot {
         margin: 1.8rem 0 0; padding-top: 1rem; border-top: 1px solid var(--line);
         font-size: 0.78rem; line-height: 1.7; color: var(--text-75);
+    }
+
+    .ver-block { margin-top: 2rem; }
+    .ver-h2 {
+        font-size: 1.05rem; font-weight: 700; color: var(--text-90);
+        margin: 0 0 0.5rem; padding-left: 0.65rem; border-left: 3px solid var(--primary);
+    }
+    .ver-hint { margin: 0 0 0.85rem; font-size: 0.78rem; color: var(--text-75); line-height: 1.7; }
+    .ver-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    .ver-table th {
+        text-align: left; font-weight: 500; color: var(--text-75);
+        font-size: 0.74rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line);
+    }
+    .ver-table td { padding: 0.6rem 0; border-bottom: 1px solid var(--line); color: var(--text-90); line-height: 1.65; }
+    .ver-table tr:last-child td { border-bottom: 0; }
+    .ver-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-weight: 700; white-space: nowrap;
     }
 </style>
