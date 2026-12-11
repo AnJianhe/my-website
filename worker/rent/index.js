@@ -22,6 +22,16 @@ const ORDER_PREFIX = "ord:";
 const RECEIPT_PREFIX = "rcpt:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
 const DEPOSIT_AMOUNT = 199;
+/**
+ * 定金上限：《民法典》第 586 条，定金不得超过主合同标的额的 20%。
+ * 所以小单（比如 899/月）不能收 199，要按 20% 算出来 179。
+ * 只有大单才用满 199。
+ */
+function depositFor(amount) {
+	const cap = Math.floor(Number(amount || 0) * 0.2);
+	const value = Math.min(DEPOSIT_AMOUNT, cap);
+	return value >= 50 ? value : 0; // 小于 50 就不收定金了，没意义
+}
 // 服务协议版本：改动条款时同步更新，订单里会留痕，出纠纷时能证明当时同意的是哪一版
 const TERMS_VERSION = "2026-12-12b";
 const DEVICE_PREFIX = "dev:";
@@ -263,7 +273,7 @@ async function handle(request, env) {
 			paid: o.status === "paid",
 			startDate: o.startDate || "",
 			receiptAt: o.receiptAt || 0,
-			deposit: DEPOSIT_AMOUNT,
+			deposit: depositFor(o.amount),
 			nextFreeAt: stock.nextFreeAt,
 			// 进度条与倒计时要用
 			createdAt: o.createdAt || 0,
