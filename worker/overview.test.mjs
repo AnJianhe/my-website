@@ -52,7 +52,15 @@ test("overview retains malformed invite failure and KV failure propagation", asy
 		return value;
 	} };
 	const env = { STATS: kv, ASSETS: { fetch: async () => Response.json({ invites: [{ hash: "bad", role: "user" }] }) } };
-	await assert.rejects(worker.fetch(request(), env, {}), SyntaxError);
+	// 入口已有 handleUncaught 兜底：不再把异常抛给调用方，而是返回 500，也不泄露堆栈
+	const first = await worker.fetch(request(), env, {});
+	assert.equal(first.status, 500, "畸形邀请码应返回 500 而不是抛出");
+	const firstBody = await first.text();
+	assert.ok(!/SyntaxError|at .*\\.js/.test(firstBody), "错误页不能泄露堆栈");
+
 	value = new Error("KV failed");
-	await assert.rejects(worker.fetch(request(), env, {}), /KV failed/);
+	const second = await worker.fetch(request(), env, {});
+	assert.equal(second.status, 500, "KV 异常同样被兜住");
+	const secondBody = await second.text();
+	assert.ok(!/KV failed/.test(secondBody), "错误页不能把内部错误原文吐给访客");
 });

@@ -148,7 +148,7 @@ test("今日和近 7 天按步骤计数，并给出相对上一步的转化率",
 	assert.equal(kv.puts.length, 0);
 });
 
-test("鉴权沿用 rent_admin / admin 会话：未登录 401，普通用户 403，两种管理员都放行", async () => {
+test("鉴权：未登录 401，普通用户 403，admin 放行；rent_admin 看不了访问统计（403）", async () => {
 	const entries = [event("view", Date.now())];
 	const admin = mockKv(entries);
 	const rentAdmin = mockKv(entries);
@@ -158,7 +158,7 @@ test("鉴权沿用 rent_admin / admin 会话：未登录 401，普通用户 403�
 	assert.equal(forbidden.status, 403);
 	assert.equal((await forbidden.json()).ok, false);
 	assert.equal((await request(admin)).status, 200);
-	assert.equal((await request(rentAdmin, "funnel", "sid=rent")).status, 200);
+	assert.equal((await request(rentAdmin, "funnel", "sid=rent")).status, 403);
 });
 
 test("单日超过读取上限时截断并标记 truncated，未超限时完整跨页统计", async () => {
