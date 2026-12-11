@@ -58,6 +58,14 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                         <option value="expired">已到期</option>
                                     </select>
                                     <select id="ordPlan"><option value="">全部套餐</option></select>
+                                    <select id="ordRange">
+                                        <option value="">全部时间</option>
+                                        <option value="today">今天</option>
+                                        <option value="7d">近 7 天</option>
+                                        <option value="30d">近 30 天</option>
+                                        <option value="thisMonth">本月</option>
+                                        <option value="lastMonth">上月</option>
+                                    </select>
                                     <select id="ordSort">
                                         <option value="created-desc">下单时间 ↓</option>
                                         <option value="created-asc">下单时间 ↑</option>
@@ -65,7 +73,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                         <option value="expires-asc">到期时间 ↑</option>
                                     </select>
                                     <button type="button" id="ordExport" class="admin-btn admin-btn--ghost">导出 CSV</button>
+                                    <button type="button" id="ordBatchPaid" class="admin-btn admin-btn--ghost" hidden>批量确认到账</button>
                                 </div>
+                                <div id="ordSelectionBar" hidden></div>
                                 <div id="ordSummary"></div>
                             </div>
                             <div id="rent-orders" class="rent-order-list"></div>
@@ -115,9 +125,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <p class="admin-note">KV 最终一致，写入非原子，数字是近似值，不是精确报表；submit 为前端上报事件，实际订单以订单表为准。分母为 0 时转化率显示 —。</p>
                             <div id="rent-funnel" class="admin-funnel" role="status">正在读取转化数据…</div>
                         </section>
-                    </div>
 
-                    <!-- 交付绑定对话框 -->
+                        <section id="rent-biz-section" class="admin-block" aria-labelledby="admin-h-biz">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-biz" class="admin-block-title">经营看板</h2>
+                            </div>
+                            <p class="admin-note">全部由订单数据现算，不依赖额外接口。金额按订单原始金额统计（含定金单与测试单，测试单已在卡片上标出）。</p>
+                            <div id="rent-biz" class="admin-funnel" role="status">正在统计…</div>
+                        </section>
+                    </div>
                     <dialog id="bind-dialog" class="rent-dialog">
                         <form method="dialog">
                             <h3 class="rent-dialog-title">交付绑定</h3>
@@ -695,6 +711,75 @@ import RentLayout from "@/layouts/RentLayout.astro";
         font-size: var(--ft-3);
     }
 
+    /* ---------- 批选与时间线 ---------- */
+    :global(.order-card .oc-pick) {
+        width: 16px; height: 16px; margin: 0; cursor: pointer; accent-color: var(--primary);
+    }
+    :global(.order-card .oc-tl-toggle) {
+        margin-left: auto; font-size: var(--ft-4); padding: 2px 8px;
+        border: 1px solid var(--hairline); border-radius: 999px;
+        background: transparent; color: var(--ink-3); cursor: pointer;
+    }
+    :global(.order-card .oc-tl-toggle:hover) { color: var(--ink-1); }
+    :global(.order-card .oc-timeline) {
+        font-size: var(--ft-3); color: var(--ink-3);
+        border-top: 1px dashed var(--hairline); padding-top: var(--s-2);
+    }
+    :global(.order-card .oc-timeline summary) { cursor: pointer; font-size: var(--ft-4); }
+    :global(.order-card .oc-timeline ol) {
+        list-style: none; margin: var(--s-2) 0 0; padding: 0;
+        display: flex; flex-direction: column; gap: 6px;
+    }
+    :global(.order-card .oc-timeline li) {
+        display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline;
+        padding-left: 12px; position: relative;
+    }
+    :global(.order-card .oc-timeline li::before) {
+        content: ""; position: absolute; left: 0; top: 0.45em;
+        width: 5px; height: 5px; border-radius: 50%; background: var(--primary);
+    }
+    :global(.order-card .oc-timeline .tl-time) { font-variant-numeric: tabular-nums; color: var(--ink-3); }
+    :global(.order-card .oc-timeline .tl-label) { color: var(--ink-1); font-weight: 600; }
+    :global(.order-card .oc-timeline .tl-extra) { color: var(--ink-3); font-size: var(--ft-4); }
+
+    :global(.oc-selbar) {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+        margin: var(--s-2) 0; padding: 8px 12px; font-size: var(--ft-3);
+        border: 1px solid var(--primary); border-radius: var(--r-card);
+        background: color-mix(in oklab, var(--primary) 10%, transparent);
+    }
+    :global(.oc-selbar b) { font-variant-numeric: tabular-nums; font-size: var(--ft-2); }
+    :global(.oc-selbar-hint) { color: var(--ink-3); }
+    :global(.oc-selbar button) { margin-left: auto; }
+
+    /* ---------- 经营看板 ---------- */
+    :global(.biz-grid) {
+        display: grid; gap: var(--s-4);
+        grid-template-columns: 1fr;
+    }
+    @media (min-width: 720px) {
+        :global(.biz-grid) { grid-template-columns: 1fr 1fr; }
+    }
+    :global(.biz-block) {
+        border: 1px solid var(--hairline); border-radius: var(--r-card);
+        padding: var(--s-3) var(--s-4);
+    }
+    :global(.biz-block h4) {
+        margin: 0 0 var(--s-2); font-size: var(--ft-3); font-weight: 700; color: var(--ink-1);
+    }
+    :global(.biz-empty) { margin: 0; font-size: var(--ft-4); color: var(--ink-4); }
+    :global(.biz-table) { width: 100%; border-collapse: collapse; font-size: var(--ft-3); }
+    :global(.biz-table th) {
+        text-align: left; font-weight: 500; color: var(--ink-4);
+        font-size: var(--ft-4); padding: 4px 0; border-bottom: 1px solid var(--hairline);
+    }
+    :global(.biz-table td) { padding: 6px 0; border-bottom: 1px solid var(--hairline); color: var(--ink-2); }
+    :global(.biz-table tr:last-child td) { border-bottom: 0; }
+    :global(.biz-num) {
+        text-align: right; font-variant-numeric: tabular-nums;
+        font-weight: 700; color: var(--ink-1); white-space: nowrap;
+    }
+
     /* ---------- 顶部提示：72 小时到期（琥珀） / 设备异常（红） ---------- */
     :global(#rent-alerts) { margin-top: var(--s-4); }
     :global(#rent-alerts p) { margin: 0; }
@@ -1172,11 +1257,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 uuBlock = '<div class="oc-uu missing">UU 凭据还没上报。在 Mac 上跑一次上报脚本，或手工让客户用设备码连接。</div>';
             }
 
-            return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '">'
+            return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '" data-order="' + escape(o.id) + '">'
                 + '<div class="oc-head">'
+                + '<input type="checkbox" class="oc-pick" data-pick="' + escape(o.id) + '"' + (selected.has(o.id) ? ' checked' : '') + ' aria-label="选中这单" />'
                 + '<span class="oc-id">' + escape(o.id) + '</span>'
                 + '<span class="oc-badge">' + escape(statusText) + '</span>'
                 + (o.isTest === true ? '<span class="oc-badge oc-test">测试单</span>' : '')
+                + '<button type="button" class="oc-tl-toggle" data-action="timeline" data-id="' + escape(o.id) + '">时间线</button>'
                 + '</div>'
                 + '<div class="oc-lead">'
                 + '<div class="oc-who">'
@@ -1197,8 +1284,33 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="oc-meta-row oc-meta-row--wide"><dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd></div>'
                 + '</dl>'
                 + uuBlock
+                + orderTimeline(o)
                 + '<div class="oc-actions">' + actions.join('') + '</div>'
                 + '</article>';
+        }
+
+        /** 批量操作选中的订单号 */
+        const selected = new Set();
+
+        /** 订单时间线：从已有字段还原事件，出纠纷时能当证据 */
+        function orderTimeline(o) {
+            const events = [];
+            const add = (at, label, extra) => { if (Number(at) > 0) events.push({ at: Number(at), label, extra: extra || '' }); };
+            add(o.createdAt, '客户下单', o.planName || '');
+            add(o.receiptAt, '客户上传付款截图');
+            add(o.paidAt, '确认到账');
+            add(o.deliveredAt, '交付设备' + (o.deviceId ? '：' + o.deviceId : ''));
+            add(o.uuUpdatedAt, 'UU 凭据已上报');
+            add(o.releasedAt, '到期释放设备');
+            add(o.conflictResolvedAt, '抢占冲突已让位');
+            if (!events.length) return '';
+            events.sort((a, b) => a.at - b.at);
+            return '<details class="oc-timeline"><summary>时间线（' + events.length + ' 个事件）</summary>'
+                + '<ol>' + events.map((e) =>
+                    '<li><span class="tl-time">' + escape(date(e.at)) + '</span>'
+                    + '<span class="tl-label">' + escape(e.label) + '</span>'
+                    + (e.extra ? '<span class="tl-extra">' + escape(e.extra) + '</span>' : '')
+                    + '</li>').join('') + '</ol></details>';
         }
 
         /** 按工具栏的搜索/筛选/排序得到要显示的订单 */
@@ -1206,8 +1318,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const q = (document.getElementById('ordSearch')?.value || '').trim().toLowerCase();
             const st = document.getElementById('ordStatus')?.value || '';
             const pl = document.getElementById('ordPlan')?.value || '';
+            const range = document.getElementById('ordRange')?.value || '';
             const sort = document.getElementById('ordSort')?.value || 'created-desc';
             const now = Date.now();
+            const dayStart = new Date(now); dayStart.setHours(0, 0, 0, 0);
+            const monthStart = new Date(dayStart.getFullYear(), dayStart.getMonth(), 1).getTime();
+            const lastMonthStart = new Date(dayStart.getFullYear(), dayStart.getMonth() - 1, 1).getTime();
 
             let list = orders.slice();
             if (q) {
@@ -1223,6 +1339,21 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 list = list.filter((o) => o.status === st);
             }
             if (pl) list = list.filter((o) => o.planName === pl);
+
+            // 时间范围按下单时间算
+            if (range) {
+                const from = {
+                    today: dayStart.getTime(),
+                    '7d': now - 7 * 86400000,
+                    '30d': now - 30 * 86400000,
+                    thisMonth: monthStart,
+                    lastMonth: lastMonthStart,
+                }[range];
+                const to = range === 'lastMonth' ? monthStart : Infinity;
+                if (from !== undefined) {
+                    list = list.filter((o) => Number(o.createdAt) >= from && Number(o.createdAt) < to);
+                }
+            }
 
             const cmp = {
                 'created-desc': (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
@@ -1277,6 +1408,94 @@ import RentLayout from "@/layouts/RentLayout.astro";
             status.textContent = '已导出 ' + list.length + ' 条订单。';
         }
 
+        /** 选中状态条：显示选中数量、合计金额、可确认到账数量 */
+        function renderSelection() {
+            const bar = document.getElementById('ordSelectionBar');
+            const btn = document.getElementById('ordBatchPaid');
+            if (!bar) return;
+            const ids = [...selected].filter((id) => orders.some((o) => o.id === id));
+            if (btn) btn.hidden = ids.length === 0;
+            if (!ids.length) {
+                bar.hidden = true;
+                bar.innerHTML = '';
+                return;
+            }
+            const picked = orders.filter((o) => selected.has(o.id));
+            const sum = picked.reduce((s, o) => s + Number(o.amount || 0), 0);
+            const canPay = picked.filter((o) => o.status === 'pending' && o.isTest !== true).length;
+            bar.hidden = false;
+            bar.innerHTML = '<div class="oc-selbar">已选 <b>' + ids.length + '</b> 单 · 合计 ¥'
+                + sum.toLocaleString('zh-CN')
+                + '　<span class="oc-selbar-hint">其中可确认到账 ' + canPay + ' 单</span>'
+                + '<button type="button" data-sel="clear" class="admin-btn admin-btn--ghost">取消选择</button></div>';
+        }
+
+        /** 经营看板：收入按月 / 收入按套餐 / 客户聚合 / 应收账龄 —— 全部由订单现算 */
+        function renderBusiness() {
+            const box = document.getElementById('rent-biz');
+            if (!box) return;
+            const now = Date.now();
+            const real = orders.filter((o) => o.isTest !== true);
+            const paid = real.filter((o) => o.status === 'paid');
+            const money = (n) => '¥' + Number(n || 0).toLocaleString('zh-CN');
+
+            const byMonth = new Map();
+            for (const o of paid) {
+                if (!o.paidAt) continue;
+                const d = new Date(Number(o.paidAt));
+                const k = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+                byMonth.set(k, (byMonth.get(k) || 0) + Number(o.amount || 0));
+            }
+            const months = [...byMonth.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).slice(-6);
+
+            const byPlan = new Map();
+            for (const o of paid) {
+                const k = o.planName || '未知';
+                byPlan.set(k, (byPlan.get(k) || 0) + Number(o.amount || 0));
+            }
+            const plans = [...byPlan.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+            const byCust = new Map();
+            for (const o of real) {
+                const k = (o.contact || '') + '|' + (o.name || '');
+                const cur = byCust.get(k) || { name: o.name || '', contact: o.contact || '', count: 0, total: 0, last: 0 };
+                cur.count++;
+                if (o.status === 'paid') cur.total += Number(o.amount || 0);
+                cur.last = Math.max(cur.last, Number(o.createdAt) || 0);
+                byCust.set(k, cur);
+            }
+            const custs = [...byCust.values()].sort((a, b) => b.total - a.total).slice(0, 8);
+
+            const pending = real.filter((o) => o.status === 'pending');
+            const age = { '1 天内': 0, '1–3 天': 0, '3–7 天': 0, '超过 7 天': 0 };
+            for (const o of pending) {
+                const days = (now - (Number(o.createdAt) || now)) / 86400000;
+                const amt = Number(o.amount || 0);
+                if (days < 1) age['1 天内'] += amt;
+                else if (days < 3) age['1–3 天'] += amt;
+                else if (days < 7) age['3–7 天'] += amt;
+                else age['超过 7 天'] += amt;
+            }
+
+            const block = (title, rows, head) => {
+                if (!rows.length) return '<div class="biz-block"><h4>' + title + '</h4><p class="biz-empty">还没有数据</p></div>';
+                return '<div class="biz-block"><h4>' + title + '</h4>'
+                    + '<table class="biz-table"><thead><tr><th>' + head[0] + '</th><th>' + head[1] + '</th></tr></thead><tbody>'
+                    + rows.map(([k, v]) => '<tr><td>' + escape(k) + '</td><td class="biz-num">' + v + '</td></tr>').join('')
+                    + '</tbody></table></div>';
+            };
+
+            box.innerHTML = '<div class="biz-grid">'
+                + block('收入按月', months.map(([k, v]) => [k, money(v)]), ['月份', '到账金额'])
+                + block('收入按套餐', plans.map(([k, v]) => [k, money(v)]), ['套餐', '到账金额'])
+                + block('客户复购 TOP', custs.map((c) => [
+                    c.name + (c.contact ? ' · ' + c.contact : '') + '（' + c.count + ' 单）',
+                    money(c.total),
+                ]), ['客户', '累计消费'])
+                + block('应收账龄', Object.entries(age).map(([k, v]) => [k, money(v)]), ['未付款时长', '金额'])
+                + '</div>';
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
@@ -1292,6 +1511,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
             }
             renderSummary();
+            renderSelection();
+            renderBusiness();
             const list = visibleOrders();
             box.innerHTML = list.length
                 ? list.map(orderCard).join('')
@@ -1556,6 +1777,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } else if (button.dataset.action === 'mail-uu') {
                 status.textContent = '邮件发送接口还没接好，先用「复制凭据」发给客户。';
                 return;
+            } else if (button.dataset.action === 'timeline') {
+                const card = button.closest('.order-card');
+                const tl = card && card.querySelector('.oc-timeline');
+                if (tl) tl.open = !tl.open;
+                return;
             } else return;
             button.disabled = true;
             try {
@@ -1642,10 +1868,45 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 timer = setTimeout(renderOrders, 150);
             });
         }
-        for (const id of ['ordStatus', 'ordPlan', 'ordSort']) {
+        for (const id of ['ordStatus', 'ordPlan', 'ordSort', 'ordRange']) {
             document.getElementById(id)?.addEventListener('change', renderOrders);
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);
+
+        // ---- 批量操作 ----
+        document.getElementById('rent-orders')?.addEventListener('change', (event) => {
+            const box = event.target;
+            if (!box || !box.dataset || !box.dataset.pick) return;
+            if (box.checked) selected.add(box.dataset.pick);
+            else selected.delete(box.dataset.pick);
+            renderSelection();
+        });
+        document.getElementById('ordSelectionBar')?.addEventListener('click', (event) => {
+            const btn = event.target.closest('[data-sel="clear"]');
+            if (!btn) return;
+            selected.clear();
+            renderOrders();
+        });
+        document.getElementById('ordBatchPaid')?.addEventListener('click', async (event) => {
+            const btn = event.currentTarget;
+            const targets = orders.filter((o) => selected.has(o.id) && o.status === 'pending' && o.isTest !== true);
+            if (!targets.length) { status.textContent = '选中的订单里没有可确认到账的。'; return; }
+            if (!confirm('确认把这 ' + targets.length + ' 个订单标记为已到账？请先核实实际付款。')) return;
+            btn.disabled = true;
+            let ok = 0, fail = 0;
+            for (const o of targets) {
+                try {
+                    await api('paid', { id: o.id, status: 'paid' });
+                    ok++;
+                    selected.delete(o.id);
+                } catch {
+                    fail++;
+                }
+            }
+            btn.disabled = false;
+            status.textContent = '批量确认完成：成功 ' + ok + ' 单' + (fail ? '，失败 ' + fail + ' 单' : '') + '。';
+            await load();
+        });
 
         document.getElementById('rent-refresh').addEventListener('click', load);
 
