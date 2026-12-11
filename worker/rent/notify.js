@@ -132,6 +132,53 @@ export async function sendCustomerMail(env, order) {
 	}
 }
 
+/**
+ * 提醒客户本人：租期快到了。
+ * 和给管理员的那封分开，用客户自己的话术，并带上续费入口。
+ */
+export async function sendCustomerExpiryReminder(env, order) {
+	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
+	if (!env.RESEND_API_KEY) return { sent: false, reason: "未配置发信服务" };
+	const renewUrl = "https://mycathe.com/rent/?renew=" + encodeURIComponent(order.id);
+	const lines = [
+		(order.name || "") + " 你好，",
+		"",
+		"你的 Mac mini 租期还有不到 3 天到期。",
+		"",
+		"订单号：" + order.id,
+		"套餐：" + (order.planName || ""),
+		"到期时间：" + beijingTime(order.expiresAt),
+		"",
+		"想继续用的话，在这里续费：" + renewUrl,
+		"到期后如果不续费，机器会收回给下一位客户，里面的数据也会清理。",
+		"需要把东西拷出来，请在到期前处理。",
+		"",
+		"有问题直接回复这封邮件，或者微信找我。",
+		"",
+		"— CatHe",
+	];
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				to: [order.email],
+				subject: "租期还有 3 天到期 · 订单 " + order.id,
+				text: lines.join("\n"),
+			}),
+		});
+		if (!res.ok) {
+			console.log("mail: 客户到期提醒失败", res.status, (await res.text()).slice(0, 200));
+			return { sent: false, reason: "HTTP " + res.status };
+		}
+		return { sent: true };
+	} catch (error) {
+		console.log("mail: 客户到期提醒异常", error instanceof Error ? error.message : String(error));
+		return { sent: false, reason: "网络异常" };
+	}
+}
+
 export async function notifyExpiringOrders(env) {
 	const kv = env.KV || env.STATS;
 	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
@@ -170,6 +217,8 @@ export async function notifyExpiringOrders(env) {
 					await kv.put(marker, "1", { expirationTtl: 60 * 60 * 24 * 90 });
 					sent++;
 				}
+				// 同时提醒客户本人（没邮箱或不续费就跳过）
+				await sendCustomerExpiryReminder(env, order);
 			}
 			if (listed.list_complete) break;
 			if (!listed.cursor || listed.cursor === cursor) break;

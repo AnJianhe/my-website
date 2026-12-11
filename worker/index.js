@@ -28,6 +28,7 @@ import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders } from "./rent/notify.js";
+import { releaseExpiredDevices, reconcileAssignments } from "./rent/lifecycle.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
@@ -192,6 +193,18 @@ export async function scheduled(event, env, ctx) {
 		notifyExpiringOrders(env)
 			.then((r) => console.log("rent notify:", JSON.stringify(r)))
 			.catch((e) => console.error("rent notify failed:", e.message)),
+	);
+	// 到期释放：把该腾出来的机器放回可用池，否则自动交付迟早没机器可分配
+	ctx.waitUntil(
+		releaseExpiredDevices(env)
+			.then((r) => console.log("rent lifecycle:", JSON.stringify(r)))
+			.catch((e) => console.error("rent lifecycle failed:", e.message)),
+	);
+	// 抢占纠偏：KV 没有原子 CAS，可能有订单抢到同一台机器，这里按先来后到纠正
+	ctx.waitUntil(
+		reconcileAssignments(env)
+			.then((r) => console.log("rent reconcile:", JSON.stringify(r)))
+			.catch((e) => console.error("rent reconcile failed:", e.message)),
 	);
 }
 
