@@ -2073,9 +2073,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 ? '样本：今日 ' + data.today.sample + ' 条 / 近 7 天 ' + data.last7.sample + ' 条。'
                 : '';
             const truncated = data.limits && data.limits.truncated ? '<p class="text-xs text-75 mt-2">埋点数量超过单次读取上限（最多 ' + escape(data.limits.maxKeys || 600) + ' 条），数字偏小。</p>' : '';
+            // 停留时长：单独的埋点，不进漏斗
+            let dwellBlock = '';
+            const dw = data.dwell;
+            if (dw && Number(dw.samples) > 0) {
+                const secs = Math.round(Number(dw.avgMs) / 1000);
+                const maxSecs = Math.round(Number(dw.maxMs) / 1000);
+                const bucketRows = Object.entries(dw.buckets || {})
+                    .map(([k, v]) => '<tr><td>' + escape(k) + '</td><td class="biz-num">' + v + '</td></tr>').join('');
+                dwellBlock = '<div class="biz-block" style="margin-top:var(--s-4)"><h4>页面停留时长（近 7 天）</h4>'
+                    + '<p class="text-sm mb-2">平均 <b>' + secs + ' 秒</b>　最长 ' + maxSecs + ' 秒　样本 ' + dw.samples + ' 次</p>'
+                    + '<table class="biz-table"><tbody>' + bucketRows + '</tbody></table></div>';
+            }
+
             target.innerHTML = '<p class="text-xs text-75 mb-2">' + range + samples + '</p>'
                 + '<div class="table-scroll overflow-x-auto"><table class="admin-table w-full text-sm"><thead><tr class="text-75 text-left border-b border-(--line)"><th>步骤</th><th>今日</th><th>近 7 天（含今日）</th><th>今日转化率（相对上一步）</th><th>近 7 天转化率（相对上一步）</th></tr></thead><tbody>'
-                + rows + '</tbody></table></div>' + truncated;
+                + rows + '</tbody></table></div>' + truncated + dwellBlock;
         }
         async function loadPromos() {
             const tbody = document.getElementById('promo-list');

@@ -2362,6 +2362,30 @@ const rateText = RATE.toFixed(2);
                 });
             }
 
+            // ---- 停留时长埋点：只在真的看了（>3 秒）才上报，离开页面时发一次 ----
+            (function () {
+                var entered = Date.now();
+                var sent = false;
+                function reportDwell() {
+                    if (sent) return;
+                    sent = true;
+                    var ms = Date.now() - entered;
+                    if (ms < 3000 || ms > 3600000) return;
+                    try {
+                        var payload = JSON.stringify({ s: "dwell", ms: ms });
+                        if (navigator.sendBeacon) {
+                            navigator.sendBeacon("/rent/api/track", new Blob([payload], { type: "application/json" }));
+                        } else {
+                            fetch("/rent/api/track", { method: "POST", headers: { "content-type": "application/json" }, body: payload, keepalive: true });
+                        }
+                    } catch (e) { /* 埋点失败不影响任何功能 */ }
+                }
+                window.addEventListener("pagehide", reportDwell);
+                document.addEventListener("visibilitychange", function () {
+                    if (document.hidden) reportDwell();
+                });
+            })();
+
             var lookupBtn = document.getElementById("lookupBtn");
             if (lookupBtn) {
                 lookupBtn.addEventListener("click", function () {

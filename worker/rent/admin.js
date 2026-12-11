@@ -165,6 +165,34 @@ async function countFunnelDay(kv, day, budget) {
 	}
 	return { counts, sample, truncated };
 }
+/** 汇总近 N 天的停留时长（dwl:<日期> 聚合记录） */
+async function readDwell(kv, days) {
+	let count = 0, totalMs = 0, maxMs = 0;
+	const buckets = { "10 秒内": 0, "10–30 秒": 0, "30–60 秒": 0, "1–3 分钟": 0, "3 分钟以上": 0 };
+	for (const day of days) {
+		const raw = await kv.get("dwl:" + day);
+		if (!raw) continue;
+		let a;
+		try { a = JSON.parse(raw); } catch { continue; }
+		if (!a || typeof a !== "object") continue;
+		count += Number(a.count) || 0;
+		totalMs += Number(a.totalMs) || 0;
+		maxMs = Math.max(maxMs, Number(a.maxMs) || 0);
+		buckets["10 秒内"] += Number(a.b10) || 0;
+		buckets["10–30 秒"] += Number(a.b30) || 0;
+		buckets["30–60 秒"] += Number(a.b60) || 0;
+		buckets["1–3 分钟"] += Number(a.b180) || 0;
+		const rest = (Number(a.count) || 0) - (Number(a.b10) || 0) - (Number(a.b30) || 0) - (Number(a.b60) || 0) - (Number(a.b180) || 0);
+		buckets["3 分钟以上"] += Math.max(0, rest);
+	}
+	return {
+		samples: count,
+		avgMs: count > 0 ? Math.round(totalMs / count) : 0,
+		maxMs,
+		buckets,
+	};
+}
+
 async function readFunnel(kv) {
 	const now = Date.now();
 	// 近 7 天含今日：today … today-6，按北京时间切天（与 stats.js 一致）；从今天往前读以保住最新数据。
@@ -183,6 +211,7 @@ async function readFunnel(kv) {
 		today: { date: days[0], counts: todayCounts, sample: perDay[0].sample },
 		last7: { from: days[days.length - 1], to: days[0], counts: weekCounts, sample: perDay.reduce((sum, day) => sum + day.sample, 0) },
 		rates: { today: funnelRates(todayCounts), last7: funnelRates(weekCounts) },
+		dwell: await readDwell(kv, days),
 		limits: {
 			retentionDays: 30,
 			days: FUNNEL_DAYS,
