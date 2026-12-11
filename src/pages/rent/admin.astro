@@ -172,6 +172,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <div class="mb-3"><button type="button" id="snapNow" class="admin-btn admin-btn--ghost">立即生成快照</button></div>
                             <div id="rent-snapshots" class="admin-funnel" role="status">正在读取…</div>
                         </section>
+
+                        <section id="rent-recon-section" class="admin-block" aria-labelledby="admin-h-recon">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-recon" class="admin-block-title">支付宝对账</h2>
+                            </div>
+                            <p class="admin-note">
+                                从支付宝导出账单（CSV），在这里导入，会自动按「金额 + 时间」匹配待付款订单。
+                                <b>文件只在你的浏览器里解析，不会上传。</b>
+                            </p>
+                            <div class="mb-3">
+                                <input id="reconFile" type="file" accept=".csv,text/csv" class="admin-btn admin-btn--ghost" />
+                            </div>
+                            <div id="rent-recon" class="admin-funnel" role="status">选一个 CSV 文件开始对账。</div>
+                        </section>
                     </div>
                     <dialog id="bind-dialog" class="rent-dialog">
                         <form method="dialog">
@@ -1835,6 +1849,140 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '</tbody></table>';
         }
 
+        /** 支付宝对账：解析 CSV，按「金额 + 时间」匹配待付款订单（纯前端，不上传文件） */
+        function parseAlipayCsv(text) {
+            const lines = text.split(/\r?\n/).filter((l) => l.trim());
+            if (!lines.length) return { rows: [], reason: "文件是空的" };
+
+            // 找到表头行（含「时间」且含「金额」）
+            let headIdx = -1;
+            for (let i = 0; i < Math.min(lines.length, 30); i++) {
+                if (lines[i].includes("时间") && lines[i].includes("金额")) { headIdx = i; break; }
+            }
+            if (headIdx < 0) return { rows: [], reason: "找不到表头，确认是支付宝导出的账单 CSV" };
+
+            const splitLine = (line) => {
+                const out = [];
+                let cur = "", q = false;
+                for (const ch of line) {
+                    if (ch === '"') { q = !q; continue; }
+                    if (ch === "," && !q) { out.push(cur); cur = ""; continue; }
+                    cur += ch;
+                }
+                out.push(cur);
+                return out.map((s) => s.trim().replace(/^="?|"?$/g, "").replace(/^"|"$/g, ""));
+            };
+
+            const head = splitLine(lines[headIdx]);
+            const col = (names) => head.findIndex((h) => names.some((n) => h.includes(n)));
+            const iTime = col(["交易时间", "发生时间", "时间"]);
+            const iAmount = col(["金额"]);
+            const iStatus = col(["交易状态", "状态"]);
+            const iNote = col(["商品说明", "备注", "商品名称"]);
+            const iOrderNo = col(["商家订单号", "订单号"]);
+            if (iTime < 0 || iAmount < 0) return { rows: [], reason: "表头里找不到「时间」或「金额」列" };
+
+            const rows = [];
+            for (let i = headIdx + 1; i < lines.length; i++) {
+                const cells = splitLine(lines[i]);
+                if (cells.length <= Math.max(iTime, iAmount)) continue;
+                const rawAmount = cells[iAmount].replace(/[¥,，\s元-]/g, "");
+                const amount = Number(rawAmount);
+                if (!Number.isFinite(amount) || amount <= 0) continue;
+                const status = iStatus >= 0 ? cells[iStatus] : "";
+                if (status && !/成功|已完成|收入/.test(status)) continue;
+                const t = cells[iTime].replace(/\//g, "-").replace(/\s+/g, " ");
+                const ts = Date.parse(t);
+                if (!Number.isFinite(ts)) continue;
+                rows.push({
+                    at: ts,
+                    amount: Math.round(amount * 100) / 100,
+                    note: iNote >= 0 ? cells[iNote] : "",
+                    orderNo: iOrderNo >= 0 ? cells[iOrderNo] : "",
+                });
+            }
+            return { rows, reason: "" };
+        }
+
+        let reconState = [];
+
+        function renderRecon(text) {
+            const box = document.getElementById('rent-recon');
+            if (!box) return;
+            const { rows, reason } = parseAlipayCsv(text);
+            if (!rows.length) {
+                box.innerHTML = '<p class="biz-empty">没解析出有效流水。' + escape(reason || "确认选的是一次性账单导出（CSV）。") + '</p>';
+                return;
+            }
+
+            const paid = orders.filter((o) => o.status === 'paid' || o.status === 'refunded');
+            const pending = orders.filter((o) => o.status === 'pending' || o.status === 'reserved');
+            const results = [];
+            for (const r of rows) {
+                // 优先匹配待付款订单：金额完全相等，且账单时间在订单创建之后 72 小时内
+                const hit = pending.find((o) =>
+                    Math.abs(Number(o.amount) - r.amount) < 0.01 &&
+                    r.at >= Number(o.createdAt || 0) - 86400000 &&
+                    r.at <= Number(o.createdAt || 0) + 3 * 86400000 &&
+                    !results.some((x) => x.order && x.order.id === o.id));
+                if (hit) {
+                    results.push({ row: r, order: hit, kind: 'pending' });
+                    continue;
+                }
+                // 已付款的订单：说明账已对过
+                const done = paid.find((o) => Math.abs(Number(o.amount) - r.amount) < 0.01);
+                results.push({ row: r, order: done || null, kind: done ? 'done' : 'unmatched' });
+            }
+            reconState = results;
+
+            const matched = results.filter((x) => x.kind === 'pending');
+            const unmatched = results.filter((x) => x.kind === 'unmatched');
+            const doneCount = results.filter((x) => x.kind === 'done').length;
+
+            let html = '<div class="oc-selbar" style="border-color:var(--hairline);background:transparent">'
+                + '账单 ' + rows.length + ' 条　'
+                + '<span style="color:#38b48b">可确认到账 ' + matched.length + '</span>　'
+                + '<span class="oc-selbar-hint">已对过 ' + doneCount + '　未匹配 ' + unmatched.length + '</span>'
+                + (matched.length ? '<button type="button" id="reconApply" class="admin-btn admin-btn--ghost">批量确认这 ' + matched.length + ' 单</button>' : '')
+                + '</div>';
+
+            const line = (x) => {
+                const r = x.row;
+                const o = x.order;
+                const tag = x.kind === 'pending'
+                    ? '<span style="color:#38b48b">可确认</span>'
+                    : x.kind === 'done' ? '<span class="text-75">已对过</span>' : '<span style="color:#e8a33d">未匹配</span>';
+                return '<tr>'
+                    + '<td>' + escape(date(r.at)) + '</td>'
+                    + '<td class="biz-num">¥' + r.amount.toLocaleString('zh-CN') + '</td>'
+                    + '<td>' + (o ? escape(o.id) + '<br><span class="text-75">' + escape(o.name || '') + '</span>' : '—') + '</td>'
+                    + '<td>' + tag + '</td>'
+                    + '</tr>';
+            };
+
+            html += '<table class="biz-table"><thead><tr><th>账单时间</th><th>金额</th><th>订单</th><th>结论</th></tr></thead><tbody>'
+                + results.slice(0, 60).map(line).join('')
+                + '</tbody></table>';
+            box.innerHTML = html;
+
+            const applyBtn = document.getElementById('reconApply');
+            if (applyBtn) {
+                applyBtn.addEventListener('click', async () => {
+                    const targets = reconState.filter((x) => x.kind === 'pending').map((x) => x.order);
+                    if (!targets.length) return;
+                    if (!confirm('确认把这 ' + targets.length + ' 个订单标记为已到账？\n依据是账单里金额匹配的流水。')) return;
+                    applyBtn.disabled = true;
+                    let ok = 0, fail = 0;
+                    for (const o of targets) {
+                        try { await api('paid', { id: o.id, status: 'paid' }); ok++; } catch { fail++; }
+                    }
+                    applyBtn.disabled = false;
+                    status.textContent = '对账完成：成功 ' + ok + ' 单' + (fail ? '，失败 ' + fail + ' 单' : '') + '。';
+                    await load();
+                });
+            }
+        }
+
         function renderOrders() {
             const box = document.getElementById('rent-orders');
             if (!box) return;
@@ -2435,6 +2583,16 @@ import RentLayout from "@/layouts/RentLayout.astro";
         }
         document.getElementById('ordExport')?.addEventListener('click', exportCsv);
         document.getElementById('invoiceExport')?.addEventListener('click', exportInvoiceCsv);
+        document.getElementById('reconFile')?.addEventListener('change', (event) => {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+                try { renderRecon(String(reader.result || '')); }
+                catch (e) { status.textContent = '解析失败：' + e.message; }
+            };
+            reader.readAsText(file, 'utf-8');
+        });
         document.getElementById('snapNow')?.addEventListener('click', async (event) => {
             const btn = event.currentTarget;
             btn.disabled = true;
