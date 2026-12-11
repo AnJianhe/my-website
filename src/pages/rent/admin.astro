@@ -218,6 +218,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
         return document.getElementById(id);
     }
 
+    // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底。
+    // 必须定义在这一层：initAuth 和 api 都要用，写进内层函数会取不到。
+    function authHeaders(extra) {
+        const h = Object.assign({}, extra || {});
+        try {
+            const t = localStorage.getItem('sid_token');
+            if (t) h.authorization = 'Bearer ' + t;
+        } catch (e) {}
+        return h;
+    }
+
     // 先鉴权：只有 admin / rent_admin 可以看面板；未登录去登录页，其他角色回博客。
     async function initAuth() {
         root = el('rentRoot');
@@ -225,11 +236,14 @@ import RentLayout from "@/layouts/RentLayout.astro";
         root.dataset.authReady = '1';
         const loading = el('loading');
         try {
+            
             // 刚登录完立刻跳过来时，KV 可能还没同步到当前边缘，先重试两次再判失败
             let response = null;
             let data = null;
             for (let attempt = 0; attempt < 3; attempt++) {
+                
                 response = await fetch('/api/auth/me', { headers: authHeaders({ accept: 'application/json' }), cache: 'no-store' });
+                
                 try { data = await response.json(); } catch { data = null; }
                 if (response.ok && data && data.ok && data.user) break;
                 if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
@@ -246,8 +260,14 @@ import RentLayout from "@/layouts/RentLayout.astro";
             root.dataset.adminRole = role;
             if (loading) loading.classList.add('hidden');
             el('panel').classList.remove('hidden');
-            await initRentalAdmin();
+            // 数据加载单独兜底：失败不能伪装成「权限检查失败」
+            try {
+                await initRentalAdmin();
+            } catch (error) {
+                status.textContent = '后台数据加载失败：' + (error && error.message ? error.message : '未知错误') + '。权限是正常的，点右上角「刷新」重试。';
+            }
         } catch (error) {
+            
             root.dataset.authReady = '';
             if (!loading) return;
             loading.textContent = '权限检查失败或超时，请检查网络后重试。 ';
@@ -275,15 +295,6 @@ import RentLayout from "@/layouts/RentLayout.astro";
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
         };
         // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底
-        function authHeaders(extra) {
-            const h = Object.assign({}, extra || {});
-            try {
-                const t = localStorage.getItem('sid_token');
-                if (t) h.authorization = 'Bearer ' + t;
-            } catch (e) {}
-            return h;
-        }
-
         async function api(path, body) {
             const isGet = body === undefined;
             let last;
