@@ -1,7 +1,7 @@
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
-import { sendCustomerMail } from "./notify.js";
+import { sendCustomerMail, sendCustomerStatus } from "./notify.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 /**
@@ -447,6 +447,8 @@ export async function handleRentAdmin(request, env) {
 					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: Date.now() }));
 				}
 			}
+			// 通知客户：已退款（没配发信服务时静默跳过）
+			await sendCustomerStatus(env, order, "refunded");
 		} else if (path === "export") {
 			// 个人信息导出：把这一单里跟客户有关的信息整理成 JSON 交给他（个保法权利）
 			const payload = {
@@ -525,6 +527,8 @@ export async function handleRentAdmin(request, env) {
 					const mail = await sendCustomerMail(env, order);
 					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deviceId, mail, notice: NOTICE });
 				}
+				// 没有空闲机器：先发一封「已收到付款」，交付信息之后再说
+				await sendCustomerStatus(env, order, "paid");
 			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
