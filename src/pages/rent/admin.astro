@@ -1544,6 +1544,37 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 .sort((a, b) => b.total - a.total)
                 .slice(0, 6);
 
+            // 下单高峰时段（0–23 点，按北京时间）
+            const hours = new Array(24).fill(0);
+            for (const o of real) {
+                if (!o.createdAt) continue;
+                const h = new Date(Number(o.createdAt) + 8 * 3600000).getUTCHours();
+                if (h >= 0 && h < 24) hours[h]++;
+            }
+            const peakHour = hours.indexOf(Math.max(...hours));
+
+            // 客户来源：下单时的来源域名
+            const refs = new Map();
+            for (const o of real) {
+                const k = o.refHost ? o.refHost : '（直接访问）';
+                refs.set(k, (refs.get(k) || 0) + 1);
+            }
+            const refList = [...refs.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+            // 地区分布（Cloudflare 城市级）
+            const cities = new Map();
+            for (const o of real) {
+                const c = o.geo && o.geo.city;
+                if (!c) continue;
+                cities.set(c, (cities.get(c) || 0) + 1);
+            }
+            const cityList = [...cities.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8);
+
+            // 优惠码效果
+            const withCode = real.filter((o) => o.code);
+            const codeDiscount = withCode.reduce((s, o) => s + Number(o.discount || 0), 0);
+            const codeRate = real.length ? Math.round((withCode.length / real.length) * 100) : 0;
+
             const pending = real.filter((o) => o.status === 'pending');
             const age = { '1 天内': 0, '1–3 天': 0, '3–7 天': 0, '超过 7 天': 0 };
             for (const o of pending) {
@@ -1579,6 +1610,18 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     c.name + '（' + c.count + ' 单，最近 ' + date(c.last) + '）',
                     money(c.total),
                 ]), ['客户', '累计消费'])
+                + block('下单高峰时段',
+                    hours.map((n, h) => [String(h).padStart(2, '0') + ':00' + (h === peakHour && n ? ' ★' : ''), String(n) + ' 单'])
+                        .filter(([, v]) => v !== '0 单'),
+                    ['时段', '下单数'])
+                + block('客户来源', refList.map(([k, v]) => [k, String(v) + ' 单']), ['来源', '订单数'])
+                + block('地区分布', cityList.map(([k, v]) => [k, String(v) + ' 单']), ['城市', '订单数'])
+                + '<div class="biz-block"><h4>优惠码效果</h4>'
+                + '<table class="biz-table"><tbody>'
+                + '<tr><td>用了优惠码的订单</td><td class="biz-num">' + withCode.length + ' / ' + real.length + '（' + codeRate + '%）</td></tr>'
+                + '<tr><td>累计让利</td><td class="biz-num">' + money(codeDiscount) + '</td></tr>'
+                + (withCode.length ? '<tr><td>带码订单平均优惠</td><td class="biz-num">' + money(codeDiscount / withCode.length) + '</td></tr>' : '')
+                + '</tbody></table></div>'
                 + '</div>';
         }
 
