@@ -133,6 +133,68 @@ export async function sendCustomerMail(env, order) {
 }
 
 /**
+ * 订单状态变化时通知客户。
+ *
+ * 只在配了 RESEND_API_KEY 时才真的发；没配就静默跳过，不影响主流程。
+ * event: "paid" | "delivered" | "refunded" | "expiring"
+ */
+export async function sendCustomerStatus(env, order, event) {
+	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
+	if (!env.RESEND_API_KEY) return { sent: false, reason: "未配置发信服务" };
+
+	const head = (order.name || "") + " 你好，";
+	const body = [];
+
+	if (event === "paid") {
+		body.push(
+			"已经收到你的付款，订单确认到账。",
+			"",
+			"订单号：" + order.id,
+			"套餐：" + (order.planName || ""),
+			"实付：¥" + Number(order.amount || 0).toLocaleString("zh-CN"),
+			"",
+			"接下来我会把机器准备好，连接信息会再发一封邮件给你。",
+			"如果着急，也可以在订单页输入订单号自查。",
+		);
+	} else if (event === "refunded") {
+		body.push(
+			"订单已退款处理。",
+			"",
+			"订单号：" + order.id,
+			"退款金额：¥" + Number(order.refundAmount || order.amount || 0).toLocaleString("zh-CN"),
+			order.refundReason ? "原因：" + order.refundReason : "",
+			"",
+			"退款到账时间以支付宝为准，通常 T+1。",
+		);
+	} else {
+		return { sent: false, reason: "未知事件" };
+	}
+
+	body.push("", "有问题直接回复这封邮件，或者微信找我。", "", "— CatHe");
+
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				to: [order.email],
+				subject: (event === "paid" ? "已收到付款 · 订单 " : "已退款 · 订单 ") + order.id,
+				text: [head, "", ...body.filter((x) => x !== "")].join("\n"),
+			}),
+		});
+		if (!res.ok) {
+			console.log("mail: 状态通知失败", event, res.status);
+			return { sent: false, reason: "HTTP " + res.status };
+		}
+		return { sent: true };
+	} catch (error) {
+		console.log("mail: 状态通知异常", error instanceof Error ? error.message : String(error));
+		return { sent: false, reason: "网络异常" };
+	}
+}
+
+/**
  * 提醒客户本人：租期快到了。
  * 和给管理员的那封分开，用客户自己的话术，并带上续费入口。
  */
