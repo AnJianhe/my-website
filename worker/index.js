@@ -29,7 +29,7 @@ import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { escalateAlerts } from "./rent/alert.js";
-import { releaseExpiredDevices, reconcileAssignments } from "./rent/lifecycle.js";
+import { releaseExpiredDevices } from "./rent/lifecycle.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
 
@@ -264,12 +264,8 @@ export async function scheduled(event, env, ctx) {
 			.then((r) => console.log("rent lifecycle:", JSON.stringify(r)))
 			.catch((e) => console.error("rent lifecycle failed:", e.message)),
 	);
-	// 抢占纠偏：KV 没有原子 CAS，可能有订单抢到同一台机器，这里按先来后到纠正
-	ctx.waitUntil(
-		reconcileAssignments(env)
-			.then((r) => console.log("rent reconcile:", JSON.stringify(r)))
-			.catch((e) => console.error("rent reconcile failed:", e.message)),
-	);
+	// 自动纠偏暂时停用：KV 列表截断及并发均可能导致误释放或修改有效订单。
+	// 冲突需人工核查；恢复自动操作前应使用支持原子事务的存储。
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
 	ctx.waitUntil(
 		notifyPendingOrders(env)
