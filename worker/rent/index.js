@@ -17,7 +17,7 @@ import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
-import { getStock, STOCK_SOURCES } from "./stock.js";
+import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
 const RECEIPT_PREFIX = "rcpt:";
@@ -456,7 +456,16 @@ async function handle(request, env) {
 	// 库存看板：实时算，空出时间一过自动变可租；展示走一分钟边缘缓存
 	if (path === "/stock" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		return cachedStock(request, () => getStock(kv, STOCK_SOURCES.STOCK));
+		return cachedStock(request, async () => {
+			try {
+				return await getStock(kv, STOCK_SOURCES.STOCK);
+			} catch {
+				// 列表额度用尽时退回最近快照，明确标成非实时，避免整页不可用。
+				const fallback = await getStockFromSnapshot(kv).catch(() => null);
+				if (fallback) return fallback;
+				throw new Error("stock unavailable");
+			}
+		});
 	}
 	// 优惠码预览：只回面额，不回使用次数等内部信息
 	if (path === "/promo" && request.method === "GET") {

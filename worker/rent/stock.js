@@ -43,22 +43,19 @@ async function listAll(kv, prefix, source) {
 	return out;
 }
 
-export async function getStock(kv, source) {
-	if (!STOCK_SOURCE_SET.has(source)) throw new TypeError("Invalid stock source");
-	const now = Date.now();
+/** 只按已解析好的记录算数字，供实时扫描和快照回退共用。 */
+function computeStock(fleet, orders, now) {
 	/** deviceId -> 空出时间（毫秒），0 表示没排期 */
 	const slots = new Map();
 
-	for (const r of await listAll(kv, FLEET_PREFIX, source)) {
-		const d = r.value;
+	for (const d of fleet) {
 		if (typeof d.deviceId !== "string" || !d.deviceId) continue;
 		const until = Number(d.occupiedUntil);
 		slots.set(d.deviceId, Number.isFinite(until) ? until : 0);
 	}
 
 	// 真实订单覆盖台账：同设备以订单到期时间为准；订单里有设备但台账没有的，也算一台
-	for (const r of await listAll(kv, ORDER_PREFIX, source)) {
-		const o = r.value;
+	for (const o of orders) {
 		if (!o || o.status !== "paid") continue;
 		if (!Number.isFinite(o.expiresAt) || o.expiresAt <= now) continue;
 		const deviceId = typeof o.deviceId === "string" && o.deviceId ? o.deviceId : "order:" + o.id;
@@ -83,4 +80,39 @@ export async function getStock(kv, source) {
 		nextFreeAt,
 		serverTime: now,
 	};
+}
+
+export async function getStock(kv, source) {
+	if (!STOCK_SOURCE_SET.has(source)) throw new TypeError("Invalid stock source");
+	return computeStock(await listAll(kv, FLEET_PREFIX, source), await listAll(kv, ORDER_PREFIX, source), Date.now());
+}
+
+/**
+ * KV 列表额度用尽时，从最近一份数据快照（bak:index → bak:<day>）估算库存。
+ * 只用两次 get，不碰 list；返回 stale:true 让界面能标明「不是实时」。
+ * 快照可能比现在旧，绝不能用它做「一定能租」的承诺。
+ */
+export async function getStockFromSnapshot(kv) {
+	const indexRaw = await kv.get("bak:index");
+	if (!indexRaw) return null;
+	let index;
+	try { index = JSON.parse(indexRaw); } catch { return null; }
+	const latest = Array.isArray(index) ? index.find((x) => x && typeof x.day === "string") : null;
+	if (!latest) return null;
+	const raw = await kv.get("bak:" + latest.day);
+	if (!raw) return null;
+	let snap;
+	try { snap = JSON.parse(raw); } catch { return null; }
+	if (!snap || !Array.isArray(snap.entries)) return null;
+	const fleet = [];
+	const orders = [];
+	for (const entry of snap.entries) {
+		if (!entry || typeof entry.key !== "string" || typeof entry.value !== "string") continue;
+		let value;
+		try { value = JSON.parse(entry.value); } catch { continue; }
+		if (!value || typeof value !== "object") continue;
+		if (entry.key.startsWith(FLEET_PREFIX)) fleet.push(value);
+		else if (entry.key.startsWith(ORDER_PREFIX)) orders.push(value);
+	}
+	return { ...computeStock(fleet, orders, Date.now()), stale: true, snapshotDay: latest.day, snapshotAt: Number(latest.createdAt) || 0 };
 }
