@@ -2214,7 +2214,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
 
                     return '<tr><td>' + escape(d.deviceId) + risk + '<br>' + idleText + '</td>'
                         + '<td>' + escape([d.label, d.model, d.serial, d.note].filter(Boolean).join(' / ') || '—') + payback + usage + '</td>'
-                        + '<td><span class="dev-live ' + (d.online === 'online' ? 'on' : 'off') + '"></span>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + live + faultTag + '</td>'
+                        + '<td><span class="dev-live ' + (d.online === 'online' ? 'on' : 'off') + '"></span>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + (d.agentVersion ? '<br>代理 v' + escape(d.agentVersion) : '<br>代理版本未知') + live + faultTag + '</td>'
                         + '<td>' + escape(o?.name || '—') + '</td>'
                         + '<td>' + escape(date(o?.deliveredAt)) + '</td>'
                         + '<td>' + escape(date(o?.expiresAt)) + '</td>'
