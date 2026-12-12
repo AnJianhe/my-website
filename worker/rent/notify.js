@@ -71,10 +71,6 @@ export async function notifyNewOrder(env, ctx, order) {
 }
 
 /**
- * 到期前 3 天提醒。每个订单只提醒一次（不是每天提醒）。
- * 由 worker/index.js 的 scheduled() 每 4 小时跑一次。
- */
-/**
  * 给客户发「已就绪」邮件。
  *
  * Cloudflare Workers 免费版的 EMAIL 绑定只能发到自己已验证的邮箱，
@@ -200,14 +196,14 @@ export async function sendCustomerStatus(env, order, event) {
  * 提醒客户本人：租期快到了。
  * 和给管理员的那封分开，用客户自己的话术，并带上续费入口。
  */
-export async function sendCustomerExpiryReminder(env, order) {
+export async function sendCustomerExpiryReminder(env, order, days = 3) {
 	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
 	if (!env.RESEND_API_KEY) return { sent: false, reason: "未配置发信服务" };
 	const renewUrl = "https://mycathe.com/rent/?renew=" + encodeURIComponent(order.id);
 	const lines = [
 		(order.name || "") + " 你好，",
 		"",
-		"你的 Mac mini 租期还有不到 3 天到期。",
+		"你的 Mac mini 租期将在 " + days + " 天内到期。",
 		"",
 		"订单号：" + order.id,
 		"套餐：" + (order.planName || ""),
@@ -229,7 +225,7 @@ export async function sendCustomerExpiryReminder(env, order) {
 				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
 				reply_to: TO_ADDRESS,
 				to: [order.email],
-				subject: "租期还有 3 天到期 · 订单 " + order.id,
+				subject: "租期将在 " + days + " 天内到期 · 订单 " + order.id,
 				text: lines.join("\n"),
 			}),
 		});
@@ -296,7 +292,7 @@ export async function notifyPendingOrders(env) {
 
 export async function notifyExpiringOrders(env) {
 	const kv = env.KV || env.STATS;
-	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
+	if (!kv) return { checked: 0, sent: 0 };
 	const now = Date.now();
 	let sent = 0, checked = 0;
 	try {
@@ -308,7 +304,7 @@ export async function notifyExpiringOrders(env) {
 				if (!value) continue;
 				let order;
 				try { order = JSON.parse(value); } catch { continue; }
-				if (!order || order.status !== "paid") continue;
+				if (!order || !order.id || order.status !== "paid") continue;
 				if (!Number.isFinite(order.expiresAt) || order.expiresAt <= now) continue;
 				// 7 / 3 / 1 天三档提醒：取已经跨过的最小那一档，每档只发一次
 				const daysLeft = Math.ceil((order.expiresAt - now) / 86400000);
@@ -316,30 +312,42 @@ export async function notifyExpiringOrders(env) {
 				if (hit === undefined) continue;
 				checked++;
 				const marker = "nt:exp" + hit + ":" + order.id;
-				if (await kv.get(marker)) continue;
-				const urgency = hit <= 1 ? "明天到期" : hit <= 3 ? "3 天内到期" : "7 天内到期";
-				const ok = await send(env, urgency + "：" + order.name + " · " + order.planName, [
-					"这台机器的租期" + (hit <= 1 ? "明天就到期了。" : "还有 " + daysLeft + " 天到期。"),
-					"",
-					"订单号：" + order.id,
-					"客户：" + order.name,
-					"联系方式：" + order.contact,
-					"邮箱：" + (order.email || "（未填）"),
-					"租期：" + order.planName,
-					"到期时间：" + beijingTime(order.expiresAt),
-					"设备号：" + (order.deviceId || "（未绑定）"),
-					"",
-					hit <= 1
-						? "今天必须联系客户：续费还是收回机器。不续费按协议清空数据。"
-						: "到期前联系客户确认是否续费。不续费按协议清空数据。",
-					"到 /rent/admin/ 处理。",
-				]);
-				if (ok) {
-					await kv.put(marker, "1", { expirationTtl: 60 * 60 * 24 * 90 });
-					sent++;
+				const customerMarker = marker + ":customer";
+				const urgency = hit + " 天内到期";
+				try {
+					if (!await kv.get(marker)) {
+						const ok = await send(env, urgency + "：" + order.name + " · " + order.planName, [
+							"这台机器的租期将在 " + hit + " 天内到期。",
+							"",
+							"订单号：" + order.id,
+							"客户：" + order.name,
+							"联系方式：" + order.contact,
+							"邮箱：" + (order.email || "（未填）"),
+							"租期：" + order.planName,
+							"到期时间：" + beijingTime(order.expiresAt),
+							"设备号：" + (order.deviceId || "（未绑定）"),
+							"",
+							hit <= 1
+								? "今天必须联系客户：续费还是收回机器。不续费按协议清空数据。"
+								: "到期前联系客户确认是否续费。不续费按协议清空数据。",
+							"到 /rent/admin/ 处理。",
+						]);
+						if (ok) {
+							await kv.put(marker, "1", { expirationTtl: 60 * 60 * 24 * 90 });
+							sent++;
+						}
+					}
+				} catch (error) {
+					console.log("notify: 管理员到期提醒异常", error instanceof Error ? error.message : String(error));
 				}
-				// 同时提醒客户本人（没邮箱或不续费就跳过）
-				await sendCustomerExpiryReminder(env, order);
+				try {
+					if (!await kv.get(customerMarker)) {
+						const result = await sendCustomerExpiryReminder(env, order, hit);
+						if (result.sent) await kv.put(customerMarker, "1", { expirationTtl: 60 * 60 * 24 * 90 });
+					}
+				} catch (error) {
+					console.log("notify: 客户到期提醒异常", error instanceof Error ? error.message : String(error));
+				}
 			}
 			if (listed.list_complete) break;
 			if (!listed.cursor || listed.cursor === cursor) break;
