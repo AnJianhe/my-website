@@ -94,7 +94,7 @@ async function route(request, env, ctx) {
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
-			if (!["/rent/api/order", "/rent/api/order/find", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report", "/rent/api/device/delivery", "/rent/api/backup/create", "/rent/api/backup/upload", "/rent/api/backup/status", "/rent/api/backup/download", "/rent/api/order/request"].includes(path)) {
+			if (!["/rent/api/order", "/rent/api/order/find", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report", "/rent/api/device/delivery", "/rent/api/backup/create", "/rent/api/backup/upload", "/rent/api/backup/status", "/rent/api/backup/download", "/rent/api/order/request", "/rent/api/order/paid-claim"].includes(path)) {
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";

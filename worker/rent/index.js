@@ -489,6 +489,34 @@ async function handle(request, env) {
 		else await job;
 		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt, stockUnverified: stock.stale === true });
 	}
+	// 客户说「我已付款」：只做提醒，不改订单状态（是否到账必须人工核对）
+	if (path === "/order/paid-claim" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		if (!body || typeof body !== "object") return json({ ok: false, error: "请求格式错误" }, 400);
+		const no = String(body.no || "").trim().toLowerCase();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		const order = await getOrder(kv, no);
+		if (!order || order.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
+		if (order.status === "paid") return json({ ok: true, alreadyPaid: true, message: "这单已经确认到账了，不用重复提交。" });
+		const now = Date.now();
+		// 同一单 10 分钟内只提醒一次，避免客户连点刷屏
+		if (Number.isFinite(order.paidClaimedAt) && now - order.paidClaimedAt < 10 * 60 * 1000) {
+			return json({ ok: true, duplicate: true, message: "已经收到你的付款提醒，我核对到账后会联系你。" });
+		}
+		order.paidClaimedAt = now;
+		order.paidClaimCount = (Number(order.paidClaimCount) || 0) + 1;
+		await putOrder(kv, order);
+		// 只发给管理员：金额和订单号，不带任何凭据或客户隐私
+		try {
+			await dispatchAlert(env, "P1", "[客户已付款] 订单 " + no, [
+				"客户点了我已付款，请核对到账",
+				"订单：" + no,
+				"金额：¥" + Number(order.amount || 0).toLocaleString("zh-CN") + (order.status === "reserved" ? "（预定单）" : ""),
+			]);
+		} catch { /* 告警失败不影响客户看到的提示 */ }
+		return json({ ok: true, message: "已通知客服，核对到账后会尽快联系你确认交付。" });
+	}
 	// 付款截图：客户扫码付完款，把截图传上来，后台核对
 	if (path === "/receipt" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);

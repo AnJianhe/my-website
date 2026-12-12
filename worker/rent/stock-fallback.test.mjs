@@ -56,7 +56,7 @@ test("stock display still reports failure when neither live nor snapshot data ex
 	assert.equal(response.status, 503);
 });
 
-test("order creation degrades to reserved instead of failing when listing is unavailable", async (t) => {
+test("列表不可用时按快照库存下单，并标记库存未核实", async (t) => {
 	t.mock.method(console, "log", () => {});
 	delete globalThis.caches;
 	const kv = brokenListKv();
@@ -69,8 +69,10 @@ test("order creation degrades to reserved instead of failing when listing is una
 	assert.equal(response.status, 200);
 	const body = await response.json();
 	assert.equal(body.ok, true);
-	assert.equal(body.reserved, true, "无法确认库存时必须走预定，而不是承诺可租");
+	// 快照里还有 1 台空闲，就按可租下单；订单上标记 stockUnverified 供后台核对。
+	assert.equal(body.reserved, false, "快照显示还有空机时不该按售罄处理");
+	assert.equal(body.stockUnverified, true);
 	const stored = JSON.parse(kv.records.get("ord:" + body.orderNo));
 	assert.equal(stored.stockUnverified, true);
-	assert.equal(stored.status, "reserved");
+	assert.equal(stored.status, "pending");
 });
