@@ -4,6 +4,7 @@ import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
+import { loadDevices, rememberDevice } from "./dev-index.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 /**
@@ -15,10 +16,11 @@ async function autoDeliver(kv, order) {
 	if (order.deviceId) return null;
 	const months = order.plan === "custom" ? NaN : Number(order.months);
 	if (!Number.isInteger(months) || months < 1 || months > 36) return null;
-	const devs = await list(kv, "dev:", "http.rent.admin.auto-deliver");
+	// 走设备索引：1 次读索引 + 每台 1 次 get，不依赖 KV 列表（额度用尽也能自动分配）
+	const devs = await loadDevices(kv, () => list(kv, "dev:", "http.rent.admin.auto-deliver"));
 	const free = devs.find((r) => r.value && typeof r.value === "object" && r.value.tokenHash && !r.value.orderId);
 	if (!free) return null;
-	const deviceId = free.key.slice(4);
+	const deviceId = free.deviceId;
 	const now = Date.now();
 	const expiresAt = addMonths(now, months);
 	if (expiresAt === null) return null;
@@ -437,6 +439,7 @@ export async function handleRentAdmin(request, env) {
 			const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
 			history.push({ orderId, name: target.name || "", at: now });
 			await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId, claimedAt: now, assignments: history }));
+			await rememberDevice(kv, deviceId);
 			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, notice: NOTICE });
 		}		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
 		if (path === "delivery-mail") {
@@ -494,6 +497,8 @@ export async function handleRentAdmin(request, env) {
 			const tokenHash = [...new Uint8Array(hashBuf)].map((v) => v.toString(16).padStart(2, "0")).join("");
 			// orderId 为空表示这台机器现在空闲
 			await kv.put("dev:" + deviceId, JSON.stringify({ tokenHash, orderId: existing ? existing.orderId || "" : "" }));
+			// 记进设备索引，自动分配时不必再列 KV
+			await rememberDevice(kv, deviceId);
 			return json({ ok: true, deviceId, deviceToken, notice: NOTICE });
 		}
 		if (path === "device") {
