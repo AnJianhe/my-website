@@ -115,6 +115,7 @@ export async function sendCustomerMail(env, order) {
 			},
 			body: JSON.stringify({
 				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				reply_to: TO_ADDRESS,
 				to: [order.email],
 				subject: "你的 Mac mini 已就绪 · 订单 " + order.id,
 				text: lines.join("\n"),
@@ -158,13 +159,13 @@ export async function sendCustomerStatus(env, order, event) {
 		);
 	} else if (event === "refunded") {
 		body.push(
-			"订单已退款处理。",
+			"我们已登记退款信息，实际退款进度请与我们确认。",
 			"",
 			"订单号：" + order.id,
 			"退款金额：¥" + Number(order.refundAmount || order.amount || 0).toLocaleString("zh-CN"),
 			order.refundReason ? "原因：" + order.refundReason : "",
 			"",
-			"退款到账时间以支付宝为准，通常 T+1。",
+			"退款是否到账及到账时间以实际支付渠道处理结果为准。",
 		);
 	} else {
 		return { sent: false, reason: "未知事件" };
@@ -178,8 +179,9 @@ export async function sendCustomerStatus(env, order, event) {
 			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
 			body: JSON.stringify({
 				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				reply_to: TO_ADDRESS,
 				to: [order.email],
-				subject: (event === "paid" ? "已收到付款 · 订单 " : "已退款 · 订单 ") + order.id,
+				subject: (event === "paid" ? "已收到付款 · 订单 " : "退款信息已登记 · 订单 ") + order.id,
 				text: [head, "", ...body.filter((x) => x !== "")].join("\n"),
 			}),
 		});
@@ -225,6 +227,7 @@ export async function sendCustomerExpiryReminder(env, order) {
 			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
 			body: JSON.stringify({
 				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				reply_to: TO_ADDRESS,
 				to: [order.email],
 				subject: "租期还有 3 天到期 · 订单 " + order.id,
 				text: lines.join("\n"),
