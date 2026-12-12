@@ -83,3 +83,47 @@ test("invalid JSON and cursor fail closed; authorization remains enforced", asyn
 	assert.equal((await request(unauthorized, "orders", "")).status, 401);
 	assert.equal(unauthorized.calls.length, 0);
 });
+
+
+test("device telemetry is merged with strict nested allowlists and UI status", async () => {
+	const now = Date.now();
+	const secret = "secret-marker";
+	const entries = [
+		["rent:inventory:deviceA", JSON.stringify({ deviceId: "wrong", label: "mini", cost: 100, token: secret, uuPass: secret, faults: [{ at: 1, note: "repair", resolved: true, password: secret }] })],
+		["dev:deviceA", JSON.stringify({ orderId: "order1", tokenHash: secret, uuCode: secret, lastSeenAt: now - 1000, metrics: { at: now, cpu: 23, mem: 42, netTx: 10, procs: [secret], token: secret }, risk: { level: "P0", detail: [secret] } })],
+		["dev:deviceB", JSON.stringify({ lastSeenAt: now - 16 * 60 * 1000, metrics: { cpu: 9 } })],
+		["dev:deviceC", JSON.stringify({ lastSeenAt: now + 86400000, metrics: { cpu: 3 } })],
+		["rent:inventory:deviceD", JSON.stringify({ label: "only inventory" })],
+	];
+	const response = await request(mockKv(entries, 2), "devices");
+	const result = await response.json();
+	assert.equal(response.status, 200);
+	assert.ok(!JSON.stringify(result).includes(secret));
+	const devices = Object.fromEntries(result.devices.map((d) => [d.deviceId, d]));
+	assert.equal(devices.deviceA.online, "online");
+	assert.equal(devices.deviceA.lastSeenAt, now - 1000);
+	assert.equal(devices.deviceA.lastHeartbeatAt, now - 1000);
+	assert.deepEqual(devices.deviceA.metrics, { at: now, cpu: 23, mem: 42, netTx: 10 });
+	assert.deepEqual(devices.deviceA.risk, { level: "P0" });
+	assert.deepEqual(devices.deviceA.faults, [{ at: 1, note: "repair", resolved: true }]);
+	assert.equal(devices.deviceB.online, "offline");
+	assert.equal(devices.deviceC.online, "unknown");
+	assert.equal(devices.deviceD.online, "unknown");
+	assert.equal(devices.deviceD.label, "only inventory");
+});
+
+test("device online boundary and invalid timestamps", async () => {
+	const now = Date.now();
+	const entries = [
+		["dev:before", JSON.stringify({ lastSeenAt: now - 15 * 60000 + 10000 })],
+		["dev:after", JSON.stringify({ lastSeenAt: now - 15 * 60000 - 10000 })],
+		["dev:invalid", JSON.stringify({ lastSeenAt: "not-a-time" })],
+		["dev:legacy", "legacy-raw"],
+	];
+	const { devices } = await (await request(mockKv(entries), "devices")).json();
+	const byId = Object.fromEntries(devices.map((d) => [d.deviceId, d]));
+	assert.equal(byId.before.online, "online");
+	assert.equal(byId.after.online, "offline");
+	assert.equal(byId.invalid.online, "unknown");
+	assert.equal(byId.legacy.online, "unknown");
+});
