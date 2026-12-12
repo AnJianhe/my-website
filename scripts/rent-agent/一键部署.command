@@ -10,8 +10,8 @@ AGENT="$HERE/rent-agent.sh"
 
 fail() { printf '\n%s\n' "$1"; exit 1; }
 printf 'Mac mini 上报代理部署\n当前账户：%s\n安装目录：%s\n\n' "$(whoami)" "$DEST"
-printf '%s\n' '此脚本会采集设备运行指标及进程名，并尝试读取和上报 UU 设备码、验证码。'
-printf '%s\n' '请先确认已告知使用者；设备 token 和 UU 凭据不要发到聊天或放在 U 盘。'
+printf '%s\n' '此脚本只采集并上报设备运行指标及进程名，不读取也不上报 UU 设备码或验证码。'
+printf '%s\n' '请先确认已告知使用者；设备 token 不要发到聊天或放在 U 盘。'
 [[ -f "$AGENT" ]] || fail '找不到同文件夹中的 rent-agent.sh。'
 command -v jq >/dev/null 2>&1 || fail '缺少 jq。请先安装 Homebrew 和 jq（brew install jq），然后重新运行。本脚本不会自动安装依赖。'
 command -v python3 >/dev/null 2>&1 || fail '缺少 python3（用于安全生成 launchd 配置），请安装后重试。'
@@ -48,12 +48,12 @@ chmod 700 "$DEST/rent-agent.sh"
 printf 'RENT_DEVICE_ID=%s\nRENT_DEVICE_TOKEN=%s\nRENT_API_BASE=https://mycathe.com\n' "$DEVICE_ID" "$DEVICE_TOKEN" > "$DEST/rent-agent.env"
 chmod 600 "$DEST/rent-agent.env"
 unset DEVICE_TOKEN
-printf '\n进行本机试运行；输出可能包含 UU 凭据，因此不会在屏幕上显示。\n'
+printf '\n进行本机试运行；只会采集指标，不会发送请求。\n'
 if ! /bin/bash "$DEST/rent-agent.sh" --dry-run >/dev/null; then
   fail '本机试运行失败。配置已保存，未启用定时任务。请联系维护者排查；不要发送配置文件。'
 fi
-printf '%s\n' '本机试运行结束。此结果不证明 UU 凭据被读到，也不证明服务器能接收。'
-printf '\n是否启用每 5 分钟上报？启用后会立即向 mycathe.com 发送设备数据及可能读取到的 UU 凭据。输入 y 确认：'
+printf '%s\n' '本机试运行结束。此结果不证明服务器能接收上报。'
+printf '\n是否启用每 5 分钟上报？启用后会立即向 mycathe.com 发送设备运行指标和进程名。输入 y 确认：'
 IFS= read -r ANSWER
 [[ "$ANSWER" == y || "$ANSWER" == Y ]] || { printf '%s\n' '未启用定时上报；本地配置保留。'; exit 0; }
 mkdir -p "$HOME/Library/LaunchAgents"
