@@ -1747,7 +1747,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             if (!box) return;
             const now = Date.now();
             const real = orders.filter((o) => o.isTest !== true);
-            const paid = real.filter((o) => o.status === 'paid' && o.paidAt);
+            // 退款不会抹去原始到账；退款金额在退款月份单独扣除。
+            const paid = real.filter((o) => (o.status === 'paid' || o.status === 'refunded') && o.paidAt);
             const refunded = real.filter((o) => o.status === 'refunded' && o.refundedAt);
             const money = (n) => '¥' + Math.round(Number(n || 0)).toLocaleString('zh-CN');
             const monthKey = (ts) => {
