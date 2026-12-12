@@ -526,6 +526,11 @@ async function handle(request, env) {
 		if (!/^[a-f0-9]{16}$/.test(orderNo)) return json({ ok: false, error: "订单号格式不对" }, 400);
 		const order = await getOrder(kv, orderNo);
 		if (!order || order.id !== orderNo) return json({ ok: false, error: "没有这个订单" }, 404);
+		// 只认「订单号 + 下单邮箱」：否则知道订单号的人就能覆盖别人的付款截图（这是付款证据）。
+		const email = String(body.email || "").trim().toLowerCase();
+		const orderEmail = String(order.email || "").trim().toLowerCase();
+		if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "请填写下单时用的邮箱" }, 400);
+		if (!orderEmail || email !== orderEmail) return json({ ok: false, error: "邮箱和下单时填的不一致，请核对后再传" }, 403);
 		const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl : "";
 		const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
 		if (!m) return json({ ok: false, error: "请上传 JPG / PNG / WebP 格式的截图" }, 400);
