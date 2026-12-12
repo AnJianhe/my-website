@@ -9,6 +9,7 @@
  *
  * 运行时页面意味着：新增文章不需要重新构建。
  */
+import { isFourHourSlot } from "./cron-timing.js";
 import { getStatsSummary, handleStats, trackVisit } from "./stats.js";
 import {
 	currentUser,
@@ -248,8 +249,7 @@ export async function scheduled(event, env, ctx) {
 	);
 
 	// —— 每 4 小时才跑的重活 ——
-	const hour = new Date(Date.now() + 8 * 3600000).getUTCHours(); // 北京时间整点
-	if (hour % 4 !== 0) return;
+	if (!isFourHourSlot(event.scheduledTime)) return;
 
 	ctx.waitUntil(
 		syncPostsToGitHub(env)
