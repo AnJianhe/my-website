@@ -26,6 +26,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         </div>
                     </header>
 
+                    <!-- 额度用尽时订单/设备列表会加载失败，这条路径只读单条订单，能继续交付 -->
+                    <section id="quick-ops" class="admin-block" aria-labelledby="admin-h-quick">
+                        <div class="admin-block-head">
+                            <h2 id="admin-h-quick" class="admin-block-title">按订单号操作</h2>
+                        </div>
+                        <p class="text-xs text-75 mb-2">列表加载失败（KV 列表额度用尽）时用这里：只读这一单，不走列表。</p>
+                        <div class="flex flex-wrap gap-2 items-center">
+                            <input id="qo-order" class="input" placeholder="16 位订单号" maxlength="16" style="max-width:220px" />
+                            <button id="qo-view" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">查看</button>
+                            <button id="qo-deliver" type="button" class="admin-btn admin-btn--primary admin-btn--sm">发起交付</button>
+                            <button id="qo-fail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">标记交付失败</button>
+                            <button id="qo-mail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">重发凭据邮件</button>
+                        </div>
+                        <pre id="qo-out" class="text-xs mt-2" style="white-space:pre-wrap;margin:0"></pre>
+                    </section>
+
                     <div id="rent-content" class="hidden">
                         <div id="rent-alerts"></div>
                         <div id="rent-device-alerts"></div>
@@ -2823,6 +2839,66 @@ import RentLayout from "@/layouts/RentLayout.astro";
             try { await api('device', {deviceId:deviceId.trim(), label}); await load(); }
             catch (error) { status.textContent = '保存未确认：' + error.message; }
         });
+        // ---- 按订单号操作：列表加载不出来时的兜底路径 ----
+        // 这些接口只读/写这一单（kv.get("ord:"+id)），不碰 KV 列表，所以额度用尽也能用。
+        const qoOrder = el('qo-order');
+        const qoOut = el('qo-out');
+        const qoSay = (text) => { if (qoOut) qoOut.textContent = text; };
+        const qoId = () => {
+            const id = (qoOrder && qoOrder.value ? qoOrder.value : '').trim().toLowerCase();
+            if (!/^[a-f0-9]{16}$/.test(id)) { qoSay('订单号是 16 位小写十六进制。'); return ''; }
+            return id;
+        };
+        async function qoRun(path, body, label) {
+            const id = qoId();
+            if (!id) return;
+            qoSay(label + '…');
+            try {
+                const result = await api(path, body || { orderId: id });
+                qoSay(label + '成功。' + (result && result.deliveryId ? '\n交付编号：' + result.deliveryId : ''));
+                await load();
+            } catch (error) {
+                qoSay(label + '失败：' + error.message);
+            }
+        }
+        el('qo-view')?.addEventListener('click', async () => {
+            const id = qoId();
+            if (!id) return;
+            qoSay('读取中…');
+            try {
+                const result = await api('export', { id });
+                const d = (result && result.data) || {};
+                qoSay([
+                    '订单号：' + id,
+                    '状态：' + (d.status || '?') + (d.isTest === true ? '（测试单）' : ''),
+                    '客户：' + (d.name || '—'),
+                    '邮箱：' + (d.email || '—'),
+                    '设备：' + (d.deviceId || '未绑定'),
+                    '交付状态：' + (d.deliveryState || '未发起'),
+                    '凭据：' + (d.uuCode ? '已写入（协助ID ' + d.uuCode + '，验证码已隐藏）' : '还没有'),
+                    '交付邮件：' + (d.deliveryMailState === 'sent' ? '已发送' : d.deliveryMailState === 'failed' ? '发送失败，可重发' : '未记录'),
+                    '到期：' + (d.expiresAt ? date(d.expiresAt) : '—'),
+                ].join('\n'));
+            } catch (error) {
+                qoSay('读取失败：' + error.message);
+            }
+        });
+        el('qo-deliver')?.addEventListener('click', async () => {
+            if (!confirm('发起交付？Mac 代理会在下次心跳刷新 UU 验证码，并把协助 ID 和验证码发到客户邮箱。旧验证码立即失效。')) return;
+            await qoRun('delivery-start', null, '发起交付');
+        });
+        el('qo-fail')?.addEventListener('click', async () => {
+            const reason = prompt('标记交付失败的原因（可留空）', '');
+            if (reason === null) return;
+            const id = qoId();
+            if (!id) return;
+            await qoRun('delivery-fail', { orderId: id, reason: reason.trim() }, '标记交付失败');
+        });
+        el('qo-mail')?.addEventListener('click', async () => {
+            if (!confirm('把这一单已有的协助 ID 和验证码重新发到客户邮箱？不会刷新验证码。')) return;
+            await qoRun('delivery-mail', null, '重发凭据邮件');
+        });
+
         await load();
     }
 
