@@ -200,7 +200,7 @@ const rateText = RATE.toFixed(2);
                             class="input input--mono" />
                     </div>
                     <div class="field">
-                        <label class="label" for="lookupEmail">下单时填的邮箱<span class="label-soft">（看凭据要填）</span></label>
+                        <label class="label" for="lookupEmail">下单时填的邮箱<span class="label-soft">（自助服务需要）</span></label>
                         <input id="lookupEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
                     </div>
                     <button id="lookupBtn" type="button" class="btn btn-outline row-cta">查询订单</button>
@@ -2146,15 +2146,8 @@ const rateText = RATE.toFixed(2);
             function renderCredential(d) {
                 var box = document.getElementById("lkCredential");
                 if (!box) return;
-                if (d.uuCode) {
-                    box.innerHTML = '<p class="text-sm font-semibold text-amber-600 mb-2">连接凭据</p>'
-                        + '<div class="text-sm">UU 设备码：<span class="font-mono font-bold text-90">' + d.uuCode + '</span></div>'
-                        + '<div class="text-sm">验证码：<span class="font-mono font-bold text-90">' + (d.uuPass || '—') + '</span></div>'
-                        + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">打开 UU 远程 → 远程协助 → 开始协助，填设备码和验证码即可连接。这组信息只给你自己用，不要转发给别人。</p>';
-                    box.classList.remove("hidden");
-                } else if (d.paid && d.hasCredential) {
-                    box.innerHTML = '<p class="text-sm text-amber-600 leading-relaxed">这台机器的连接凭据已经生成了。' +
-                        '在上面「下单时填的邮箱」里填入你的邮箱，再查一次就能看到。</p>';
+                if (d.paid && d.hasCredential) {
+                    box.textContent = "连接凭据已生成。为保护设备安全，请联系客服核验身份后获取。";
                     box.classList.remove("hidden");
                 } else {
                     box.classList.add("hidden");

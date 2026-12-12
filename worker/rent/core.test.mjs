@@ -120,8 +120,8 @@ test("订单查询返回进度条需要的字段，但邮箱不对不返回连�
 	assert.ok(wrong.deliveredAt > 0);
 
 	const right = await (await req(env, "/order?no=" + orderNo + "&email=test@example.com")).json();
-	assert.equal(right.uuCode, "CODE123", "邮箱匹配才返回设备码");
-	assert.equal(right.uuPass, "PASS456");
+	assert.equal(right.uuCode, undefined, "邮箱匹配也不能证明邮箱所有权，不应返回设备码");
+	assert.equal(right.uuPass, undefined, "公开接口不应返回验证码");
 });
 
 test("邮箱找回订单只回摘要，不回凭据，且邮箱不对时返回空列表", async () => {

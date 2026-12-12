@@ -335,9 +335,6 @@ async function handle(request, env) {
 		const o = await getOrder(kv, no);
 		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
 		const stock = await getStock(kv);
-		// 只有邮箱对得上才返回连接凭据，避免订单号泄露就能连机器
-		const email = String(url.searchParams.get("email") || "").trim().toLowerCase();
-		const emailOk = email && o.email && email === String(o.email).toLowerCase();
 		const payload = {
 			ok: true,
 			orderNo: o.id,
@@ -359,10 +356,8 @@ async function handle(request, env) {
 			deviceId: o.deviceId || "",
 			hasCredential: !!(o.uuCode || o.uuPass),
 		};
-		if (emailOk && o.uuCode) {
-			payload.uuCode = o.uuCode;
-			payload.uuPass = o.uuPass || "";
-		}
+		// 仅知道邮箱不能证明邮箱所有权，远程连接凭据不通过公开接口返回。
+		// 客户可联系客服获取，待引入可靠的邮箱所有权验证后再恢复自助查询。
 		return json(payload);
 	}
 	// 用邮箱找回订单号（只回订单摘要，不回凭据）
