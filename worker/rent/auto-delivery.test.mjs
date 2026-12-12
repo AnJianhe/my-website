@@ -45,26 +45,31 @@ function seedPaidPendingOrder(kv) {
 	kv.data.set("dev:" + DEVICE, JSON.stringify({ tokenHash: "fixed-hash", orderId: "" }));
 }
 
-test("确认到账：自动分配后立刻发起交付，不需要再点", async (t) => {
+test("确认到账：记录付款但不自动分配或发起交付", async (t) => {
 	t.mock.method(console, "log", () => {});
-	t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
+	const mails = [];
+	t.mock.method(globalThis, "fetch", async (_url, init) => { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); });
 	const e = env();
 	seedPaidPendingOrder(e.KV);
-	e.KV.list = async () => { throw new Error("list quota"); };
+	const beforeDevice = e.KV.data.get("dev:" + DEVICE);
 	const res = await post(e, "paid", { id: ORDER, status: "paid" });
 	const body = await res.json();
 	assert.equal(res.status, 200, JSON.stringify(body));
-	assert.equal(body.autoDelivered, true);
-	assert.equal(body.deliveryStarted, true, "分配成功后应自动进入交付");
-
+	assert.equal(body.manualActionRequired, true);
+	assert.match(body.message, /待人工处理/);
+	assert.equal(body.autoDelivered, false);
+	assert.equal(body.deliveryStarted, false);
 	const order = JSON.parse(e.KV.data.get("ord:" + ORDER));
-	assert.equal(order.deliveryState, "pending");
-	assert.ok(/^[a-f0-9]{16}$/.test(order.deliveryId));
-	const task = JSON.parse(e.KV.data.get("dly:" + DEVICE));
-	assert.equal(task.state, "pending");
-	assert.equal(task.orderId, ORDER);
+	assert.equal(order.status, "paid");
+	assert.ok(order.paidAt > 0);
+	assert.equal(order.deviceId, "");
+	assert.equal(order.deliveryState, undefined);
+	assert.equal(e.KV.data.get("dev:" + DEVICE), beforeDevice);
+	assert.equal(e.KV.data.has("dly:" + DEVICE), false);
+	assert.equal(mails.length, 1);
+	assert.doesNotMatch(mails[0].subject, /交付信息/);
+	assert.match(mails[0].text, /确认到账/);
 });
-
 test("手动绑定设备后同样自动发起交付", async (t) => {
 	t.mock.method(console, "log", () => {});
 	t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));

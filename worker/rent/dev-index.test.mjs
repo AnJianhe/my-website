@@ -71,7 +71,7 @@ test("设备索引：索引为空时回退 list 并重建索引", async () => {
 	assert.deepEqual(JSON.parse(kv.data.get("dev:index")).sort(), ["mac601", "mac602"]);
 });
 
-test("确认到账：列表不可用时仍能靠索引自动分配空闲设备", async (t) => {
+test("确认到账：列表不可用时仍记录付款并待人工处理", async (t) => {
 	t.mock.method(console, "log", () => {});
 	t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
 	const e = env();
@@ -87,11 +87,11 @@ test("确认到账：列表不可用时仍能靠索引自动分配空闲设备",
 	const res = await post(e, "paid", { id: ORDER, status: "paid" });
 	const body = await res.json();
 	assert.equal(res.status, 200, JSON.stringify(body));
-	assert.equal(body.autoDelivered, true, "应该自动分配成功");
-	assert.equal(body.deviceId, "mac601");
+	assert.equal(body.autoDelivered, false);
+	assert.equal(body.manualActionRequired, true);
 	const order = JSON.parse(e.KV.data.get("ord:" + ORDER));
-	assert.equal(order.deviceId, "mac601");
-	assert.equal(order.deviceTokenHash, "fixed-hash");
+	assert.equal(order.deviceId, "");
+	assert.equal(order.deviceTokenHash, undefined);
 	const device = JSON.parse(e.KV.data.get("dev:mac601"));
-	assert.equal(device.orderId, ORDER);
+	assert.equal(device.orderId, "");
 });
