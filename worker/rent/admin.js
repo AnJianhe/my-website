@@ -3,6 +3,7 @@ import { listKv } from "../kv-list.js";
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
 import { sendCustomerMail, sendCustomerStatus } from "./notify.js";
+import { failDelivery, startDelivery } from "./delivery.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 /**
@@ -385,6 +386,26 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 交付编排：管理员发起一次交付（刷新 UU 验证码），设备心跳会领取待办。
+		// 只写交付编号和状态，不写明文验证码；重复发起由 startDelivery 拒绝。
+		if (path === "delivery-start") {
+			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+			if (!idOk(orderId)) return fail("缺少有效订单号");
+			const result = await startDelivery(kv, orderId);
+			if (!result.ok) return fail(result.error, result.status);
+			return json({ ok: true, deliveryId: result.deliveryId, orderId: result.orderId, deviceId: result.deviceId, notice: NOTICE });
+		}
+		// 交付失败：标记 failed 后可以重新发起。body 只需要 orderId 和 reason。
+		if (path === "delivery-fail") {
+			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+			if (!idOk(orderId)) return fail("缺少有效订单号");
+			const target = await read(kv, "ord:" + orderId);
+			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
+			if (!deviceOk(target.deviceId) || !idOk(target.deliveryId)) return fail("这单还没有进行中的交付", 409);
+			const result = await failDelivery(kv, target.deviceId, target.deliveryId, body.reason);
+			if (!result.ok) return fail(result.error, result.status);
+			return json({ ok: true, deliveryId: result.deliveryId, orderId: result.orderId, deviceId: result.deviceId, duplicate: result.duplicate === true, notice: NOTICE });
+		}
 		// 立即生成一份快照
 		if (path === "snapshot-now") {
 			const result = await makeSnapshot(env, "http.rent.admin.snapshot");

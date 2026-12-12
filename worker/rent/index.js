@@ -13,11 +13,12 @@ import { listKv } from "../kv-list.js";
 
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
+import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordMetrics } from "./monitor.js";
-import { notifyNewOrder } from "./notify.js";
+import { notifyNewOrder, sendDeliveryCodeMail } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
-import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
+import { getStock, STOCK_SOURCES } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
 const RECEIPT_PREFIX = "rcpt:";
@@ -233,6 +234,10 @@ async function handle(request, env) {
 		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
 			return json({ ok: false, error: "设备认证失败" }, 401);
 		}
+		// 交付待办：每次心跳顺手查一次（单次 KV get），只回交付编号和订单号。
+		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
+		const pendingDelivery = await takeDelivery(kv, deviceId);
+		const deliveryField = pendingDelivery ? { delivery: pendingDelivery } : {};
 		// UU 凭据（可选）
 		const code = String(body?.code || "").trim().slice(0, 64);
 		const pass = String(body?.pass || "").trim().slice(0, 64);
@@ -260,11 +265,42 @@ async function handle(request, env) {
 				}
 				console.log("alert: 已触发");
 			}
-			return json({ ok: true, risk, alert: alertSent });
+			return json({ ok: true, risk, alert: alertSent, ...deliveryField });
 		}
 
 		if (!code) return json({ ok: false, error: "缺少设备码或运行指标" }, 400);
-		return json({ ok: true, at: Date.now() });
+		return json({ ok: true, at: Date.now(), ...deliveryField });
+	}
+	// 设备回传交付结果：刷新完 UU 验证码后，把协助 ID 和验证码交上来，服务端转发给客户邮箱
+	if (path === "/device/delivery" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const body = await readJson(request);
+		const deviceId = String(body?.deviceId || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const raw = await kv.get(DEVICE_PREFIX + deviceId);
+		let rec;
+		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
+		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
+			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		const result = await completeDelivery(kv, deviceId, String(body?.deliveryId || "").trim(), {
+			assistId: body?.assistId,
+			code: body?.code,
+		});
+		if (!result.ok) return json({ ok: false, error: result.error }, result.status || 400);
+		// 发信失败不影响交付：凭据已经写进订单，后台能看到并人工补发。
+		// 重复提交同一份凭据不再重复发信，避免给客户刷邮件。
+		let mailed = false;
+		if (!result.duplicate) {
+			const mail = await sendDeliveryCodeMail(env, result.order, {
+				assistId: result.order.uuAssistId,
+				code: result.order.uuPass,
+			});
+			mailed = mail.sent === true;
+		}
+		return json({ ok: true, orderId: result.orderId, deliveryState: "done", duplicate: result.duplicate === true, mailed });
 	}
 	// 客户数据备份：创建任务（生成一次性密码）
 	if (path === "/backup/create" && request.method === "POST") {
@@ -456,16 +492,7 @@ async function handle(request, env) {
 	// 库存看板：实时算，空出时间一过自动变可租；展示走一分钟边缘缓存
 	if (path === "/stock" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		return cachedStock(request, async () => {
-			try {
-				return await getStock(kv, STOCK_SOURCES.STOCK);
-			} catch {
-				// 列表额度用尽时退回最近快照，明确标成非实时，避免整页不可用。
-				const fallback = await getStockFromSnapshot(kv).catch(() => null);
-				if (fallback) return fallback;
-				throw new Error("stock unavailable");
-			}
-		});
+		return cachedStock(request, () => getStock(kv, STOCK_SOURCES.STOCK));
 	}
 	// 优惠码预览：只回面额，不回使用次数等内部信息
 	if (path === "/promo" && request.method === "GET") {

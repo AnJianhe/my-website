@@ -94,12 +94,13 @@ async function route(request, env, ctx) {
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
-			if (!["/rent/api/order", "/rent/api/order/find", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report", "/rent/api/backup/create", "/rent/api/backup/upload", "/rent/api/backup/status", "/rent/api/backup/download", "/rent/api/order/request"].includes(path)) {
+			if (!["/rent/api/order", "/rent/api/order/find", "/rent/api/health", "/rent/api/promo", "/rent/api/stock", "/rent/api/receipt", "/rent/api/device/report", "/rent/api/device/delivery", "/rent/api/backup/create", "/rent/api/backup/upload", "/rent/api/backup/status", "/rent/api/backup/download", "/rent/api/order/request"].includes(path)) {
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
 			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
-			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, BACKUPS: env.BACKUPS, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
+			// RESEND_API_KEY / MAIL_FROM 只给设备交付回传接口发客户邮件用，不参与任何鉴权。
+			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, BACKUPS: env.BACKUPS, EMAIL: env.EMAIL, RESEND_API_KEY: env.RESEND_API_KEY, MAIL_FROM: env.MAIL_FROM, ctx, ADMIN_TOKEN: rentAdminToken });
 		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------

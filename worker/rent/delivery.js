@@ -1,0 +1,209 @@
+/**
+ * 交付编排。
+ *
+ * 背景：Mac 上有一个每 5 分钟心跳的代理（设备 token 认证）。每位新租客交付时，
+ * 需要刷新一次 UU 远程验证码（uuyc-cli assist id / reset-code），再把协助 ID
+ * 和验证码交给客户。客户身份通过下单邮箱（Resend 发送）证明可控。
+ *
+ * 一次交付的流程：
+ *   1. 管理员 POST delivery-start        → 写 dly:<设备号>（pending）+ 订单 deliveryState=pending
+ *   2. 设备心跳 GET 待办                 → 只回 deliveryId / orderId，不回任何验证码
+ *   3. 设备刷新 UU 验证码后 POST 回传     → 写订单 uuCode/uuPass/uuAssistId + deliveryState=done
+ *   4. 服务端把协助 ID 与验证码发到客户邮箱
+ * 失败时管理员 delivery-fail 标记 failed，可以重新发起。
+ *
+ * 存储（全部在 KV）：
+ *   dly:<设备号> -> { id, orderId, deviceId, state: "pending" | "done" | "failed", at, ... }
+ *   ord:<订单号> -> { ..., deliveryId, deliveryState, uuCode, uuPass, uuAssistId, deliveredCodeAt }
+ *
+ * KV 是最终一致存储，没有原子 CAS：这里的「拒绝重复交付」只能靠先读后写，
+ * 极端并发下仍有窗口。交付是管理员串行操作，接受这个限制；真要严格互斥得换 D1。
+ *
+ * 安全约定：
+ *   · dly: 记录里不写验证码，验证码只落在订单上（与现有 uuCode/uuPass 一致）；
+ *   · 任何函数都不打印验证码、协助 ID、邮箱；
+ *   · 所有写入前都校验订单状态与设备归属；
+ *   · 协助 ID / 验证码来自请求体，不接受 URL 参数。
+ */
+
+const DELIVERY_PREFIX = "dly:";
+const ORDER_PREFIX = "ord:";
+const DEVICE_PREFIX = "dev:";
+
+const ORDER_ID_RE = /^[a-f0-9]{16}$/;
+const DELIVERY_ID_RE = /^[a-f0-9]{16}$/;
+const DEVICE_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
+
+// 输入长度上限：UU 协助 ID 和验证码都是短码，超长直接拒绝，不往订单里写大字段。
+export const MAX_ASSIST_ID = 64;
+export const MAX_CODE = 64;
+export const MAX_REASON = 200;
+
+const ok = (data) => ({ ok: true, ...data });
+const fail = (error, status = 400) => ({ ok: false, error, status });
+
+function randomHex(bytes) {
+	const buf = new Uint8Array(bytes);
+	crypto.getRandomValues(buf);
+	return [...buf].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+
+async function readRecord(kv, key) {
+	const raw = await kv.get(key);
+	if (!raw) return null;
+	try {
+		const value = JSON.parse(raw);
+		return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+	} catch {
+		return null;
+	}
+}
+
+/** 去掉首尾空白；非字符串、空串或超过上限都返回 null（由调用方决定报什么错）。 */
+function cleanText(value, max) {
+	if (typeof value !== "string") return null;
+	const text = value.trim();
+	if (!text || text.length > max) return null;
+	return text;
+}
+
+/**
+ * 管理员发起交付。
+ *
+ * 要求订单已付款且已绑定设备，并确认设备当前归属这单；
+ * 同一台设备已有 pending 交付时拒绝，避免重复刷新验证码。
+ * 订单上只记 deliveryId / deliveryState，不写任何明文验证码。
+ */
+export async function startDelivery(kv, orderId) {
+	if (typeof orderId !== "string" || !ORDER_ID_RE.test(orderId)) return fail("订单号格式不对");
+	const order = await readRecord(kv, ORDER_PREFIX + orderId);
+	if (!order || order.id !== orderId) return fail("没有这个订单", 404);
+	if (order.status !== "paid") return fail("订单尚未付款，不能发起交付", 409);
+
+	const deviceId = typeof order.deviceId === "string" ? order.deviceId : "";
+	if (!DEVICE_ID_RE.test(deviceId)) return fail("订单还没有绑定设备，不能发起交付", 409);
+
+	// 设备归属：dev:<设备号>.orderId 必须指向这一单，避免把待办写到别人的机器上。
+	const device = await readRecord(kv, DEVICE_PREFIX + deviceId);
+	if (!device || device.orderId !== orderId) return fail("设备归属校验失败，请人工核对", 409);
+
+	const current = await readRecord(kv, DELIVERY_PREFIX + deviceId);
+	if (current && current.state === "pending") {
+		return fail("这台设备已有待交付任务，请勿重复发起", 409);
+	}
+
+	const at = Date.now();
+	const record = { id: randomHex(8), orderId, deviceId, state: "pending", at };
+	// 先写设备待办，再写订单：设备下一次心跳就能取到；订单写失败时管理员可重新发起。
+	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+	order.deliveryId = record.id;
+	order.deliveryState = "pending";
+	order.deliveryRequestedAt = at;
+	await kv.put(ORDER_PREFIX + orderId, JSON.stringify(order));
+
+	return ok({ deliveryId: record.id, orderId, deviceId, at });
+}
+
+/**
+ * 设备心跳读取待办：单次 KV get，不做 list。
+ * 只返回 deliveryId / orderId，绝不把验证码交给设备之外的一方。
+ */
+export async function takeDelivery(kv, deviceId) {
+	if (typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) return null;
+	const record = await readRecord(kv, DELIVERY_PREFIX + deviceId);
+	if (!record || record.state !== "pending") return null;
+	if (typeof record.id !== "string" || !DELIVERY_ID_RE.test(record.id)) return null;
+	if (typeof record.orderId !== "string") return null;
+	return { deliveryId: record.id, orderId: record.orderId };
+}
+
+/**
+ * 设备回传交付结果。
+ *
+ * 校验设备与 deliveryId 匹配且 state 为 pending；成功后写订单凭据并把 dly: 标成 done
+ * （保留审计，不删除）。
+ * 幂等：同一个 deliveryId 重复提交、且协助 ID / 验证码都没变，视为成功；
+ * 内容不同则拒绝，避免用后一次请求悄悄覆盖已经发出去的凭据。
+ */
+export async function completeDelivery(kv, deviceId, deliveryId, credentials = {}) {
+	if (typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) return fail("设备号格式不对");
+	if (typeof deliveryId !== "string" || !DELIVERY_ID_RE.test(deliveryId)) return fail("交付编号格式不对");
+	const assistId = cleanText(credentials.assistId, MAX_ASSIST_ID);
+	const code = cleanText(credentials.code, MAX_CODE);
+	if (assistId === null) return fail("协助 ID 不能为空，且不能超过 " + MAX_ASSIST_ID + " 个字符");
+	if (code === null) return fail("验证码不能为空，且不能超过 " + MAX_CODE + " 个字符");
+
+	const record = await readRecord(kv, DELIVERY_PREFIX + deviceId);
+	if (!record) return fail("没有待办交付", 404);
+	if (record.deviceId !== deviceId) return fail("交付与设备不匹配", 409);
+	if (record.id !== deliveryId) return fail("交付编号不匹配", 409);
+
+	const order = await readRecord(kv, ORDER_PREFIX + record.orderId);
+	if (!order || order.id !== record.orderId) return fail("找不到对应订单", 404);
+	if (order.deviceId !== deviceId) return fail("设备归属校验失败", 409);
+
+	if (record.state === "done") {
+		// 幂等分支：只有内容完全一致才算重复成功
+		const same =
+			order.deliveryId === deliveryId &&
+			order.uuAssistId === assistId &&
+			order.uuPass === code;
+		if (same) return ok({ deliveryId, orderId: order.id, deviceId, duplicate: true, order });
+		return fail("这单交付已经完成，不能用不同的凭据重复提交", 409);
+	}
+	if (record.state !== "pending") return fail("交付任务已失效，请让管理员重新发起", 409);
+	if (order.deliveryId !== deliveryId) return fail("订单上的交付编号不一致，请人工核对", 409);
+
+	const at = Date.now();
+	// uuCode 是客户在「设备码」里填的值，新流程里就是协助 ID；uuPass 是验证码。
+	order.uuCode = assistId;
+	order.uuPass = code;
+	order.uuAssistId = assistId;
+	order.uuUpdatedAt = at;
+	order.deliveryState = "done";
+	order.deliveredCodeAt = at;
+	await kv.put(ORDER_PREFIX + order.id, JSON.stringify(order));
+
+	record.state = "done";
+	record.completedAt = at;
+	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+
+	return ok({ deliveryId, orderId: order.id, deviceId, duplicate: false, order });
+}
+
+/**
+ * 标记交付失败，允许管理员重新发起。
+ * 已经 done 的交付不能再标失败；重复标记 failed 视为成功（幂等）。
+ */
+export async function failDelivery(kv, deviceId, deliveryId, reason) {
+	if (typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) return fail("设备号格式不对");
+	if (typeof deliveryId !== "string" || !DELIVERY_ID_RE.test(deliveryId)) return fail("交付编号格式不对");
+	if (reason !== undefined && typeof reason !== "string") return fail("失败原因格式不对");
+	const text = typeof reason === "string" ? reason.trim() : "";
+	if (text.length > MAX_REASON) return fail("失败原因不能超过 " + MAX_REASON + " 个字符");
+
+	const record = await readRecord(kv, DELIVERY_PREFIX + deviceId);
+	if (!record) return fail("没有待办交付", 404);
+	if (record.deviceId !== deviceId || record.id !== deliveryId) return fail("交付编号不匹配", 409);
+	if (record.state === "done") return fail("已完成的交付不能标记失败", 409);
+	if (record.state === "failed") {
+		return ok({ deliveryId, orderId: record.orderId, deviceId, duplicate: true });
+	}
+	if (record.state !== "pending") return fail("交付任务已失效，请人工核对", 409);
+
+	const at = Date.now();
+	record.state = "failed";
+	record.failedAt = at;
+	record.reason = text;
+	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+
+	// 订单跟着标失败，后台能看出这单交付没走完；验证码字段保持原样，不做清理。
+	const order = await readRecord(kv, ORDER_PREFIX + record.orderId);
+	if (order && order.deliveryId === deliveryId) {
+		order.deliveryState = "failed";
+		order.deliveryFailedAt = at;
+		await kv.put(ORDER_PREFIX + order.id, JSON.stringify(order));
+	}
+
+	return ok({ deliveryId, orderId: record.orderId, deviceId, duplicate: false });
+}

@@ -131,6 +131,67 @@ export async function sendCustomerMail(env, order) {
 }
 
 /**
+ * 交付完成：把这次刷新的 UU 协助 ID 和验证码发给客户。
+ *
+ * 通过 Resend 发到订单里的下单邮箱；没配 RESEND_API_KEY 时只记日志、返回 sent:false，
+ * 交付本身不受影响（凭据已在订单里，后台可以人工补发）。
+ * 验证码、协助 ID、邮箱都不进日志。
+ */
+export async function sendDeliveryCodeMail(env, order, credentials = {}) {
+	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
+	if (!env.RESEND_API_KEY) {
+		console.log("mail: 未配置 RESEND_API_KEY，跳过交付邮件");
+		return { sent: false, reason: "未配置发信服务" };
+	}
+	const assistId = typeof credentials.assistId === "string" ? credentials.assistId : "";
+	const code = typeof credentials.code === "string" ? credentials.code : "";
+	if (!assistId || !code) return { sent: false, reason: "缺少交付凭据" };
+	const lines = [
+		(order.name || "") + " 你好，",
+		"",
+		"你的 Mac mini 已经准备好交付了，按下面的信息就能连上。",
+		"",
+		"订单号：" + order.id,
+		"套餐：" + (order.planName || ""),
+		"到期时间：" + beijingTime(order.expiresAt),
+		"",
+		"协助 ID：" + assistId,
+		"验证码：" + code,
+		"",
+		"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填协助 ID → 再填验证码。",
+		"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
+		"",
+		"有问题直接回复这封邮件，或者微信找我。",
+		"",
+		"— CatHe",
+	];
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: {
+				authorization: "Bearer " + env.RESEND_API_KEY,
+				"content-type": "application/json",
+			},
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 租赁 <onboarding@resend.dev>",
+				reply_to: TO_ADDRESS,
+				to: [order.email],
+				subject: "你的 Mac mini 交付信息 · 订单 " + order.id,
+				text: lines.join("\n"),
+			}),
+		});
+		if (!res.ok) {
+			console.log("mail: 交付邮件发送失败", res.status);
+			return { sent: false, reason: "HTTP " + res.status };
+		}
+		return { sent: true };
+	} catch (error) {
+		console.log("mail: 交付邮件发送异常");
+		return { sent: false, reason: "网络异常" };
+	}
+}
+
+/**
  * 订单状态变化时通知客户。
  *
  * 只在配了 RESEND_API_KEY 时才真的发；没配就静默跳过，不影响主流程。
