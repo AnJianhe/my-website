@@ -2900,7 +2900,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             qoSay('确认到账…');
             try {
                 const result = await api('paid', { id, status: 'paid' });
-                qoSay('已确认到账。' + (result && result.autoDelivered ? '\n已自动绑定设备：' + result.deviceId + (result.deliveryStarted ? '\n已自动发起交付，等 Mac 心跳（≤5 分钟）刷新验证码并邮件通知客户。' : '\n交付未自动发起，可点「发起交付」。') : '\n未自动分配设备（没有空闲机器），可点「绑定设备」手动指定。'));
+                qoSay('已确认到账。设备分配和交付待人工处理；请串行操作并人工核对。');
                 await load();
             } catch (error) {
                 qoSay('确认到账失败：' + error.message);

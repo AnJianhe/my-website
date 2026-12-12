@@ -7,61 +7,6 @@ import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
-/**
- * 自动交付：从「已下发 token 且当前空闲」的设备里挑一台，直接挂到订单上。
- * 只处理标准套餐（custom 需要人工定月数）。
- * 返回设备号，交付不了返回 null。
- */
-async function autoDeliver(kv, order) {
-	if (order.deviceId) return null;
-	const months = order.plan === "custom" ? NaN : Number(order.months);
-	if (!Number.isInteger(months) || months < 1 || months > 36) return null;
-	// 走设备索引：1 次读索引 + 每台 1 次 get，不依赖 KV 列表（额度用尽也能自动分配）
-	const devs = await loadDevices(kv, () => list(kv, "dev:", "http.rent.admin.auto-deliver"));
-	const free = devs.find((r) => r.value && typeof r.value === "object" && r.value.tokenHash && !r.value.orderId);
-	if (!free) return null;
-	const deviceId = free.deviceId;
-	const now = Date.now();
-	const expiresAt = addMonths(now, months);
-	if (expiresAt === null) return null;
-
-	// ——— 抢占保护 ———
-	// KV 没有原子 CAS，「读出空闲 → 写入占用」之间有窗口，
-	// 两个订单可能同时认为同一台机器是空的。
-	//
-	// 做法分三层：
-	// ① 先占味（写入时带上自己的订单号和时间戳）
-	// ② 写后回读，确认占住的是自己；不是就回滚
-	// ③ 定时任务兜底纠正（reconcileAssignments），按 createdAt 早的赢
-	const claim = { ...free.value, orderId: order.id, claimedAt: now };
-	await kv.put("dev:" + deviceId, JSON.stringify(claim));
-
-	const after = await kv.get("dev:" + deviceId);
-	let holder = null;
-	try {
-		holder = after ? JSON.parse(after) : null;
-	} catch {
-		holder = null;
-	}
-	if (!holder || holder.orderId !== order.id) {
-		// 没抢到：不改订单，交给下一次重试或人工
-		console.log("autoDeliver: 抢占失败");
-		return null;
-	}
-
-	order.deviceId = deviceId;
-	order.deliveredAt = now;
-	order.expiresAt = expiresAt;
-	order.deviceTokenHash = free.value.tokenHash;
-	order.autoDelivered = true;
-	await kv.put("ord:" + order.id, JSON.stringify(order));
-	// 设备分配记录：谁什么时候占用过这台机器，用于追「更换/迁移」
-	const history = Array.isArray(free.value.assignments) ? free.value.assignments.slice(-19) : [];
-	history.push({ orderId: order.id, name: order.name || "", at: now });
-	await kv.put("dev:" + deviceId, JSON.stringify({ ...free.value, orderId: order.id, claimedAt: now, assignments: history }));
-	return deviceId;
-}
-
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
 const FUNNEL_DAYS = 7;
@@ -671,31 +616,10 @@ export async function handleRentAdmin(request, env) {
 		} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
-			// 确认到账后自动交付：挑一台空闲机器挂上，再给客户发信
-			// 注意：挑机器要列 KV，额度用尽时会失败；此时不能把「已到账」也跟着报失败。
 			if (body.status === "paid") {
-				let deviceId = null;
-				try {
-					deviceId = await autoDeliver(kv, order);
-				} catch {
-					deviceId = null;
-				}
-				if (deviceId) {
-					// 分配成功就直接发起交付，不用管理员再点一次；
-					// 发起失败也不影响到账，卡片上仍可手动点「开始交付」。
-					let deliveryStarted = false;
-					try {
-						const started = await startDelivery(kv, order.id);
-						deliveryStarted = started.ok === true;
-					} catch {
-						deliveryStarted = false;
-					}
-					order.deliveryStartedAutomatically = deliveryStarted;
-					const mail = await sendCustomerMail(env, order);
-					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deliveryStarted, deviceId, mail, notice: NOTICE });
-				}
-				// 没有空闲机器（或列表暂时不可用）：先发一封「已收到付款」，交付信息之后再说
+				// KV 不提供强一致的原子绑定；确认到账不自动分配设备或发起交付。
 				await sendCustomerStatus(env, order, "paid");
+				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，设备分配和交付待人工处理。", notice: NOTICE });
 			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
