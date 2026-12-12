@@ -2084,6 +2084,38 @@ import RentLayout from "@/layouts/RentLayout.astro";
         }
         let orders = [];
         let devices = [];
+        // 输入与显示固定使用上海时间，不依赖管理员浏览器的本地时区。
+        function shanghaiInput(value) {
+            if (!Number.isFinite(value)) return '';
+            const shifted = new Date(value + 8 * 3600000);
+            return Number.isNaN(shifted.getTime()) ? '' : shifted.toISOString().slice(0, 23).replace('T', ' ');
+        }
+        function editDeployment(device) {
+            const current = device.deploymentStatus || 'pending_deployment'; // 缺状态先待核验，不视为就绪
+            const state = prompt('部署状态：输入 pending_deployment（待部署）或 ready（人工验收通过）', current);
+            if (state === null) return null;
+            const deploymentStatus = state.trim();
+            if (!['pending_deployment', 'ready'].includes(deploymentStatus)) {
+                alert('部署状态只能是 pending_deployment 或 ready。');
+                return null;
+            }
+            const input = prompt('预计可用时间（上海时间，格式 YYYY-MM-DD HH:mm，可加 :ss 或 .SSS；留空清除）', shanghaiInput(device.expectedAvailableAt));
+            if (input === null) return null;
+            const text = input.trim();
+            let expectedAvailableAt = '';
+            if (text) {
+                const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(text);
+                if (!match) { alert('时间格式不对，请使用 YYYY-MM-DD HH:mm。'); return null; }
+                const canonical = match[1] + '-' + match[2] + '-' + match[3] + 'T' + match[4] + ':' + match[5] + ':' + (match[6] || '00') + '.' + (match[7] || '').padEnd(3, '0') + '+08:00';
+                const ts = Date.parse(canonical);
+                if (!Number.isFinite(ts) || shanghaiInput(ts) !== canonical.slice(0, 23).replace('T', ' ')) {
+                    alert('时间无效，请检查日期和时分秒。'); return null;
+                }
+                expectedAvailableAt = canonical;
+            }
+            if (deploymentStatus === 'ready' && device.deploymentStatus !== 'ready' && !confirm('确认已人工验收这台设备，标记为就绪？预计时间到达不会自动完成验收。')) return null;
+            return { deploymentStatus, expectedAvailableAt };
+        }
         // 租赁转化：只读聚合，失败只影响这一小块，不阻塞订单/设备面板。
         function renderFunnel(data) {
             const target = document.getElementById('rent-funnel');
@@ -2238,7 +2270,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         ? '<br><span class="text-xs" style="color:#e8a33d">故障 ' + faultCount + ' 次</span>'
                         : '';
 
-                    return '<tr><td>' + escape(d.deviceId) + risk + '<br>' + idleText + '</td>'
+                    const deployment = d.deploymentStatus === 'ready'
+                        ? '<br><span class="text-xs text-75">已就绪</span>'
+                        : '<br><span class="text-xs" style="color:#e8a33d">' + (d.deploymentStatus === 'pending_deployment' ? '待部署 · 需人工验收' : '待核验 · 需人工验收') + '</span>';
+                    const expected = Number.isFinite(d.expectedAvailableAt)
+                        ? '<br><span class="text-xs text-75">预计可用：' + escape(date(d.expectedAvailableAt)) + '（上海时间）</span>' : '';
+                    return '<tr><td>' + escape(d.deviceId) + risk + deployment + expected + '<br>' + idleText + '</td>'
                         + '<td>' + escape([d.label, d.model, d.serial, d.note].filter(Boolean).join(' / ') || '—') + payback + usage + '</td>'
                         + '<td><span class="dev-live ' + (d.online === 'online' ? 'on' : 'off') + '"></span>' + online + (d.lastHeartbeatAt ? '<br>最后心跳：' + escape(date(d.lastHeartbeatAt)) : '') + (d.agentVersion ? '<br>代理 v' + escape(d.agentVersion) : '<br>代理版本未知') + live + faultTag + '</td>'
                         + '<td>' + escape(o?.name || '—') + '</td>'
@@ -2447,7 +2484,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (serial === null) return;
                 const note = prompt('设备备注（留空清除）', device.note || '');
                 if (note === null) return;
-                path = 'device'; body = {deviceId:id, label, model, serial, note};
+                const deployment = editDeployment(device);
+                if (!deployment) return;
+                path = 'device'; body = {deviceId:id, label, model, serial, note, ...deployment};
             } else if (button.dataset.action === 'copy-handover') {
                 const o = orders.find((x) => x.id === id);
                 if (!o) return;
@@ -2846,7 +2885,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
             if (deviceId === null) return;
             const label = prompt('设备配置');
             if (label === null) return;
-            try { await api('device', {deviceId:deviceId.trim(), label}); await load(); }
+            const deployment = editDeployment({ deploymentStatus: 'pending_deployment' });
+            if (!deployment) return;
+            try { await api('device', {deviceId:deviceId.trim(), label, ...deployment}); await load(); }
             catch (error) { status.textContent = '保存未确认：' + error.message; }
         });
         // ---- 按订单号操作：列表加载不出来时的兜底路径 ----

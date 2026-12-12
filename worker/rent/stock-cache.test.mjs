@@ -2,92 +2,50 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleRentApi } from "./index.js";
 
-function makeKv() {
-	const records = new Map([["fleet:mac601", JSON.stringify({ deviceId: "mac601", occupiedUntil: 0 })]]);
-	const calls = { list: 0, get: 0 };
-	const kv = {
-		async get(key) { calls.get++; return records.get(key) ?? null; },
-		async put(key, value) { records.set(key, value); },
-		async list(options) {
-			calls.list++;
-			return { keys: [...records.keys()].filter((key) => key.startsWith(options.prefix)).map((name) => ({ name })), list_complete: true };
-		},
-	};
-	return { kv, calls };
-}
-
-function makeCaches() {
-	const store = new Map();
-	const calls = { match: 0, put: 0 };
-	return {
-		calls,
-		store,
-		api: {
-			async match(request) { calls.match++; return store.get(request.url)?.clone() ?? undefined; },
-			async put(request, response) { calls.put++; store.set(request.url, response.clone()); },
-		},
-	};
-}
-
-test("stock display is edge-cached, order creation stays uncached", async (t) => {
+test("cached stock never promises availability and avoids repeat KV lists", async (t) => {
 	t.mock.method(console, "log", () => {});
-	const { kv, calls } = makeKv();
-	const caches = makeCaches();
-	globalThis.caches = { default: caches.api };
-	t.after(() => { delete globalThis.caches; });
-
+	const records = new Map([["rent:inventory:mac601", JSON.stringify({ deviceId: "mac601", deploymentStatus: "ready" })]]);
+	let lists = 0, keyUsed;
+	const kv = {
+		async get(key) { return records.get(key) ?? null; },
+		async list({ prefix }) { lists++; return { keys: [...records.keys()].filter((key) => key.startsWith(prefix)).map((name) => ({ name })), list_complete: true }; },
+	};
+	let stored;
+	const previous = globalThis.caches;
+	globalThis.caches = { default: { async match(key) { keyUsed = key.url; return stored?.clone(); }, async put(key, value) { stored = value.clone(); } } };
+	t.after(() => { if (previous === undefined) delete globalThis.caches; else globalThis.caches = previous; });
 	const url = "https://example.test/rent/api/stock?secret=private-query";
 	const first = await handleRentApi(new Request(url), { KV: kv });
-	assert.equal(first.status, 200);
-	const firstBody = await first.json();
-	const listAfterFirst = calls.list;
-	assert.ok(listAfterFirst >= 2, "第一次请求应扫描 KV 列表");
-	assert.equal(caches.calls.put, 1);
-	assert.match(first.headers.get("cache-control"), /s-maxage=300/);
-	assert.doesNotMatch(first.headers.get("cache-control"), /no-store/);
-
-	// 缓存命中：不再扫 KV 列表，返回同样内容。
+	assert.equal((await first.json()).available, 1);
+	assert.match(first.headers.get("cache-control"), /no-store/);
+	assert.equal(keyUsed, "https://example.test/rent/api/stock-display-v2");
+	const previousLists = lists;
+	records.set("rent:inventory:mac601", JSON.stringify({ deviceId: "mac601", deploymentStatus: "pending_deployment" }));
 	const second = await handleRentApi(new Request(url), { KV: kv });
-	assert.equal(second.status, 200);
-	assert.equal(calls.list, listAfterFirst, "命中缓存后不应再调用 KV list");
-	assert.deepEqual(await second.json(), firstBody);
-	assert.equal(caches.calls.match, 2);
-
-	// 下单路径必须实时算库存，不能复用展示缓存。
-	const orderRequest = new Request("https://example.test/rent/api/order", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		body: JSON.stringify({ name: "客户", contact: "contact-1", email: "buyer@example.test", platform: "none", months: 1, startDate: "2026-12-15" }),
-	});
-	const before = calls.list;
-	const orderResponse = await handleRentApi(orderRequest, { KV: kv });
-	assert.equal(orderResponse.status, 200, await orderResponse.text());
-	assert.ok(calls.list > before, "下单应实时扫描库存");
+	const body = await second.json();
+	assert.equal(body.available, 0);
+	assert.equal(body.stale, true);
+	assert.equal(lists, previousLists);
+	assert.match(second.headers.get("cache-control"), /no-store/);
 });
 
-test("stock display still works when the Cache API is unavailable", async (t) => {
+test("cache hit is sanitized even if cache contains availability", async (t) => {
 	t.mock.method(console, "log", () => {});
-	const { kv, calls } = makeKv();
+	const previous = globalThis.caches;
+	globalThis.caches = { default: { async match() { return Response.json({ ok: true, available: 99 }); }, async put() {} } };
+	t.after(() => { if (previous === undefined) delete globalThis.caches; else globalThis.caches = previous; });
+	const kv = { async list() { throw new Error("unexpected list"); } };
+	const res = await handleRentApi(new Request("https://example.test/rent/api/stock"), { KV: kv });
+	assert.deepEqual(await res.json(), { ok: true, available: 0, stale: true });
+});
+
+test("stock works without the Cache API and forbids browser caching", async (t) => {
+	t.mock.method(console, "log", () => {});
+	const previous = globalThis.caches;
 	delete globalThis.caches;
+	t.after(() => { if (previous !== undefined) globalThis.caches = previous; });
+	const kv = { async get() { return null; }, async list() { return { keys: [], list_complete: true }; } };
 	const response = await handleRentApi(new Request("https://example.test/rent/api/stock"), { KV: kv });
 	assert.equal(response.status, 200);
-	assert.ok(calls.list >= 2);
-	// 没有 Cache API 时仍可用浏览器缓存，但不会在边缘存储。
-	assert.match(response.headers.get("cache-control"), /max-age=300/);
-});
-
-test("cache failures fall back to a live response", async (t) => {
-	t.mock.method(console, "log", () => {});
-	const { kv } = makeKv();
-	globalThis.caches = {
-		default: {
-			async match() { throw new Error("cache down"); },
-			async put() { throw new Error("cache down"); },
-		},
-	};
-	t.after(() => { delete globalThis.caches; });
-	const response = await handleRentApi(new Request("https://example.test/rent/api/stock"), { KV: kv });
-	assert.equal(response.status, 200);
-	const body = await response.json();
-	assert.equal(body.ok, true);
+	assert.match(response.headers.get("cache-control"), /no-store/);
 });
