@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
@@ -13,7 +14,7 @@ async function autoDeliver(kv, order) {
 	if (order.deviceId) return null;
 	const months = order.plan === "custom" ? NaN : Number(order.months);
 	if (!Number.isInteger(months) || months < 1 || months > 36) return null;
-	const devs = await list(kv, "dev:");
+	const devs = await list(kv, "dev:", "http.rent.admin.auto-deliver");
 	const free = devs.find((r) => r.value && typeof r.value === "object" && r.value.tokenHash && !r.value.orderId);
 	if (!free) return null;
 	const deviceId = free.key.slice(4);
@@ -41,7 +42,7 @@ async function autoDeliver(kv, order) {
 	}
 	if (!holder || holder.orderId !== order.id) {
 		// 没抢到：不改订单，交给下一次重试或人工
-		console.log("autoDeliver: 抢占失败，设备", deviceId, "已被", holder && holder.orderId);
+		console.log("autoDeliver: 抢占失败");
 		return null;
 	}
 
@@ -108,10 +109,10 @@ async function read(kv, key) {
 	if (!raw) return null;
 	try { return JSON.parse(raw); } catch { throw new Error("invalid stored record"); }
 }
-async function list(kv, prefix) {
+async function list(kv, prefix, source) {
 	const records = []; let cursor;
 	do {
-		const page = await kv.list({ prefix, cursor, limit: 100 });
+		const page = await listKv(kv, source, { prefix, cursor, limit: 100 });
 		// Bound in-flight KV requests while preserving the list order and every page.
 		for (let i = 0; i < page.keys.length; i += 10) {
 			const batch = await Promise.all(page.keys.slice(i, i + 10).map(async (key) => {
@@ -174,7 +175,7 @@ async function countFunnelDay(kv, day, budget) {
 	let cursor;
 	let truncated = false;
 	while (budget.left > 0) {
-		const listed = await kv.list({ prefix, cursor, limit: Math.min(FUNNEL_DAY_PAGE_LIMIT, budget.left) });
+		const listed = await listKv(kv, "http.rent.admin.funnel", { prefix, cursor, limit: Math.min(FUNNEL_DAY_PAGE_LIMIT, budget.left) });
 		const keys = listed.keys.map((key) => key.name);
 		if (keys.length === 0 && !listed.list_complete) { truncated = true; break; }
 		names.push(...keys);
@@ -266,12 +267,12 @@ export async function handleRentAdmin(request, env) {
 		const url = new URL(request.url), path = url.pathname.slice("/api/admin/rent/".length), kv = env.STATS;
 		if (!kv) return fail("服务端未配置存储", 503);
 		if (request.method === "GET" && path === "orders") {
-			const orders = (await list(kv, "ord:")).map((r) => safeOrder(r.value)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+			const orders = (await list(kv, "ord:", "http.rent.admin.orders")).map((r) => safeOrder(r.value)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 			return json({ ok: true, orders, notice: NOTICE });
 		}
 		if (request.method === "GET" && path === "devices") {
-			const inventory = await list(kv, "rent:inventory:");
-			const mappings = await list(kv, "dev:");
+			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.inventory");
+			const mappings = await list(kv, "dev:", "http.rent.admin.devices.mappings");
 			const byId = new Map(inventory.map((r) => [r.key.slice(15), { inventory: r.value }]));
 			for (const r of mappings) {
 				const id = r.key.slice(4), entry = byId.get(id) || {};
@@ -292,7 +293,7 @@ export async function handleRentAdmin(request, env) {
 		}
 		// 设备告警：最近 30 天内的异常记录，按时间倒序
 		if (request.method === "GET" && path === "alerts") {
-			const alerts = (await list(kv, "alt:"))
+			const alerts = (await list(kv, "alt:", "http.rent.admin.alerts"))
 				.map((r) => r.value)
 				.filter((v) => v && typeof v === "object" && v.at)
 				.sort((a, b) => b.at - a.at)
@@ -318,7 +319,7 @@ export async function handleRentAdmin(request, env) {
 		}
 		// 支出记录：买机器、宽带、电费、软件订阅等
 		if (request.method === "GET" && path === "expenses") {
-			const expenses = (await list(kv, "exp:"))
+			const expenses = (await list(kv, "exp:", "http.rent.admin.expenses"))
 				.map((r) => r.value)
 				.filter((v) => v && typeof v === "object" && Number.isFinite(Number(v.amount)))
 				.sort((a, b) => (b.at || 0) - (a.at || 0))
@@ -386,7 +387,7 @@ export async function handleRentAdmin(request, env) {
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
 		// 立即生成一份快照
 		if (path === "snapshot-now") {
-			const result = await makeSnapshot(env);
+			const result = await makeSnapshot(env, "http.rent.admin.snapshot");
 			if (!result.ok) return fail(result.reason || "生成失败", 500);
 			return json({ ok: true, result, notice: NOTICE });
 		}
@@ -577,7 +578,7 @@ export async function handleRentAdmin(request, env) {
 			await save();
 		} else if (path === "mark-test" || path === "delete-test") {
 			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可标记或删除", 409);
-			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
+			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:", "http.rent.admin.order-test")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
 			if (path === "mark-test") {
 				if (body.isTest !== true && body.isTest !== false) return fail("请明确指定测试标记");
 				order.isTest = body.isTest; await save();

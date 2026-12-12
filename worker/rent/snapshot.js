@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 数据快照。
  *
@@ -18,12 +19,12 @@ function beijingDay(ts) {
 	return new Date(Number(ts) + 8 * 3600000).toISOString().slice(0, 10);
 }
 
-async function dumpPrefix(kv, prefix) {
+async function dumpPrefix(kv, prefix, source) {
 	const out = [];
 	let cursor;
 	const seenCursors = new Set();
 	for (let i = 0; i < MAX_PAGES; i++) {
-		const page = await kv.list({ prefix, cursor, limit: 100 });
+		const page = await listKv(kv, source, { prefix, cursor, limit: 100 });
 		for (const key of page.keys) {
 			const raw = await kv.get(key.name);
 			if (raw === null) continue;
@@ -43,14 +44,14 @@ async function dumpPrefix(kv, prefix) {
  * 生成一份快照。同一天重复调用会覆盖当天那份（幂等）。
  * 返回 { day, keys, bytes }。
  */
-export async function makeSnapshot(env) {
+export async function makeSnapshot(env, source = "cron.rent.snapshot") {
 	const kv = env.KV || env.STATS;
 	if (!kv) return { ok: false, reason: "没有 KV" };
 
 	const day = beijingDay(Date.now());
 	const entries = [];
 	for (const prefix of PREFIXES) {
-		const result = await dumpPrefix(kv, prefix);
+		const result = await dumpPrefix(kv, prefix, source);
 		if (!result.ok) return result;
 		entries.push(...result.rows);
 	}
@@ -80,7 +81,7 @@ export async function makeSnapshot(env) {
 	index = index.slice(0, KEEP_DAYS);
 	await kv.put("bak:index", JSON.stringify(index), { expirationTtl: 60 * 60 * 24 * (KEEP_DAYS + 2) });
 
-	console.log("snapshot: 已生成", day, entries.length, "条", bytes, "字节");
+	console.log("snapshot: 已生成", entries.length, "条", bytes, "字节");
 	return { ok: true, day, keys: entries.length, bytes };
 }
 

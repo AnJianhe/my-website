@@ -1,3 +1,4 @@
+import { listKv } from "./kv-list.js";
 /**
  * 极简访问统计：Worker 侧直接记录，不依赖前端脚本。
  *
@@ -188,7 +189,7 @@ function safeEqual(a, b) {
 export async function getStatsSummary(env) {
 	if (!env.STATS) throw new Error("STATS KV not bound");
 	const limit = 1000;
-	const list = await env.STATS.list({ prefix: "v:", limit });
+	const list = await listKv(env.STATS, "http.admin.stats", { prefix: "v:", limit });
 	const records = [];
 	for (let i = 0; i < list.keys.length; i += 40) {
 		const vals = await Promise.all(list.keys.slice(i, i + 40).map((key) => env.STATS.get(key.name)));
@@ -268,7 +269,7 @@ export async function handleStats(request, env) {
 		return new Response("Not Found", { status: 404 });
 	}
 
-	const list = await env.STATS.list({ prefix: "v:", limit: 1000 });
+	const list = await listKv(env.STATS, "http.stats", { prefix: "v:", limit: 1000 });
 	const keys = list.keys.map((k) => k.name);
 
 	// 分批并发取值

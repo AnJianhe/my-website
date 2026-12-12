@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 租期生命周期：到期释放设备。
  *
@@ -10,11 +11,11 @@
 
 const MAX_PAGES = 6;
 
-async function listAll(kv, prefix) {
+async function listAll(kv, prefix, source) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < MAX_PAGES; i++) {
-		const page = await kv.list({ prefix, cursor, limit: 100 });
+		const page = await listKv(kv, source, { prefix, cursor, limit: 100 });
 		for (const key of page.keys) {
 			const raw = await kv.get(key.name);
 			if (!raw) continue;
@@ -45,8 +46,8 @@ export async function reconcileAssignments(env) {
 	if (!kv) return { conflicts: 0, fixed: 0 };
 
 	const now = Date.now();
-	const orders = await listAll(kv, "ord:");
-	const devices = await listAll(kv, "dev:");
+	const orders = await listAll(kv, "ord:", "job.rent.reconcile.orders");
+	const devices = await listAll(kv, "dev:", "job.rent.reconcile.devices");
 
 	// deviceId -> 占用它的订单列表
 	const byDevice = new Map();
@@ -77,7 +78,7 @@ export async function reconcileAssignments(env) {
 				loser.conflictResolvedAt = now;
 				await kv.put("ord:" + loser.id, JSON.stringify(loser));
 				fixed++;
-				console.log("reconcile: 订单", loser.id, "与", winner.id, "抢同一台", deviceId, "，已让位");
+				console.log("reconcile: 冲突订单已让位");
 			}
 		} else {
 			deviceOwner.set(deviceId, holders[0].id);
@@ -105,7 +106,7 @@ export async function releaseExpiredDevices(env) {
 	if (!kv) return { checked: 0, released: 0 };
 
 	const now = Date.now();
-	const devices = await listAll(kv, "dev:");
+	const devices = await listAll(kv, "dev:", "cron.rent.release");
 	let checked = 0;
 	let released = 0;
 
@@ -143,7 +144,7 @@ export async function releaseExpiredDevices(env) {
 			order.releasedAt = now;
 			await kv.put("ord:" + order.id, JSON.stringify(order));
 		}
-		console.log("lifecycle: 释放设备", deviceId, "原订单", value.orderId);
+		console.log("lifecycle: 已释放设备");
 	}
 
 	return { checked, released };

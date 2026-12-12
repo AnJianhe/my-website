@@ -1,3 +1,4 @@
+import { listKv } from "./kv-list.js";
 /**
  * 站点后端：邀请码注册 / 登录 / 发文章。
  *
@@ -275,11 +276,11 @@ async function handleCreatePost(request, env) {
 	return json({ ok: true, slug });
 }
 
-async function listPublishedPosts(env) {
+async function listPublishedPosts(env, source = "http.posts") {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < 4; i++) {
-		const page = await env.STATS.list({ prefix: "p:", cursor, limit: 100 });
+		const page = await listKv(env.STATS, source, { prefix: "p:", cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await env.STATS.get(k.name);
 			if (raw) {

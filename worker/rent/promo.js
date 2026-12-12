@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 优惠码。
  *
@@ -72,7 +73,7 @@ export async function consumePromo(kv, promo) {
 		const next = { ...promo, used: (promo.used || 0) + 1, lastUsedAt: Date.now() };
 		await kv.put(PREFIX + promo.code, JSON.stringify(next));
 	} catch (e) {
-		console.log("promo: 核销失败", e instanceof Error ? e.message : String(e));
+		console.log("promo: 核销失败");
 	}
 }
 
@@ -80,7 +81,7 @@ export async function listPromos(kv) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < 5; i++) {
-		const page = await kv.list({ prefix: PREFIX, cursor, limit: 100 });
+		const page = await listKv(kv, "http.rent.admin.promo", { prefix: PREFIX, cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await kv.get(k.name);
 			if (!raw) continue;

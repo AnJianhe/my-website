@@ -6,6 +6,13 @@
 	"triggers": {
 		"crons": ["*/15 * * * *"]
 	},
+	"observability": {
+		"logs": {
+			"enabled": true,
+			"head_sampling_rate": 1,
+			"invocation_logs": false
+		}
+	},
 	"kv_namespaces": [
 		{ "binding": "STATS", "id": "be3f4daaca614f0bae64e55d5a3b8c3a" }
 	],
