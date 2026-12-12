@@ -419,6 +419,8 @@ export async function handleRentAdmin(request, env) {
 			const mail = await sendDeliveryCodeMail(env, target, { assistId: target.uuAssistId || target.uuCode, code: target.uuPass });
 			if (!mail.sent) return fail("邮件发送失败：" + (mail.reason || "未知原因"), 502);
 			target.deliveredMailedAt = Date.now();
+			target.deliveryMailState = "sent";
+			target.deliveryMailAt = target.deliveredMailedAt;
 			await kv.put("ord:" + target.id, JSON.stringify(target));
 			return json({ ok: true, orderId: target.id, mailed: true, notice: NOTICE });
 		}

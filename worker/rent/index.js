@@ -314,6 +314,13 @@ async function handle(request, env) {
 				code: result.order.uuPass,
 			});
 			mailed = mail.sent === true;
+			// 把发信结果记进订单：后台据此提示「邮件可能没发出」，并提供重发入口。
+			try {
+				result.order.deliveryMailState = mailed ? "sent" : "failed";
+				result.order.deliveryMailAt = Date.now();
+				if (mailed) result.order.deliveredMailedAt = result.order.deliveryMailAt;
+				await putOrder(kv, result.order);
+			} catch { /* 记录失败不影响交付结果 */ }
 		}
 		return json({ ok: true, orderId: result.orderId, deliveryState: "done", duplicate: result.duplicate === true, mailed });
 	}

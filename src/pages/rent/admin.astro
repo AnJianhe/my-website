@@ -1341,6 +1341,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
             // UU 远程凭据：有就显示成可复制区块，没有就提示去设备端上报
             let uuBlock;
             if (o.uuCode) {
+                // 交付邮件状态：只有「发出去了」才显示正常，否则提示人工补发
+                const mailNote = o.deliveryMailState === 'sent'
+                    ? '交付邮件已发送'
+                    : o.deliveryMailState === 'failed'
+                        ? '⚠ 交付邮件没发出去，请点「发邮件给客户」重发或手动发给客户'
+                        : '还没记录到交付邮件（旧单或未发信）';
                 uuBlock = '<div class="oc-uu">'
                     + '<div><span class="k">UU 设备码</span> <span class="v" data-uu="code">' + escape(o.uuCode) + '</span></div>'
                     + '<div><span class="k">验证码</span> <span class="v" data-uu="pass">' + escape(o.uuPass || '—') + '</span></div>'
@@ -1349,6 +1355,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     + '<button type="button" data-action="copy-handover" data-id="' + escape(o.id) + '">复制交付话术</button>'
                     + '<button type="button" data-action="mail-uu" data-id="' + escape(o.id) + '">发邮件给客户</button>'
                     + '</div>'
+                    + '<div class="text-xs mt-1" style="color:var(--text-75)">' + escape(mailNote) + '</div>'
                     + '<div class="text-xs mt-1" style="color:var(--text-75)">更新于 ' + escape(date(o.uuUpdatedAt)) + '</div>'
                     + '</div>';
             } else {
