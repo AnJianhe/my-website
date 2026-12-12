@@ -1687,6 +1687,9 @@ const rateText = RATE.toFixed(2);
             return once;
         }
 
+        var currentOrderNo = "";
+        var currentOrderEmail = "";
+
         function boot() {
             var form = document.getElementById("rentForm");
             if (!form || form.dataset.bound) return;
@@ -1966,8 +1969,8 @@ const rateText = RATE.toFixed(2);
             }
 
             // ---- 付款截图上传（客户端先压缩到 1600px，避免手机原图过大）----
-            var currentOrderNo = "";
-            var currentOrderEmail = "";
+            currentOrderNo = "";
+            currentOrderEmail = "";
             var receiptFile = document.getElementById("receiptFile");
             var receiptMsg = document.getElementById("receiptMsg");
 
