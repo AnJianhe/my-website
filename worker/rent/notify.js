@@ -420,3 +420,45 @@ export async function notifyExpiringOrders(env) {
 	}
 	return { checked, sent };
 }
+/** 订单验证码邮件：只发验证码，不带任何凭据。 */
+export async function sendOrderCodeMail(env, order, code) {
+	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
+	if (!env.RESEND_API_KEY) {
+		console.log("mail: 未配置 RESEND_API_KEY，跳过验证码邮件");
+		return { sent: false, reason: "未配置发信服务" };
+	}
+	const lines = [
+		(order.name || "") + " 你好，",
+		"",
+		"这是你在 CatHe 租赁查询订单用的验证码：",
+		"",
+		"    " + code,
+		"",
+		"订单号：" + order.id,
+		"5 分钟内有效，只能使用一次。",
+		"",
+		"如果不是你在操作，忽略这封邮件即可，你的订单不会有任何变化。",
+		"",
+		"— CatHe",
+	];
+	try {
+		const res = await fetch("https://api.resend.com/emails", {
+			method: "POST",
+			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+			body: JSON.stringify({
+				from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.com>",
+				to: [order.email],
+				subject: "订单查询验证码：" + code,
+				text: lines.join("\n"),
+			}),
+		});
+		if (!res.ok) {
+			console.log("mail: 验证码发信失败 status=" + res.status);
+			return { sent: false, reason: "发信失败", status: res.status };
+		}
+		return { sent: true };
+	} catch (error) {
+		console.log("mail: 验证码发信异常");
+		return { sent: false, reason: "发信异常" };
+	}
+}
