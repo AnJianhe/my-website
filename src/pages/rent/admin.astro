@@ -2528,8 +2528,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     status.textContent = '设备 ' + (body && body.deviceId) + ' 的 token 已生成，只显示这一次，请马上装到 Mac 上。';
                 }
                 await load();
+                if (path === 'mark-test') alert('已标记为测试单：' + id);
             }
-            catch (error) { status.textContent = '操作未确认：' + error.message + '。交付绑定响应中断时凭据可能已生成但无法再次查看，请人工核对，不要自动重试。续期的待确认请求已保存在本浏览器，可用原请求编号重试；请勿跨浏览器重复操作。'; }
+            catch (error) {
+                if (path === 'mark-test') {
+                    const message = '标记测试单失败：' + (error.message || '未知错误');
+                    status.textContent = message;
+                    alert(message);
+                } else {
+                    status.textContent = '操作未确认：' + error.message + '。交付绑定响应中断时凭据可能已生成但无法再次查看，请人工核对，不要自动重试。续期的待确认请求已保存在本浏览器，可用原请求编号重试；请勿跨浏览器重复操作。';
+                }
+            }
             finally { button.disabled = false; }
         });
         document.getElementById('rent-dismiss-token').addEventListener('click', () => {
