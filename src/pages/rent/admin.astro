@@ -35,6 +35,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         <div class="flex flex-wrap gap-2 items-center">
                             <input id="qo-order" class="input" placeholder="16 位订单号" maxlength="16" style="max-width:220px" />
                             <button id="qo-view" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">查看</button>
+                            <button id="qo-paid" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">确认到账</button>
+                            <button id="qo-bind" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">绑定设备</button>
                             <button id="qo-deliver" type="button" class="admin-btn admin-btn--primary admin-btn--sm">发起交付</button>
                             <button id="qo-fail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">标记交付失败</button>
                             <button id="qo-mail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">重发凭据邮件</button>
@@ -2881,6 +2883,35 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 ].join('\n'));
             } catch (error) {
                 qoSay('读取失败：' + error.message);
+            }
+        });
+        el('qo-paid')?.addEventListener('click', async () => {
+            const id = qoId();
+            if (!id) return;
+            if (!confirm('确认这一单已经收到钱？请先核对实际付款。')) return;
+            qoSay('确认到账…');
+            try {
+                const result = await api('paid', { id, status: 'paid' });
+                qoSay('已确认到账。' + (result && result.autoDelivered ? '\n已自动绑定设备：' + result.deviceId : '\n未自动分配设备（列表不可用或没有空闲机器），可点「绑定设备」手动指定。'));
+                await load();
+            } catch (error) {
+                qoSay('确认到账失败：' + error.message);
+            }
+        });
+        el('qo-bind')?.addEventListener('click', async () => {
+            const id = qoId();
+            if (!id) return;
+            const deviceId = prompt('要绑定到哪台设备？（例如 mac601）\\n会沿用这台设备已有的 token，不会新建，也不影响 Mac 上的代理。', '');
+            if (deviceId === null) return;
+            const trimmed = deviceId.trim();
+            if (!/^[A-Za-z0-9_-]{6,64}$/.test(trimmed)) { qoSay('设备号格式不对。'); return; }
+            qoSay('绑定设备…');
+            try {
+                const result = await api('delivery-bind', { orderId: id, deviceId: trimmed });
+                qoSay('已绑定 ' + result.deviceId + '，到期 ' + date(result.expiresAt) + '。下一步可以点「发起交付」。');
+                await load();
+            } catch (error) {
+                qoSay('绑定失败：' + error.message);
             }
         });
         el('qo-deliver')?.addEventListener('click', async () => {

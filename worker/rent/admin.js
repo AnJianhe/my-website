@@ -408,7 +408,37 @@ export async function handleRentAdmin(request, env) {
 			if (!result.ok) return fail(result.error, result.status);
 			return json({ ok: true, deliveryId: result.deliveryId, orderId: result.orderId, deviceId: result.deviceId, duplicate: result.duplicate === true, notice: NOTICE });
 		}
-		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
+		// 绑定已有设备：设备已经预置过 token（dev:<设备号> 存在但没挂订单）时用。
+		// 不复用「bind」是因为那个会新建 token，而预置设备必须沿用原 token，否则 Mac 上的代理会立刻失效。
+		// 这里只读写单条订单和单条设备，不列 KV，额度用尽也能用。
+		if (path === "delivery-bind") {
+			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+			const deviceId = typeof body.deviceId === "string" ? body.deviceId.trim() : "";
+			if (!idOk(orderId)) return fail("缺少有效订单号");
+			if (!deviceOk(deviceId)) return fail("设备号格式不对");
+			const target = await read(kv, "ord:" + orderId);
+			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
+			if (target.isTest === true) return fail("测试单不参与交付绑定", 409);
+			if (target.status !== "paid") return fail("订单还没确认到账", 409);
+			if (target.deviceId) return fail("这单已经绑定过设备了", 409);
+			const device = await read(kv, "dev:" + deviceId);
+			if (!device || typeof device !== "object" || !device.tokenHash) return fail("这台设备还没有 token，请先下发 token", 409);
+			if (device.orderId) return fail("这台设备已经挂着别的订单，请人工核对", 409);
+			const months = Number(target.months);
+			if (!Number.isInteger(months) || months < 1 || months > 36) return fail("订单租期无效，无法计算到期时间", 409);
+			const now = Date.now();
+			const expiresAt = addMonths(now, months);
+			if (expiresAt === null) return fail("到期时间超出范围", 409);
+			target.deviceId = deviceId;
+			target.deviceTokenHash = device.tokenHash;
+			target.deliveredAt = now;
+			target.expiresAt = expiresAt;
+			await kv.put("ord:" + orderId, JSON.stringify(target));
+			const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
+			history.push({ orderId, name: target.name || "", at: now });
+			await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId, claimedAt: now, assignments: history }));
+			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, notice: NOTICE });
+		}		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
 		if (path === "delivery-mail") {
 			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
 			if (!idOk(orderId)) return fail("缺少有效订单号");
@@ -629,13 +659,19 @@ export async function handleRentAdmin(request, env) {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			// 确认到账后自动交付：挑一台空闲机器挂上，再给客户发信
+			// 注意：挑机器要列 KV，额度用尽时会失败；此时不能把「已到账」也跟着报失败。
 			if (body.status === "paid") {
-				const deviceId = await autoDeliver(kv, order);
+				let deviceId = null;
+				try {
+					deviceId = await autoDeliver(kv, order);
+				} catch {
+					deviceId = null;
+				}
 				if (deviceId) {
 					const mail = await sendCustomerMail(env, order);
 					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deviceId, mail, notice: NOTICE });
 				}
-				// 没有空闲机器：先发一封「已收到付款」，交付信息之后再说
+				// 没有空闲机器（或列表暂时不可用）：先发一封「已收到付款」，交付信息之后再说
 				await sendCustomerStatus(env, order, "paid");
 			}
 		} else if (path === "bind") {
