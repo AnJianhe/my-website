@@ -8,7 +8,8 @@ const DEVICE = "DEV-ABC123";
 const REQUEST_ID = "renewal-request-0001";
 
 function makeEnv() {
-	const store = new Map();
+	// 这些租约测试使用已人工验收的设备；未验收设备的拒绝另有专项覆盖。
+	const store = new Map([[`rent:inventory:${DEVICE}`, JSON.stringify({ deviceId: DEVICE, deploymentStatus: "ready" })]]);
 	const kv = {
 		async get(key) { return store.get(key) ?? null; },
 		async put(key, value) { store.set(key, value); },

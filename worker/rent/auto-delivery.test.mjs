@@ -79,6 +79,7 @@ test("手动绑定设备后同样自动发起交付", async (t) => {
 		plan: "claude:pro:1", planName: "Claude Pro 1 个月", months: 1, amount: 999,
 		deviceId: "", expiresAt: 0, paidAt: Date.now(),
 	}));
+	e.KV.data.set("rent:inventory:" + DEVICE, JSON.stringify({ deviceId: DEVICE, deploymentStatus: "ready" }));
 	e.KV.data.set("dev:" + DEVICE, JSON.stringify({ tokenHash: "fixed-hash", orderId: "" }));
 	const res = await post(e, "delivery-bind", { orderId: ORDER, deviceId: DEVICE });
 	const body = await res.json();

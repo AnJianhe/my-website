@@ -35,6 +35,8 @@ function safeDevice(id, inventory, mapping, now) {
 		note: typeof f?.note === "string" ? f.note : "",
 		resolved: f?.resolved === true,
 	}));
+	result.deploymentStatus = inv.deploymentStatus || "unverified";
+	if (Number.isFinite(inv.expectedAvailableAt)) result.expectedAvailableAt = inv.expectedAvailableAt;
 	result.orderId = typeof dev.orderId === "string" ? dev.orderId : "";
 	const lastSeenAt = Number.isFinite(dev.lastSeenAt) && dev.lastSeenAt > 0 && dev.lastSeenAt <= now ? dev.lastSeenAt : 0;
 	if (lastSeenAt) {
@@ -368,6 +370,8 @@ export async function handleRentAdmin(request, env) {
 			if (target.isTest === true) return fail("测试单不参与交付绑定", 409);
 			if (target.status !== "paid") return fail("订单还没确认到账", 409);
 			if (target.deviceId) return fail("这单已经绑定过设备了", 409);
+			const inventory = await read(kv, "rent:inventory:" + deviceId);
+			if (inventory?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
 			const device = await read(kv, "dev:" + deviceId);
 			if (!device || typeof device !== "object" || !device.tokenHash) return fail("这台设备还没有 token，请先下发 token", 409);
 			if (device.orderId) return fail("这台设备已经挂着别的订单，请人工核对", 409);
@@ -459,8 +463,20 @@ export async function handleRentAdmin(request, env) {
 			if (!deviceOk(id)) return fail("设备号格式不对");
 			const fields = ["label", "model", "serial", "note"];
 			if (fields.some((f) => body[f] !== undefined && (typeof body[f] !== "string" || body[f].length > (f === "note" ? 500 : 120)))) return fail("设备信息格式不对");
-			const key = "rent:inventory:" + id, old = await read(kv, key) || { deviceId: id };
+			const key = "rent:inventory:" + id, old = await read(kv, key) || { deviceId: id, deploymentStatus: "pending_deployment" };
 			for (const field of fields) if (body[field] !== undefined) old[field] = body[field].trim();
+			if (body.deploymentStatus !== undefined) {
+				if (!["ready", "pending_deployment"].includes(body.deploymentStatus)) return fail("部署状态不合法");
+				old.deploymentStatus = body.deploymentStatus;
+			}
+			if (body.expectedAvailableAt !== undefined) {
+				if (body.expectedAvailableAt === "") delete old.expectedAvailableAt;
+				else {
+					const ts = instant(String(body.expectedAvailableAt));
+					if (ts === null) return fail("预计可用时间需要带时区");
+					old.expectedAvailableAt = ts;
+				}
+			}
 			// 采购成本与购入日期：用来算回本进度
 			if (body.cost !== undefined) {
 				const cost = Number(body.cost);
@@ -482,7 +498,7 @@ export async function handleRentAdmin(request, env) {
 			const note = String(body.note || "").trim().slice(0, 300);
 			if (!note) return fail("请写一句故障描述");
 			const key = "rent:inventory:" + deviceId;
-			const rec = (await read(kv, key)) || { deviceId };
+			const rec = (await read(kv, key)) || { deviceId, deploymentStatus: "pending_deployment" };
 			const faults = Array.isArray(rec.faults) ? rec.faults.slice(-49) : [];
 			faults.push({ at: Date.now(), note, resolved: body.resolved === true });
 			rec.faults = faults;
@@ -626,6 +642,7 @@ export async function handleRentAdmin(request, env) {
 			if (!deviceOk(deviceId) || deliveredAt === null || deliveredAt > Date.now()) return fail("设备号或交付时间无效，交付时间需带时区且不在未来");
 			const months = order.plan === "custom" ? body.months : order.months;
 			if (!Number.isInteger(months) || months < 1 || months > 36) return fail("交付租期须为 1–36 整月");
+			if ((await read(kv, "rent:inventory:" + deviceId))?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
 			if (order.isTest === true || order.status !== "paid" || order.deviceId || order.deviceTokenHash || await kv.get("dev:" + deviceId)) return fail("订单或设备不能绑定，请人工核对", 409);
 			const expiresAt = addMonths(deliveredAt, months); if (expiresAt === null) return fail("到期时间超出范围");
 			if (order.plan === "custom") order.months = months;

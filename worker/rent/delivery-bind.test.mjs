@@ -48,6 +48,7 @@ test("绑定已有设备：沿用该设备原 token，不新建、不改写 dev 
 	t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
 	const e = env();
 	seedOrder(e.KV);
+	e.KV.data.set("rent:inventory:" + DEVICE, JSON.stringify({ deviceId: DEVICE, deploymentStatus: "ready" }));
 	e.KV.data.set("dev:" + DEVICE, JSON.stringify({ tokenHash: "fixed-hash", orderId: "" }));
 	const res = await post(e, "delivery-bind", { orderId: ORDER, deviceId: DEVICE });
 	const body = await res.json();
@@ -73,6 +74,7 @@ test("绑定已有设备：未到账、已绑定、设备占用、设备无 toke
 	for (const [orderExtra, device, hint] of cases) {
 		const e = env();
 		seedOrder(e.KV, orderExtra);
+		e.KV.data.set("rent:inventory:" + DEVICE, JSON.stringify({ deviceId: DEVICE, deploymentStatus: "ready" }));
 		e.KV.data.set("dev:" + DEVICE, JSON.stringify(device));
 		const before = e.KV.data.get("ord:" + ORDER);
 		const res = await post(e, "delivery-bind", { orderId: ORDER, deviceId: DEVICE });

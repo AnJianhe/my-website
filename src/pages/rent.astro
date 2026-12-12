@@ -147,12 +147,20 @@ const rateText = RATE.toFixed(2);
                         </span>
                     </div>
                     <div class="stat">
-                        <span class="stat-label">最近空出</span>
+                        <span class="stat-label">使用中最近到期</span>
                         <b id="stockNext" class="stat-next num">—</b>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">待准备</span>
+                        <span class="stat-line"><b id="stockPending" class="stat-num stat-num--sm num">—</b><span class="stat-unit">台</span></span>
+                    </div>
+                    <div class="stat">
+                        <span class="stat-label">待准备预计可用</span>
+                        <b id="stockDeployment" class="stat-next num">—</b>
                     </div>
                     <span id="stockUpdated" class="stock-updated"></span>
                 </div>
-                <p id="stockNote" class="stock-note"></p>
+                <p id="stockNote" class="stock-note">库存仅供参考，实际可用情况和交付须经人工核验。</p>
             </div>
         </section>
 
@@ -428,7 +436,7 @@ const rateText = RATE.toFixed(2);
                     </label>
 
                     <div id="soldOutBar" class="hidden soldout">
-                        <b>现在没有现货 —— 可以先预定，我们给你保留。</b><br />
+                        <b>库存参考显示可租数量为零，可提交订单咨询。</b><br />
                         <span id="soldOutText"></span>
                     </div>
 
@@ -1856,25 +1864,43 @@ const rateText = RATE.toFixed(2);
 
             function loadStock() {
                 fetch("/rent/api/stock")
-                    .then(function (r) { return r.json(); })
+                    .then(function (r) {
+                        if (!r.ok) throw new Error("库存请求失败");
+                        return r.json();
+                    })
                     .then(function (d) {
-                        if (!d || !d.ok) return;
+                        if (!d || !d.ok) throw new Error("库存数据未核验");
                         var set = function (id, v) {
                             var el = document.getElementById(id);
                             if (el) el.textContent = v;
                         };
+                        if (d.stale) {
+                            ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
+                            set("stockNote", "库存数据已过期，无法反映当前情况；实际可用情况和交付须经人工核验。");
+                            set("stockUpdated", "数据已过期");
+                            set("startDateHint", "请选择期望开始日期，实际可用情况和交付须经人工核验。");
+                            var staleBar = document.getElementById("soldOutBar");
+                            if (staleBar) staleBar.classList.add("hidden");
+                            set("submitHint", "提交后请联系客服核验库存及交付");
+                            return;
+                        }
                         set("stockTotal", d.total);
                         set("stockInUse", d.inUse);
                         set("stockAvailable", d.available);
-                        set("stockNext", d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "现在就有");
+                        var pending = Number(d.pendingDeployment) > 0 ? Number(d.pendingDeployment) : 0;
+                        var deploymentAt = Number(d.nextDeploymentAt) > 0 ? Number(d.nextDeploymentAt) : 0;
+                        var freeAt = Number(d.nextFreeAt) > 0 ? Number(d.nextFreeAt) : 0;
+                        var deploymentText = pending > 0
+                            ? "另有 " + pending + " 台待准备" + (deploymentAt ? "，预计 " + fmtBeijing(deploymentAt) + "（北京时间）可用" : "，预计可用时间待定") + "，需人工验收后才能交付。"
+                            : "";
+                        var freeText = freeAt ? "使用中的机器最近预计 " + fmtBeijing(freeAt) + "（北京时间）到期。" : "";
+                        set("stockNext", freeAt ? fmtBeijing(freeAt) + "（北京时间）" : "—");
+                        set("stockPending", pending);
+                        set("stockDeployment", pending && deploymentAt ? fmtBeijing(deploymentAt) + "（北京时间）" : "—");
                         var note = document.getElementById("stockNote");
                         if (note) {
-                            note.textContent = d.available > 0
-                                ? "现在有 " + d.available + " 台可以直接交付。"
-                                : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出。";
+                            note.textContent = "库存数据仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText;
                         }
-                        // 列表额度用尽时是快照估算，要让客户知道不是实时数据
-                        if (note && d.stale) note.textContent += '（数据不是实时，仅供参考）';
                         // 档期：最早可选今天，并把空出时间提示写在日期下面
                         var dateEl = document.getElementById("startDate");
                         var dateHint = document.getElementById("startDateHint");
@@ -1885,13 +1911,7 @@ const rateText = RATE.toFixed(2);
                             dateEl.min = todayStr;
                             if (!dateEl.value) dateEl.value = todayStr;
                             if (dateHint) {
-                                if (d.available > 0) {
-                                    dateHint.textContent = "现在有空机，随时可以开始";
-                                } else if (d.nextFreeAt) {
-                                    dateHint.textContent = "最近一台预计 " + fmtBeijing(d.nextFreeAt) + " 空出；想更早开始的话，先预定排队";
-                                } else {
-                                    dateHint.textContent = "目前没有空机，可以先预定排队";
-                                }
+                                dateHint.textContent = "请选择期望开始日期；库存仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText;
                             }
                         }
                         // 没现货时，下单自动变成预定
@@ -1904,15 +1924,24 @@ const rateText = RATE.toFixed(2);
                         } else {
                             if (bar) bar.classList.remove("hidden");
                             if (barText) {
-                                barText.textContent = "最近一台预计 "
-                                    + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "近期")
-                                    + " 空出。现在提交算预定，我们给你保留，空出后再确认付款和交付。";
+                                barText.textContent = "库存仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText
+                                    + "具体付款和交付安排请联系客服确认。";
                             }
-                            if (hint) hint.textContent = "现在提交为预定，空出后再付款";
+                            if (hint) hint.textContent = "库存仅供参考，交付须经人工核验";
                         }
                         set("stockUpdated", "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
                     })
-                    .catch(function () { /* 拿不到库存就不显示，不影响下单 */ });
+                    .catch(function () {
+                        ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) {
+                            var el = document.getElementById(id); if (el) el.textContent = "—";
+                        });
+                        var note = document.getElementById("stockNote");
+                        if (note) note.textContent = "库存数据暂时无法读取；实际可用情况和交付须经人工核验。";
+                        var updated = document.getElementById("stockUpdated"); if (updated) updated.textContent = "";
+                        var dateHint = document.getElementById("startDateHint"); if (dateHint) dateHint.textContent = "请选择期望开始日期，实际可用情况和交付须经人工核验。";
+                        var bar = document.getElementById("soldOutBar"); if (bar) bar.classList.add("hidden");
+                        var hint = document.getElementById("submitHint"); if (hint) hint.textContent = "提交后请联系客服核验库存及交付";
+                    });
             }
 
             loadStock();
@@ -2392,12 +2421,12 @@ const rateText = RATE.toFixed(2);
                             lkStage = "full";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
-                            var stateText = d.paid ? "已到账" : d.reserved ? "预定中（缺货）" : "待付款";
+                            var stateText = d.paid ? "已到账" : d.reserved ? "预定中" : "待付款";
                             document.getElementById("lkInfo").textContent =
                                 d.planName + "　应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
                                 + (d.discount ? "（已优惠 ¥" + d.discount + "）" : "")
                                 + "　状态：" + stateText
-                                + (d.reserved && d.nextFreeAt ? "　预计 " + fmtBeijing(d.nextFreeAt) + " 空出" : "");
+                                + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
                             document.getElementById("payDeposit").style.display = d.paid ? "none" : "";
                             document.getElementById("payFull").style.display = d.paid ? "none" : "";
                             document.getElementById("payFull").textContent = "付全款 ¥" + Number(d.amount).toLocaleString("zh-CN");
@@ -2528,21 +2557,21 @@ const rateText = RATE.toFixed(2);
                         var receiptBox = document.getElementById("receiptBox");
                         var payHints = document.getElementById("payHints");
                         if (d.reserved) {
-                            // 预定：库存已经算出来了，就直接告诉客户什么时候能空出来，不写「要单独确认」
+                            // 预定信息只将真实占用到期时间描述为到期。
                             msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
-                            msg.textContent = "现在没有现货，已为你预定。付定金可以锁定这个位置。";
+                            msg.textContent = "订单已预定；库存仅供参考，实际可用情况和交付须经人工核验。";
                             var depositAmt = Number(d.deposit || 199);
                             var fullAmt = Number(d.amount || 0);
-                            var freeAt = d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "";
+                            var freeAt = !d.stockUnverified && d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "";
                             var whenText = freeAt
-                                ? '按现在的租期，最近一台预计 <span class="font-semibold">' + freeAt + '</span>（北京时间）空出来。'
-                                : '有机器空出来就第一时间联系你。';
+                                ? '使用中的机器最近预计 <span class="font-semibold">' + freeAt + '</span>（北京时间）到期，具体交付时间待确认。'
+                                : '具体可用和交付时间待确认，我们会及时联系你。';
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
                                 + '<b class="text-90">预定成功，位置已为你保留。</b><br>'
-                                + '现在没有现成空机。' + whenText
+                                + '库存仅供参考，实际可用情况和交付须经人工核验。' + whenText
                                 + '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金锁定位置</span>，尾款在交付前付清即可。'
-                                + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存刚才是按最近一次汇总估算的，最终以交付时确认为准）</span>' : '')
+                                + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存数据未经核验，请联系客服确认）</span>' : '')
                                 + '</div>'
                                 + '<div class="mt-4 flex flex-wrap gap-3">'
                                 + '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>'

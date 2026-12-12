@@ -52,30 +52,29 @@ const TRACK_SOURCE_MAX = 64;
 function json(data, status = 200) {
 	return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
-// 库存接口被下单页每 60 秒轮询一次；边缘缓存 5 分钟，把每分钟一次的列表扫描降到 5 分钟一次。
-// 代价是库存数字最多陈旧 5 分钟，下单时的库存判断仍实时计算，不受影响。
-const STOCK_CACHE_SECONDS = 300;
-/**
- * 只缓存展示用的库存数字。下单时的库存判断仍直接算，不用缓存。
- * 拿不到 Cache API 时退回直接计算，不影响正确性。
- */
+// 展示缓存只保存保守结果；版本化 key 避免命中旧版可售缓存。
 async function cachedStock(request, compute) {
 	const store = typeof caches !== "undefined" && caches.default ? caches.default : null;
-	const key = new Request(new URL(request.url).origin + "/rent/api/stock", { method: "GET" });
+	const key = new Request(new URL(request.url).origin + "/rent/api/stock-display-v2", { method: "GET" });
 	if (store) {
 		try {
 			const hit = await store.match(key);
-			if (hit) return hit;
-		} catch { /* 缓存不可用就当没命中 */ }
+			if (hit) {
+				const data = await hit.json();
+				return json({ ...data, available: 0, stale: true });
+			}
+		} catch { /* cache unavailable: compute normally */ }
 	}
-	const response = new Response(JSON.stringify(await compute()), {
-		status: 200,
-		headers: { ...JSON_HEADERS, "cache-control": "public, max-age=" + STOCK_CACHE_SECONDS + ", s-maxage=" + STOCK_CACHE_SECONDS },
-	});
+	const data = await compute();
 	if (store) {
-		try { await store.put(key, response.clone()); } catch { /* 存不进去只影响下一次请求 */ }
+		try {
+			const safe = { ...data, available: 0, stale: true };
+			await store.put(key, new Response(JSON.stringify(safe), {
+				headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300, s-maxage=300" },
+			}));
+		} catch { /* cache unavailable: next request computes again */ }
 	}
-	return response;
+	return json(data);
 }
 /**
  * 下单/查单用的库存：实时算失败时退回快照，但一律按「没有可租机器」处理。
@@ -86,9 +85,8 @@ async function stockForOrder(kv, source) {
 		return await getStock(kv, source);
 	} catch {
 		const fallback = await getStockFromSnapshot(kv).catch(() => null);
-		// 列表不可用时用最近快照的库存：能确认「有机器」就照常下单，只有快照也没有才按无货处理。
-		// stale 会一路传到订单上（stockUnverified），后台能看出这单是按旧数据收的。
-		if (fallback && Number.isFinite(fallback.available)) return { ...fallback, stale: true };
+		// 快照仅供参考，不能证明当前有可租设备。
+		if (fallback && Number.isFinite(fallback.available)) return { ...fallback, available: 0, stale: true };
 		return { available: 0, stale: true };
 	}
 }
@@ -386,7 +384,8 @@ async function handle(request, env) {
 			startDate: o.startDate || "",
 			receiptAt: o.receiptAt || 0,
 			deposit: depositFor(o.amount),
-			nextFreeAt: stock.nextFreeAt,
+			nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt,
+			stockUnverified: stock.stale === true,
 			// 进度条与倒计时要用
 			createdAt: o.createdAt || 0,
 			paidAt: o.paidAt || 0,
@@ -457,7 +456,7 @@ async function handle(request, env) {
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt, stockUnverified: stock.stale === true });
+		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: stock.stale === true });
 	}
 	// 客户说「我已付款」：只做提醒，不改订单状态（是否到账必须人工核对）
 	if (path === "/order/paid-claim" && request.method === "POST") {
@@ -491,7 +490,7 @@ async function handle(request, env) {
 	if (path === "/receipt" && request.method === "POST") {
 		return json({ ok: false, error: "自助上传付款截图暂不可用，请联系客服办理。" }, 503);
 	}
-	// 库存看板：实时算，空出时间一过自动变可租；展示走边缘缓存
+	// 库存展示缓存仅返回保守数字，待部署设备须人工验收。
 	if (path === "/stock" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		return cachedStock(request, async () => {
@@ -567,6 +566,9 @@ async function handle(request, env) {
 			if (order.status !== "paid") return json({ ok: false, error: "订单尚未付款" }, 409);
 			if (!Number.isInteger(order.months) || order.months < 1 || order.months > 36) return json({ ok: false, error: "订单租期无效，请人工处理" }, 409);
 			if (order.deviceId || order.deviceTokenHash) return json({ ok: false, error: "订单已经绑定设备，不能重复绑定" }, 409);
+			const invRaw = await kv.get("rent:inventory:" + deviceId);
+			let inv; try { inv = invRaw && JSON.parse(invRaw); } catch { inv = null; }
+			if (!inv || typeof inv !== "object" || inv.deploymentStatus !== "ready") return json({ ok: false, error: "设备待部署或状态未知，需先人工验收" }, 409);
 			if (await kv.get(DEVICE_PREFIX + deviceId)) return json({ ok: false, error: "设备已经绑定订单" }, 409);
 			const expiresAt = addMonths(deliveredAt, order.months);
 			if (expiresAt === null) return json({ ok: false, error: "到期时间超出范围" }, 400);

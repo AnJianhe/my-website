@@ -33,7 +33,7 @@ test("stock display falls back to the latest snapshot when listing fails", async
 	assert.equal(body.stale, true);
 	assert.equal(body.snapshotDay, "2026-12-11");
 	assert.equal(body.total, 1);
-	assert.equal(body.available, 1);
+	assert.equal(body.available, 0);
 });
 
 test("snapshot fallback ignores unusable snapshots", async (t) => {
@@ -56,7 +56,7 @@ test("stock display still reports failure when neither live nor snapshot data ex
 	assert.equal(response.status, 503);
 });
 
-test("列表不可用时按快照库存下单，并标记库存未核实", async (t) => {
+test("列表不可用时快照库存 fail closed 并标记库存未核实", async (t) => {
 	t.mock.method(console, "log", () => {});
 	delete globalThis.caches;
 	const kv = brokenListKv();
@@ -69,10 +69,10 @@ test("列表不可用时按快照库存下单，并标记库存未核实", async
 	assert.equal(response.status, 200);
 	const body = await response.json();
 	assert.equal(body.ok, true);
-	// 快照里还有 1 台空闲，就按可租下单；订单上标记 stockUnverified 供后台核对。
-	assert.equal(body.reserved, false, "快照显示还有空机时不该按售罄处理");
+	// 快照即使显示空闲也不能承诺可租，转为预定并标记待核实。
+	assert.equal(body.reserved, true);
 	assert.equal(body.stockUnverified, true);
 	const stored = JSON.parse(kv.records.get("ord:" + body.orderNo));
 	assert.equal(stored.stockUnverified, true);
-	assert.equal(stored.status, "pending");
+	assert.equal(stored.status, "reserved");
 });

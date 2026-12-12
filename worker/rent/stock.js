@@ -1,14 +1,6 @@
 import { listKv } from "../kv-list.js";
-/**
- * 库存看板。
- *
- * 数据来源：
- *   fleet:<设备号>  —— 机器台账 + 预计空出时间（occupiedUntil）
- *   ord:<订单号>    —— 真实订单：已付款且未到期 = 占用中，会覆盖同设备的台账时间
- *
- * 所以现在是假数据撑着，等真有订单进来，同一台机器的档期会自动被订单的真实到期时间盖掉。
- * 空出时间一过，这台机器自动算回「可租」，不需要人工改。
- */
+/** 库存看板：待部署台账优先，预计时间仅供参考，不自动验收。
+ * KV 最终一致，数字不能作为原子分配或即时交付承诺。 */
 
 const FLEET_PREFIX = "fleet:";
 const ORDER_PREFIX = "ord:";
@@ -30,16 +22,17 @@ async function listAll(kv, prefix, source) {
 		const page = await listKv(kv, source, { prefix, cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await kv.get(k.name);
-			if (!raw) continue;
+			if (!raw) throw new Error("incomplete stock record");
 			try {
 				const v = JSON.parse(raw);
-				if (v && typeof v === "object") out.push({ key: k.name, value: v });
+				if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("invalid stock record");
+				out.push({ key: k.name, value: v });
 			} catch {
-				/* 跳过损坏记录 */
+				throw new Error("invalid stock record");
 			}
 		}
 		if (page.list_complete) break;
-		if (!page.cursor || page.cursor === cursor) break;
+		if (!page.cursor || page.cursor === cursor || i === MAX_PAGES - 1) throw new Error("incomplete stock listing");
 		cursor = page.cursor;
 	}
 	return out;
@@ -49,6 +42,8 @@ async function listAll(kv, prefix, source) {
 function computeStock({ inventory, fleet, orders }, now) {
 	/** deviceId -> 空出时间（毫秒），0 表示没排期 */
 	const slots = new Map();
+	const pending = new Map();
+	const paidSlots = new Map();
 
 	// 设备台账：每台机器都算「我们有一台」，没排期就是 0
 	for (const d of inventory) {
@@ -57,38 +52,48 @@ function computeStock({ inventory, fleet, orders }, now) {
 		if (!deviceId) continue;
 		const until = Number(d.occupiedUntil);
 		slots.set(deviceId, Number.isFinite(until) ? until : 0);
+		if (d.deploymentStatus !== "ready") pending.set(deviceId, Number(d.expectedAvailableAt) || 0);
 	}
 
-	// 旧台账（fleet:）：仍保留兼容，排期会覆盖上面的默认值
+	// 旧台账（fleet:）：与设备台账保守取较晚的排期。
 	for (const d of fleet) {
 		if (typeof d.deviceId !== "string" || !d.deviceId) continue;
 		const until = Number(d.occupiedUntil);
-		slots.set(d.deviceId, Number.isFinite(until) ? until : 0);
+		slots.set(d.deviceId, Math.max(slots.get(d.deviceId) || 0, Number.isFinite(until) ? until : 0));
+		if (!inventory.some((item) => item?.deviceId === d.deviceId)) pending.set(d.deviceId, 0);
 	}
 
-	// 真实订单覆盖台账：同设备以订单到期时间为准；订单里有设备但台账没有的，也算一台
+	// 真实订单与台账的占用取较晚时间；无台账的设备仍须核验。
 	for (const o of orders) {
 		if (!o || o.status !== "paid") continue;
 		if (!Number.isFinite(o.expiresAt) || o.expiresAt <= now) continue;
 		const deviceId = typeof o.deviceId === "string" && o.deviceId ? o.deviceId : "order:" + o.id;
-		slots.set(deviceId, o.expiresAt);
+		slots.set(deviceId, Math.max(slots.get(deviceId) || 0, o.expiresAt));
+		paidSlots.set(deviceId, Math.max(paidSlots.get(deviceId) || 0, o.expiresAt));
+		if (!inventory.some((item) => item?.deviceId === deviceId)) pending.set(deviceId, 0);
 	}
 
 	const total = slots.size;
 	let inUse = 0;
+	let unavailable = 0;
 	let nextFreeAt = 0;
-	for (const until of slots.values()) {
-		if (until > now) {
+	for (const [deviceId, until] of slots) {
+		// 待验收设备的 fleet 排期不能冒充租客；真实有效订单仍须计为使用中。
+		const actualUntil = pending.has(deviceId) ? (paidSlots.get(deviceId) || 0) : until;
+		if (actualUntil > now) {
 			inUse++;
-			if (nextFreeAt === 0 || until < nextFreeAt) nextFreeAt = until;
+			if (nextFreeAt === 0 || actualUntil < nextFreeAt) nextFreeAt = actualUntil;
 		}
+		if (pending.has(deviceId) || actualUntil > now) unavailable++;
 	}
 
 	return {
 		ok: true,
 		total,
 		inUse,
-		available: Math.max(0, total - inUse),
+		available: Math.max(0, total - unavailable),
+		pendingDeployment: pending.size,
+		nextDeploymentAt: [...pending.values()].filter((v) => v > 0).sort((a, b) => a - b)[0] || 0,
 		nextFreeAt,
 		serverTime: now,
 	};
@@ -96,7 +101,7 @@ function computeStock({ inventory, fleet, orders }, now) {
 
 export async function getStock(kv, source) {
 	if (!STOCK_SOURCE_SET.has(source)) throw new TypeError("Invalid stock source");
-	const inventory = (await listAll(kv, INVENTORY_PREFIX, source)).map((r) => r.value);
+	const inventory = (await listAll(kv, INVENTORY_PREFIX, source)).map((r) => ({ ...r.value, deviceId: r.key.slice(INVENTORY_PREFIX.length) }));
 	const fleet = (await listAll(kv, FLEET_PREFIX, source)).map((r) => r.value);
 	const orders = (await listAll(kv, ORDER_PREFIX, source)).map((r) => r.value);
 	return computeStock({ inventory, fleet, orders }, Date.now());
@@ -129,10 +134,10 @@ export async function getStockFromSnapshot(kv) {
 		if (!value || typeof value !== "object") continue;
 		if (entry.key.startsWith(INVENTORY_PREFIX)) {
 			// 台账的 deviceId 可能在值里，也可能只体现在键尾
-			if (!value.deviceId) value.deviceId = entry.key.slice(INVENTORY_PREFIX.length);
+			value.deviceId = entry.key.slice(INVENTORY_PREFIX.length);
 			inventory.push(value);
 		} else if (entry.key.startsWith(FLEET_PREFIX)) fleet.push(value);
 		else if (entry.key.startsWith(ORDER_PREFIX)) orders.push(value);
 	}
-	return { ...computeStock({ inventory, fleet, orders }, Date.now()), stale: true, snapshotDay: latest.day, snapshotAt: Number(latest.createdAt) || 0 };
+	return { ...computeStock({ inventory, fleet, orders }, Date.now()), available: 0, stale: true, snapshotDay: latest.day, snapshotAt: Number(latest.createdAt) || 0 };
 }
