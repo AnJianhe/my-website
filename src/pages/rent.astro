@@ -1865,6 +1865,8 @@ const rateText = RATE.toFixed(2);
                                 ? "现在有 " + d.available + " 台可以直接交付。"
                                 : "目前全部租出，最近一台预计 " + (d.nextFreeAt ? fmtBeijing(d.nextFreeAt) + "（北京时间）" : "待定") + " 空出。";
                         }
+                        // 列表额度用尽时是快照估算，要让客户知道不是实时数据
+                        if (note && d.stale) note.textContent += '（数据不是实时，仅供参考）';
                         // 档期：最早可选今天，并把空出时间提示写在日期下面
                         var dateEl = document.getElementById("startDate");
                         var dateHint = document.getElementById("startDateHint");
