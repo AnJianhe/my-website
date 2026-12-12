@@ -2374,8 +2374,6 @@ const rateText = RATE.toFixed(2);
                     var codeVal = (document.getElementById("lookupCode").value || "").replace(/\D/g, "");
                     if (!/^\d{6}$/.test(codeVal)) { lkMsg("先点「发送验证码」，再把收到的 6 位数字填进来。", "text-red-500"); return; }
                     var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
-                    fetch("/rent/api/order?no=" + encodeURIComponent(no) + (lkEmail ? "&email=" + encodeURIComponent(lkEmail) : ""))
-                    var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
                     fetch("/rent/api/order/otp-verify", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
@@ -2439,6 +2437,8 @@ const rateText = RATE.toFixed(2);
                         this.value = "";
                         return;
                     }
+                    var msgEl = document.getElementById("lkReceiptMsg");
+                    if (!msgEl) return;
                     var say = function (t, c) { msgEl.textContent = t; msgEl.className = "text-sm min-h-4 " + (c || ""); };
                     say("处理中…", "text-75");
                     shrinkImage(file, 1600, 0.82)
@@ -2590,7 +2590,6 @@ const rateText = RATE.toFixed(2);
         document.addEventListener("swup:contentReplaced", boot);
         if (document.readyState !== "loading") boot();
         else document.addEventListener("DOMContentLoaded", boot);
-    })();
         // 「我已付款」：只提醒我自己，不改订单状态；10 分钟内不重复
         document.addEventListener("click", function (event) {
             var btn = event.target.closest && event.target.closest("#paidClaimBtn");
@@ -2620,4 +2619,7 @@ const rateText = RATE.toFixed(2);
                     if (msg) { msg.textContent = "提交失败，请稍后再点，或直接微信联系我。"; msg.className = "text-sm text-red-400"; }
                     btn.disabled = false;
                 });
-        });</script>
+        });
+
+    })();
+</script>
