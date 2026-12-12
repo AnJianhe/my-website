@@ -31,8 +31,12 @@ function post(env, path, body, headers = {}) {
 function admin(env, path, body) {
 	return post(env, path, body, { authorization: `Bearer ${ADMIN}` });
 }
+const PLAN_MONTHS = { month: 1, quarter: 3, half: 6, year: 12, three: 36 };
 async function order(env, overrides = {}) {
-	const res = await post(env, "/order", { name: "客户甲", contact: "13800138000", plan: "year", startDate: "2026-12-10", ...overrides });
+	// 现行接口按 platform/tier/months 定价，邮箱必填（交付凭据发邮箱）
+	const { plan = "year", ...rest } = overrides;
+	const body = { name: "客户甲", contact: "13800138000", email: "customer@example.test", platform: "claude", tier: "pro", months: PLAN_MONTHS[plan] ?? plan, startDate: "2026-12-10", ...rest };
+	const res = await post(env, "/order", body);
 	return { res, data: await res.json() };
 }
 async function paidOrder(env, overrides = {}) {
@@ -49,10 +53,11 @@ function lease(env, device = DEVICE, token) {
 	return req(env, `/lease?device=${encodeURIComponent(device)}`, token === undefined ? undefined : { headers: { authorization: `Bearer ${token}` } });
 }
 
-test("六档可下单，非法输入及不可能日期被拒", async () => {
+test("五档租期可下单，非法输入及不可能日期被拒", async () => {
 	const { env } = makeEnv();
-	for (const plan of ["month", "quarter", "half", "year", "three", "custom"]) assert.equal((await order(env, { plan })).res.status, 200, plan);
-	for (const overrides of [{ name: "a" }, { contact: "" }, { plan: "forever" }, { plan: "constructor" }, { startDate: "2026/12/10" }, { startDate: "2026-02-29" }, { startDate: "2026-04-31" }]) {
+	// 现行定价表按 platform/tier/months 组合，标准档位是 1/3/6/12/36 个月
+	for (const months of [1, 3, 6, 12, 36]) assert.equal((await order(env, { months })).res.status, 200, String(months));
+	for (const overrides of [{ name: "a" }, { contact: "" }, { platform: "forever" }, { tier: "constructor" }, { months: 2 }, { months: 0 }, { email: "" }, { startDate: "2026/12/10" }, { startDate: "2026-02-29" }, { startDate: "2026-04-31" }]) {
 		assert.equal((await order(env, overrides)).res.status, 400, JSON.stringify(overrides));
 	}
 	assert.equal((await order(env, { startDate: "2024-02-29" })).res.status, 200);
@@ -71,7 +76,7 @@ test("管理员鉴权：默认关闭、Bearer 优先、兼容旧查询参数", a
 	for (const path of ["/paid", "/bind", "/extend"]) assert.equal((await post(env, path, {})).status, 403);
 });
 
-test("必须先付款、指定真实非未来交付时间；自定义租期人工处理", async () => {
+test("必须先付款、指定真实非未来交付时间", async () => {
 	const { env, store } = makeEnv();
 	const { data } = await order(env);
 	const id = data.orderNo;
@@ -82,8 +87,6 @@ test("必须先付款、指定真实非未来交付时间；自定义租期人�
 		assert.equal(res.status, 400, String(deliveredAt));
 	}
 	assert.equal(JSON.parse(store.get(`ord:${id}`)).deviceId, "");
-	const custom = await paidOrder(env, { plan: "custom" });
-	assert.equal((await bind(env, custom, DEVICE, "2024-01-31T12:00:00+09:00")).res.status, 409);
 });
 
 test("交付时间而非期望开始日期计算到期：首尔月底和闰年", async () => {
