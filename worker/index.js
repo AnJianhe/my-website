@@ -99,7 +99,7 @@ async function route(request, env, ctx) {
 			}
 			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
 			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
-			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
+			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, BACKUPS: env.BACKUPS, EMAIL: env.EMAIL, ctx, ADMIN_TOKEN: rentAdminToken });
 		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------
