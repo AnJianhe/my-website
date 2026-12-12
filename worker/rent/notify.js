@@ -272,7 +272,7 @@ export async function sendCustomerExpiryReminder(env, order, days = 3) {
 		"到期时间：" + beijingTime(order.expiresAt),
 		"",
 		"想继续用的话，在这里续费：" + renewUrl,
-		"到期后如果不续费，机器会收回给下一位客户，里面的数据也会清理。",
+		"到期后如不续费，我们会联系你确认后续处理，不会自动删除数据。",
 		"需要把东西拷出来，请在到期前处理。",
 		"",
 		"有问题直接回复这封邮件，或者微信找我。",
@@ -390,8 +390,8 @@ export async function notifyExpiringOrders(env) {
 							"设备号：" + (order.deviceId || "（未绑定）"),
 							"",
 							hit <= 1
-								? "今天必须联系客户：续费还是收回机器。不续费按协议清空数据。"
-								: "到期前联系客户确认是否续费。不续费按协议清空数据。",
+								? "今天联系客户确认续费及后续处理；不得自动删除数据。"
+								: "到期前联系客户确认是否续费及后续处理；不得自动删除数据。",
 							"到 /rent/admin/ 处理。",
 						]);
 						if (ok) {
