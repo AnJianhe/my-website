@@ -483,11 +483,11 @@ const rateText = RATE.toFixed(2);
                     <div id="qrArea" class="qr-slot"></div>
 
                     <div id="receiptBox" class="upload">
-                        <h4 class="upload-title">付完款后，把付款截图传上来</h4>
-                        <p class="hint">上传后我核对到账，会尽快联系你确认交付。</p>
+                        <h4 class="upload-title">付完款后，点下面这个按钮告诉我</h4>
+                        <p class="hint">截图上传暂时关闭。点「我已付款」会立刻通知我核对到账，核对完会尽快联系你确认交付。</p>
                         <div class="upload-row">
-                            <input id="receiptFile" disabled type="file" accept="image/png,image/jpeg,image/webp" class="file" />
-                            <span id="receiptMsg"></span>
+                            <button type="button" id="paidClaimBtn" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">我已付款，通知客服</button>
+                            <span id="paidClaimMsg" class="text-sm"></span>
                         </div>
                     </div>
 
@@ -1962,6 +1962,7 @@ const rateText = RATE.toFixed(2);
 
             // ---- 付款截图上传（客户端先压缩到 1600px，避免手机原图过大）----
             var currentOrderNo = "";
+            var currentOrderEmail = "";
             var receiptFile = document.getElementById("receiptFile");
             var receiptMsg = document.getElementById("receiptMsg");
 
@@ -2459,6 +2460,7 @@ const rateText = RATE.toFixed(2);
                         }
 
                         currentOrderNo = d.orderNo;
+                        currentOrderEmail = (document.getElementById("email") && document.getElementById("email").value || "").trim().toLowerCase();
                         document.getElementById("orderNo").textContent = d.orderNo;
                         document.getElementById("amountLine").textContent =
                             (d.reserved ? "预定金额 ¥" : "应付 ¥") + Number(d.amount).toLocaleString("zh-CN")
@@ -2535,4 +2537,33 @@ const rateText = RATE.toFixed(2);
         if (document.readyState !== "loading") boot();
         else document.addEventListener("DOMContentLoaded", boot);
     })();
-</script>
+        // 「我已付款」：只提醒我自己，不改订单状态；10 分钟内不重复
+        document.addEventListener("click", function (event) {
+            var btn = event.target.closest && event.target.closest("#paidClaimBtn");
+            if (!btn) return;
+            var msg = document.getElementById("paidClaimMsg");
+            var orderNo = (currentOrderNo || "").trim().toLowerCase();
+            if (!/^[a-f0-9]{16}$/.test(orderNo)) {
+                if (msg) { msg.textContent = "请先下单，拿到订单号后再点这个按钮。"; msg.className = "text-sm text-red-400"; }
+                return;
+            }
+            btn.disabled = true;
+            if (msg) { msg.textContent = "提交中…"; msg.className = "text-sm text-75"; }
+            fetch("/rent/api/order/paid-claim", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ no: orderNo, email: currentOrderEmail })
+            })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (msg) {
+                        msg.textContent = (d && (d.message || d.error)) || "已记录";
+                        msg.className = "text-sm " + (d && d.ok ? "text-(--primary)" : "text-red-400");
+                    }
+                    if (!(d && d.ok)) btn.disabled = false;
+                })
+                .catch(function () {
+                    if (msg) { msg.textContent = "提交失败，请稍后再点，或直接微信联系我。"; msg.className = "text-sm text-red-400"; }
+                    btn.disabled = false;
+                });
+        });</script>
