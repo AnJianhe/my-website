@@ -281,52 +281,9 @@ async function handle(request, env) {
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
 		return downloadBackup(env, kv, no, pw);
 	}
-	// 客户自助提交申请：开发票 / 报故障。必须订单号 + 邮箱对得上。
+	// 身份核验完善前，暂停通过订单号和邮箱修改订单。
 	if (path === "/order/request" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const no = String(body?.no || "").trim().toLowerCase();
-		const email = String(body?.email || "").trim().toLowerCase();
-		const type = String(body?.type || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		const order = await getOrder(kv, no);
-		if (!order || order.id !== no) return json({ ok: false, error: "没有这个订单" }, 404);
-		if (!order.email || email !== String(order.email).toLowerCase()) {
-			return json({ ok: false, error: "邮箱和下单时填的不一致" }, 403);
-		}
-		if (type === "invoice") {
-			if (order.status === "refunded") return json({ ok: false, error: "已退款的订单不用开票" }, 409);
-			const title = String(body?.invoiceTitle || "").trim().slice(0, 120);
-			const taxNo = String(body?.invoiceTaxNo || "").trim().toUpperCase().slice(0, 40);
-			const kind = String(body?.invoiceType || "普通发票").trim().slice(0, 20);
-			if (!title) return json({ ok: false, error: "请填写发票抬头" }, 400);
-			if (taxNo && !/^[0-9A-Z]{15,20}$/.test(taxNo)) return json({ ok: false, error: "纳税人识别号应为 15–20 位字母数字" }, 400);
-			order.invoiceTitle = title;
-			order.invoiceTaxNo = taxNo;
-			order.invoiceType = kind;
-			order.invoiceRequestedAt = Date.now();
-			await putOrder(kv, order);
-			return json({ ok: true, type, message: "开票信息已提交，我会尽快开好发给你。" });
-		}
-		if (type === "issue") {
-			const text = String(body?.text || "").trim().slice(0, 1000);
-			if (text.length < 3) return json({ ok: false, error: "请简单描述一下遇到的问题" }, 400);
-			const issues = Array.isArray(order.issues) ? order.issues.slice(-19) : [];
-			issues.push({ at: Date.now(), text });
-			order.issues = issues;
-			await putOrder(kv, order);
-			// 顺带告警一次，免得客户报了障我半天没看到
-			try {
-				await dispatchAlert(env, "P1", "[客户报障] " + no, [
-					"客户：" + (order.name || ""),
-					"联系方式：" + (order.contact || ""),
-					"订单：" + no,
-					"描述：" + text,
-				]);
-			} catch { /* 告警失败不影响提交结果 */ }
-			return json({ ok: true, type, message: "已收到，我会尽快联系你。" });
-		}
-		return json({ ok: false, error: "不支持的申请类型" }, 400);
+		return json({ ok: false, error: "自助开票和报障暂不可用，请联系客服办理。" }, 503);
 	}
 	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
 	if (path === "/order" && request.method === "GET") {
