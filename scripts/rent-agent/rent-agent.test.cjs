@@ -300,7 +300,7 @@ test('dry-run 只打印指标：不发请求、不读 UU 凭据、不输出 toke
   assert.equal(result.status, 0, output);
   assert.equal(output.includes(TOKEN), false, '输出里出现了设备 token');
   assertNoSecrets(output, 'dry-run 输出');
-  assert.deepEqual(Object.keys(JSON.parse(result.stdout)).sort(), ['deviceId', 'metrics']);
+  assert.deepEqual(Object.keys(JSON.parse(result.stdout)).sort(), ['agentVersion', 'deviceId', 'metrics']);
 
   assert.deepEqual(uuycInvocations(ctx), [], 'dry-run 不应调用 uuyc-cli');
   assert.deepEqual(curlCalls(ctx), [], 'dry-run 不应发请求');
@@ -320,7 +320,8 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli', (t) => {
   assert.equal(deliveryCalls(ctx).length, 0, '没有 delivery 不应回传凭据');
 
   const body = JSON.parse(reports[0].body);
-  assert.deepEqual(Object.keys(body).sort(), ['deviceId', 'metrics']);
+  assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
+	assert.equal(body.agentVersion, '2');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
