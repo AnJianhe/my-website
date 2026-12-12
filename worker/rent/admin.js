@@ -440,7 +440,15 @@ export async function handleRentAdmin(request, env) {
 			history.push({ orderId, name: target.name || "", at: now });
 			await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId, claimedAt: now, assignments: history }));
 			await rememberDevice(kv, deviceId);
-			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, notice: NOTICE });
+			// 手动绑定后同样自动发起交付，省掉再点一次
+			let deliveryStarted = false;
+			try {
+				const started = await startDelivery(kv, orderId);
+				deliveryStarted = started.ok === true;
+			} catch {
+				deliveryStarted = false;
+			}
+			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, deliveryStarted, notice: NOTICE });
 		}		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
 		if (path === "delivery-mail") {
 			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
@@ -673,8 +681,18 @@ export async function handleRentAdmin(request, env) {
 					deviceId = null;
 				}
 				if (deviceId) {
+					// 分配成功就直接发起交付，不用管理员再点一次；
+					// 发起失败也不影响到账，卡片上仍可手动点「开始交付」。
+					let deliveryStarted = false;
+					try {
+						const started = await startDelivery(kv, order.id);
+						deliveryStarted = started.ok === true;
+					} catch {
+						deliveryStarted = false;
+					}
+					order.deliveryStartedAutomatically = deliveryStarted;
 					const mail = await sendCustomerMail(env, order);
-					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deviceId, mail, notice: NOTICE });
+					return json({ ok: true, order: safeOrder(order), autoDelivered: true, deliveryStarted, deviceId, mail, notice: NOTICE });
 				}
 				// 没有空闲机器（或列表暂时不可用）：先发一封「已收到付款」，交付信息之后再说
 				await sendCustomerStatus(env, order, "paid");
