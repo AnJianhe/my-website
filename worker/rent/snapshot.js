@@ -21,6 +21,7 @@ function beijingDay(ts) {
 async function dumpPrefix(kv, prefix) {
 	const out = [];
 	let cursor;
+	const seenCursors = new Set();
 	for (let i = 0; i < MAX_PAGES; i++) {
 		const page = await kv.list({ prefix, cursor, limit: 100 });
 		for (const key of page.keys) {
@@ -28,11 +29,14 @@ async function dumpPrefix(kv, prefix) {
 			if (raw === null) continue;
 			out.push({ key: key.name, value: raw });
 		}
-		if (page.list_complete) break;
-		if (!page.cursor || page.cursor === cursor) break;
+		if (page.list_complete === true) return { ok: true, rows: out };
+		if (!page.cursor || seenCursors.has(page.cursor)) {
+			return { ok: false, reason: `前缀 ${prefix} 的分页游标无效，未写入` };
+		}
+		seenCursors.add(page.cursor);
 		cursor = page.cursor;
 	}
-	return out;
+	return { ok: false, reason: `前缀 ${prefix} 超过 ${MAX_PAGES} 页上限，未写入` };
 }
 
 /**
@@ -46,8 +50,9 @@ export async function makeSnapshot(env) {
 	const day = beijingDay(Date.now());
 	const entries = [];
 	for (const prefix of PREFIXES) {
-		const rows = await dumpPrefix(kv, prefix);
-		entries.push(...rows);
+		const result = await dumpPrefix(kv, prefix);
+		if (!result.ok) return result;
+		entries.push(...result.rows);
 	}
 
 	const payload = JSON.stringify({
