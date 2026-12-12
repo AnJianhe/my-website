@@ -90,6 +90,10 @@ async function route(request, env, ctx) {
 
 		// ---------- Mac mini 租赁订单接口 ----------
 		if (path.startsWith("/rent/api/")) {
+			// 暂停无身份验证的截图上传，避免他人凭订单号覆盖付款凭证。
+			if (path === "/rent/api/receipt" && request.method === "POST") {
+				return json({ ok: false, error: "截图上传暂不可用，请联系客服核对付款，请勿重复付款。" }, 503);
+			}
 			// 转化埋点：公开、无鉴权、失败静默，不需要加载管理口令。
 			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the

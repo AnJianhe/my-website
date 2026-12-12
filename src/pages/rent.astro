@@ -229,6 +229,7 @@ const rateText = RATE.toFixed(2);
                     <div id="lkBackup" class="hidden"></div>
                     <div id="lkService" class="hidden mt-3"></div>
 
+                    <p class="warn">截图自助上传暂不可用。付款前请先联系客服确认；如已付款，请勿重复付款，联系人工核对。</p>
                     <div class="result-actions">
                         <button id="payDeposit" type="button" class="btn btn-outline">付定金 ¥199</button>
                         <button id="payFull" type="button" class="btn btn-primary">付全款</button>
@@ -241,7 +242,7 @@ const rateText = RATE.toFixed(2);
                         <h4 class="upload-title">付完款，把截图传上来</h4>
                         <p class="hint">上传后我核对到账，会尽快联系你。</p>
                         <div class="upload-row">
-                            <input id="lkReceiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="file" />
+                            <input id="lkReceiptFile" disabled type="file" accept="image/png,image/jpeg,image/webp" class="file" />
                             <span id="lkReceiptMsg"></span>
                         </div>
                     </div>
@@ -473,7 +474,7 @@ const rateText = RATE.toFixed(2);
                     </div>
 
                     <div id="payHints">
-                        <p class="warn">⚠ 支付宝付款时，备注里必须填上面这行订单编号，否则我们查不到你的付款。</p>
+                        <p class="warn">截图自助上传暂不可用。付款前请先联系客服确认；如已付款，请勿重复付款，联系人工核对。</p>
                         <p class="hint">
                             建议把上面这块<b>截图保存</b>（含订单编号和金额），付款后连同截图发给我们，核对更快。
                         </p>
@@ -485,7 +486,7 @@ const rateText = RATE.toFixed(2);
                         <h4 class="upload-title">付完款后，把付款截图传上来</h4>
                         <p class="hint">上传后我核对到账，会尽快联系你确认交付。</p>
                         <div class="upload-row">
-                            <input id="receiptFile" type="file" accept="image/png,image/jpeg,image/webp" class="file" />
+                            <input id="receiptFile" disabled type="file" accept="image/png,image/jpeg,image/webp" class="file" />
                             <span id="receiptMsg"></span>
                         </div>
                     </div>
