@@ -2441,8 +2441,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 return;
             } else if (button.dataset.action === 'mail-uu') {
-                status.textContent = '邮件发送接口还没接好，先用「复制凭据」发给客户。';
-                return;
+                if (!confirm('把这一单的协助 ID 和验证码重新发到客户邮箱？\n发的是同一份凭据，不会刷新验证码。')) return;
+                path = 'delivery-mail';
+                body = { orderId: id };
             } else if (button.dataset.action === 'invoice') {
                 const o = orders.find((x) => x.id === id);
                 if (!o) return;
@@ -2551,6 +2552,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 if (path === 'delivery-fail') {
                     status.textContent = '已标记这次交付失败，可以重新发起。旧验证码可能已经失效。';
+                }
+                if (path === 'delivery-mail') {
+                    status.textContent = '已把这一单的凭据重新发到客户邮箱。';
                 }
                 if (path === 'mark-test') alert('已标记为测试单：' + id);
             }

@@ -2,7 +2,7 @@ import { listKv } from "../kv-list.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
-import { sendCustomerMail, sendCustomerStatus } from "./notify.js";
+import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
@@ -407,6 +407,20 @@ export async function handleRentAdmin(request, env) {
 			const result = await failDelivery(kv, target.deviceId, target.deliveryId, body.reason);
 			if (!result.ok) return fail(result.error, result.status);
 			return json({ ok: true, deliveryId: result.deliveryId, orderId: result.orderId, deviceId: result.deviceId, duplicate: result.duplicate === true, notice: NOTICE });
+		}
+		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
+		if (path === "delivery-mail") {
+			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
+			if (!idOk(orderId)) return fail("缺少有效订单号");
+			const target = await read(kv, "ord:" + orderId);
+			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
+			if (target.deliveryState !== "done" || !target.uuCode || !target.uuPass) return fail("这单还没有完成交付，没有可重发的凭据", 409);
+			if (!target.email) return fail("订单没有邮箱，无法发信", 409);
+			const mail = await sendDeliveryCodeMail(env, target, { assistId: target.uuAssistId || target.uuCode, code: target.uuPass });
+			if (!mail.sent) return fail("邮件发送失败：" + (mail.reason || "未知原因"), 502);
+			target.deliveredMailedAt = Date.now();
+			await kv.put("ord:" + target.id, JSON.stringify(target));
+			return json({ ok: true, orderId: target.id, mailed: true, notice: NOTICE });
 		}
 		// 立即生成一份快照
 		if (path === "snapshot-now") {
