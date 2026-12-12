@@ -87,7 +87,10 @@ async function stockForOrder(kv, source) {
 		return await getStock(kv, source);
 	} catch {
 		const fallback = await getStockFromSnapshot(kv).catch(() => null);
-		return { ...(fallback || {}), available: 0, stale: true };
+		// 列表不可用时用最近快照的库存：能确认「有机器」就照常下单，只有快照也没有才按无货处理。
+		// stale 会一路传到订单上（stockUnverified），后台能看出这单是按旧数据收的。
+		if (fallback && Number.isFinite(fallback.available)) return { ...fallback, stale: true };
+		return { available: 0, stale: true };
 	}
 }
 async function readJson(request) {
@@ -484,7 +487,7 @@ async function handle(request, env) {
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt });
+		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.nextFreeAt, stockUnverified: stock.stale === true });
 	}
 	// 付款截图：客户扫码付完款，把截图传上来，后台核对
 	if (path === "/receipt" && request.method === "POST") {

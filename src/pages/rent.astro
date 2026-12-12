@@ -2469,16 +2469,21 @@ const rateText = RATE.toFixed(2);
                         var receiptBox = document.getElementById("receiptBox");
                         var payHints = document.getElementById("payHints");
                         if (d.reserved) {
-                            // 预定：先收定金锁位，具体空出时间不承诺，等人工确认
+                            // 预定：库存已经算出来了，就直接告诉客户什么时候能空出来，不写「要单独确认」
                             msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
                             msg.textContent = "现在没有现货，已为你预定。付定金可以锁定这个位置。";
                             var depositAmt = Number(d.deposit || 199);
                             var fullAmt = Number(d.amount || 0);
+                            var freeAt = d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "";
+                            var whenText = freeAt
+                                ? '按现在的租期，最近一台预计 <span class="font-semibold">' + freeAt + '</span>（北京时间）空出来。'
+                                : '有机器空出来就第一时间联系你。';
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
                                 + '<b class="text-90">预定成功，位置已为你保留。</b><br>'
-                                + '现在没有现成空机，<span class="font-semibold">具体哪天空出要单独确认</span> —— 付完定金我会联系你，告诉你准确的日期。'
+                                + '现在没有现成空机。' + whenText
                                 + '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金锁定位置</span>，尾款在交付前付清即可。'
+                                + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存刚才是按最近一次汇总估算的，最终以交付时确认为准）</span>' : '')
                                 + '</div>'
                                 + '<div class="mt-4 flex flex-wrap gap-3">'
                                 + '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>'
