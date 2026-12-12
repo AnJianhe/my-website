@@ -26,6 +26,19 @@ mkdir -p ~/.rent-agent
 chmod +x ~/.rent-agent/rent-agent.sh
 ```
 
+**升级（不重装、不动 token）**：脚本也托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这个地址：
+
+```bash
+curl -fsSL https://mycathe.com/rent/agent/rent-agent.sh -o /tmp/ra.sh && shasum -a 256 /tmp/ra.sh
+# 哈希与仓库 scripts/rent-agent/rent-agent.sh 一致时再装
+install -m 700 /tmp/ra.sh ~/.rent-agent/rent-agent.sh && rm -f /tmp/ra.sh
+launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
+```
+
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v2**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`）；一直没出现说明还是在跑旧脚本。
+
+> 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
+
 ### 3. 写配置
 
 ```bash
