@@ -83,8 +83,15 @@ const rateText = RATE.toFixed(2);
         <!-- ============ 1. Hero：一句话 + 卖点 + 唯一主 CTA ============ -->
         <section class="sec">
             <div class="card-base hero">
-                <div class="hero-visual">
-                    <img src="/rent/mac-mini-cutout.webp" alt="Mac mini 主机" width="1660" height="1350" />
+                <div class="hero-visual device-gallery" aria-label="Mac mini 外观示意">
+                    <figure class="device-view device-view--front">
+                        <img src="/rent/device-front.png" alt="Mac mini 正面外观示意图" width="750" height="740" />
+                        <figcaption>正面 <span>外观示意图</span></figcaption>
+                    </figure>
+                    <figure class="device-view device-view--back">
+                        <img src="/rent/device-back.png" alt="Mac mini 背面外观示意图" width="880" height="380" loading="lazy" />
+                        <figcaption>背面 <span>外观及接口以实际设备为准</span></figcaption>
+                    </figure>
                 </div>
 
                 <div class="hero-copy">
@@ -820,19 +827,48 @@ const rateText = RATE.toFixed(2);
             gap: 3rem;
         }
     }
-    .store .hero-visual {
-        display: flex;
-        justify-content: center;
+    .store .device-gallery {
+        display: grid;
+        gap: 0.8rem;
+        min-width: 0;
     }
-    .store .hero-visual img {
+    .store .device-view {
+        display: grid;
+        justify-items: center;
+        margin: 0;
+        padding: 1rem 1rem 0.8rem;
+        border: 1px solid var(--line-color);
+        border-radius: 1.2rem;
+        background: linear-gradient(145deg, rgba(150, 160, 180, 0.09), rgba(150, 160, 180, 0.02));
+        overflow: hidden;
+    }
+    .store .device-view img {
+        display: block;
         width: 100%;
-        max-width: 220px;
         height: auto;
+        object-fit: contain;
     }
-    @media (min-width: 860px) {
-        .store .hero-visual img {
-            max-width: 400px;
-        }
+    .store .device-view--front img { max-width: 310px; }
+    .store .device-view--back img { max-width: 420px; }
+    .store .device-view figcaption {
+        justify-self: stretch;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.25rem 0.75rem;
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: var(--ink-2);
+    }
+    .store .device-view figcaption span { font-size: 0.75rem; font-weight: 400; }
+    @media (max-width: 859px) {
+        .store .device-gallery { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+        .store .device-view { align-content: end; padding: 0.75rem; }
+    }
+    @media (max-width: 430px) {
+        .store .device-gallery { grid-template-columns: 1fr; }
+        .store .device-view--front img { max-width: 220px; }
     }
     .store .eyebrow {
         display: inline-flex;
