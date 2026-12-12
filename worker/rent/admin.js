@@ -69,6 +69,40 @@ const FUNNEL_NOTICE = "KV 最终一致，写入非原子；同 IP 同步骤 60 �
 const idOk = (id) => typeof id === "string" && /^[a-f0-9]{16}$/.test(id);
 const deviceOk = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{6,64}$/.test(id);
 const safeOrder = (order) => { const { deviceTokenHash, ip, ...rest } = order; return rest; };
+// Device reports arrive every five minutes; allow three intervals for delayed KV writes.
+const DEVICE_ONLINE_MS = 15 * 60 * 1000;
+function safeDevice(id, inventory, mapping, now) {
+	const inv = inventory && typeof inventory === "object" && !Array.isArray(inventory) ? inventory : {};
+	const dev = mapping && typeof mapping === "object" && !Array.isArray(mapping) ? mapping : {};
+	const result = { deviceId: id };
+	for (const field of ["label", "model", "serial", "note"]) {
+		if (typeof inv[field] === "string") result[field] = inv[field];
+	}
+	for (const field of ["cost", "acquiredAt", "updatedAt"]) {
+		if (Number.isFinite(inv[field])) result[field] = inv[field];
+	}
+	if (Array.isArray(inv.faults)) result.faults = inv.faults.map((f) => ({
+		at: Number.isFinite(f?.at) ? f.at : 0,
+		note: typeof f?.note === "string" ? f.note : "",
+		resolved: f?.resolved === true,
+	}));
+	result.orderId = typeof dev.orderId === "string" ? dev.orderId : "";
+	const lastSeenAt = Number.isFinite(dev.lastSeenAt) && dev.lastSeenAt > 0 && dev.lastSeenAt <= now ? dev.lastSeenAt : 0;
+	if (lastSeenAt) {
+		result.lastSeenAt = lastSeenAt;
+		result.lastHeartbeatAt = lastSeenAt;
+	}
+	result.online = !lastSeenAt ? "unknown" : now - lastSeenAt < DEVICE_ONLINE_MS ? "online" : "offline";
+	result.status = "unknown"; // Preserve the legacy response field.
+	if (dev.metrics && typeof dev.metrics === "object" && !Array.isArray(dev.metrics)) {
+		result.metrics = {};
+		for (const field of ["at", "cpu", "mem", "diskUsed", "diskTotal", "netRx", "netTx", "connOut", "mailPorts"]) {
+			if (Number.isFinite(dev.metrics[field])) result.metrics[field] = dev.metrics[field];
+		}
+	}
+	if (["ok", "P0", "P1", "P2"].includes(dev.risk?.level)) result.risk = { level: dev.risk.level };
+	return result;
+}
 async function read(kv, key) {
 	const raw = await kv.get(key);
 	if (!raw) return null;
@@ -238,13 +272,14 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "devices") {
 			const inventory = await list(kv, "rent:inventory:");
 			const mappings = await list(kv, "dev:");
-			const byId = new Map(inventory.map((r) => [r.key.slice(15), r.value]));
+			const byId = new Map(inventory.map((r) => [r.key.slice(15), { inventory: r.value }]));
 			for (const r of mappings) {
-				const id = r.key.slice(4), d = byId.get(id) || { deviceId: id };
-				d.orderId = typeof r.value === "object" && r.value ? r.value.orderId || "" : "";
-				byId.set(id, d);
+				const id = r.key.slice(4), entry = byId.get(id) || {};
+				entry.mapping = r.value;
+				byId.set(id, entry);
 			}
-			return json({ ok: true, devices: [...byId.values()].map((d) => ({ ...d, status: "unknown" })), notice: NOTICE });
+			const now = Date.now();
+			return json({ ok: true, devices: [...byId].map(([id, d]) => safeDevice(id, d.inventory, d.mapping, now)), notice: NOTICE });
 		}
 		// 租赁转化：只读聚合，只返回 0 天/近 7 天的计数和转化率，不返回事件明细。
 		// 访问统计只给 admin 看，rent_admin 不能看。
