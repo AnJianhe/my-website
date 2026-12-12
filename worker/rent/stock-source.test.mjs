@@ -9,6 +9,7 @@ test("stock lists use fixed distinct sources for each actual route and every pag
 	const records = new Map([
 		[`ord:${id}`, JSON.stringify({ id, status: "pending" })],
 		["fleet:private-device", JSON.stringify({ deviceId: "private-device" })],
+		["rent:inventory:private-device", JSON.stringify({ deviceId: "private-device" })],
 	]);
 	const calls = [];
 	const kv = {
@@ -31,12 +32,12 @@ test("stock lists use fixed distinct sources for each actual route and every pag
 		const response = await handleRentApi(request, { KV: kv });
 		assert.equal(response.status, 200, await response.text());
 		const events = logs.mock.calls.slice(beforeLogs).map(({ arguments: [event] }) => event).filter((event) => event?.event === "kv_list");
-		assert.equal(calls.length - beforeCalls, 4);
-		assert.deepEqual(events.map(({ source }) => source), [source, source, source, source]);
-		assert.deepEqual(events.map(({ outcome }) => outcome), ["ok", "ok", "ok", "ok"]);
+		assert.equal(calls.length - beforeCalls, 6);
+		assert.deepEqual(events.map(({ source }) => source), [source, source, source, source, source, source]);
+		assert.deepEqual(events.map(({ outcome }) => outcome), ["ok", "ok", "ok", "ok", "ok", "ok"]);
 		for (const event of events) {
 			assert.deepEqual(Object.keys(event).sort(), ["durationMs", "event", "outcome", "source"]);
-			assert.doesNotMatch(JSON.stringify(event), /private|0123456789abcdef|fleet:|ord:/);
+			assert.doesNotMatch(JSON.stringify(event), /private|0123456789abcdef|fleet:|ord:|inventory:/);
 		}
 	}
 	await assert.rejects(getStock(kv, "private-user-supplied"), /Invalid stock source/);

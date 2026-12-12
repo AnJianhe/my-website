@@ -12,6 +12,8 @@ import { listKv } from "../kv-list.js";
 
 const FLEET_PREFIX = "fleet:";
 const ORDER_PREFIX = "ord:";
+// 现在的设备台账：这批机器才代表「我们真的有哪几台」
+const INVENTORY_PREFIX = "rent:inventory:";
 const MAX_PAGES = 6;
 
 export const STOCK_SOURCES = Object.freeze({
@@ -44,10 +46,20 @@ async function listAll(kv, prefix, source) {
 }
 
 /** 只按已解析好的记录算数字，供实时扫描和快照回退共用。 */
-function computeStock(fleet, orders, now) {
+function computeStock({ inventory, fleet, orders }, now) {
 	/** deviceId -> 空出时间（毫秒），0 表示没排期 */
 	const slots = new Map();
 
+	// 设备台账：每台机器都算「我们有一台」，没排期就是 0
+	for (const d of inventory) {
+		if (!d || typeof d !== "object") continue;
+		const deviceId = typeof d.deviceId === "string" && d.deviceId ? d.deviceId : "";
+		if (!deviceId) continue;
+		const until = Number(d.occupiedUntil);
+		slots.set(deviceId, Number.isFinite(until) ? until : 0);
+	}
+
+	// 旧台账（fleet:）：仍保留兼容，排期会覆盖上面的默认值
 	for (const d of fleet) {
 		if (typeof d.deviceId !== "string" || !d.deviceId) continue;
 		const until = Number(d.occupiedUntil);
@@ -84,7 +96,10 @@ function computeStock(fleet, orders, now) {
 
 export async function getStock(kv, source) {
 	if (!STOCK_SOURCE_SET.has(source)) throw new TypeError("Invalid stock source");
-	return computeStock(await listAll(kv, FLEET_PREFIX, source), await listAll(kv, ORDER_PREFIX, source), Date.now());
+	const inventory = (await listAll(kv, INVENTORY_PREFIX, source)).map((r) => r.value);
+	const fleet = (await listAll(kv, FLEET_PREFIX, source)).map((r) => r.value);
+	const orders = (await listAll(kv, ORDER_PREFIX, source)).map((r) => r.value);
+	return computeStock({ inventory, fleet, orders }, Date.now());
 }
 
 /**
@@ -104,6 +119,7 @@ export async function getStockFromSnapshot(kv) {
 	let snap;
 	try { snap = JSON.parse(raw); } catch { return null; }
 	if (!snap || !Array.isArray(snap.entries)) return null;
+	const inventory = [];
 	const fleet = [];
 	const orders = [];
 	for (const entry of snap.entries) {
@@ -111,8 +127,12 @@ export async function getStockFromSnapshot(kv) {
 		let value;
 		try { value = JSON.parse(entry.value); } catch { continue; }
 		if (!value || typeof value !== "object") continue;
-		if (entry.key.startsWith(FLEET_PREFIX)) fleet.push(value);
+		if (entry.key.startsWith(INVENTORY_PREFIX)) {
+			// 台账的 deviceId 可能在值里，也可能只体现在键尾
+			if (!value.deviceId) value.deviceId = entry.key.slice(INVENTORY_PREFIX.length);
+			inventory.push(value);
+		} else if (entry.key.startsWith(FLEET_PREFIX)) fleet.push(value);
 		else if (entry.key.startsWith(ORDER_PREFIX)) orders.push(value);
 	}
-	return { ...computeStock(fleet, orders, Date.now()), stale: true, snapshotDay: latest.day, snapshotAt: Number(latest.createdAt) || 0 };
+	return { ...computeStock({ inventory, fleet, orders }, Date.now()), stale: true, snapshotDay: latest.day, snapshotAt: Number(latest.createdAt) || 0 };
 }

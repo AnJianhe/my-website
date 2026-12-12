@@ -4,8 +4,8 @@ import { handleRentApi } from "./index.js";
 import { getStockFromSnapshot } from "./stock.js";
 
 const snapEntries = [
-	{ key: "fleet:mac601", value: JSON.stringify({ deviceId: "mac601", occupiedUntil: 0 }) },
-	{ key: "ord:0123456789abcdef", value: JSON.stringify({ id: "0123456789abcdef", status: "pending" }) },
+	{ key: "rent:inventory:mac601", value: JSON.stringify({ deviceId: "mac601", label: "Mac mini", cost: 4799 }) },
+	{ key: "ord:0123456789abcdef", value: JSON.stringify({ id: "0123456789abcdef", status: "pending", deviceId: "mac601" }) },
 ];
 
 function brokenListKv(extra = {}) {
