@@ -84,43 +84,7 @@ const rateText = RATE.toFixed(2);
         <section class="sec">
             <div class="card-base hero">
                 <div class="hero-visual">
-                    <svg viewBox="0 0 520 520" class="w-full h-auto" role="img" aria-label="Mac mini M6 俯视图">
-                        <defs>
-                            <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
-                                <stop offset="0%" stop-color="#f2f3f5" />
-                                <stop offset="38%" stop-color="#dcdee2" />
-                                <stop offset="70%" stop-color="#c9ccd1" />
-                                <stop offset="100%" stop-color="#b9bdc3" />
-                            </linearGradient>
-                            <linearGradient id="rimGrad" x1="0" y1="0" x2="0" y2="1">
-                                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.85" />
-                                <stop offset="55%" stop-color="#ffffff" stop-opacity="0.05" />
-                                <stop offset="100%" stop-color="#6f747b" stop-opacity="0.55" />
-                            </linearGradient>
-                            <radialGradient id="faceLight" cx="34%" cy="26%" r="72%">
-                                <stop offset="0%" stop-color="#ffffff" stop-opacity="0.55" />
-                                <stop offset="55%" stop-color="#ffffff" stop-opacity="0.06" />
-                                <stop offset="100%" stop-color="#000000" stop-opacity="0.10" />
-                            </radialGradient>
-                            <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
-                                <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#0b1019" flood-opacity="0.28" />
-                            </filter>
-                        </defs>
-
-                        <ellipse cx="260" cy="452" rx="176" ry="20" fill="#0b1019" opacity="0.14" />
-
-                        <g filter="url(#softShadow)">
-                            <rect x="70" y="86" width="380" height="380" rx="86" fill="url(#bodyGrad)" />
-                            <rect x="70" y="86" width="380" height="380" rx="86" fill="url(#faceLight)" />
-                            <rect x="72.5" y="88.5" width="375" height="375" rx="84"
-                                fill="none" stroke="url(#rimGrad)" stroke-width="2.5" />
-                        </g>
-
-                        <g opacity="0.16">
-                            <circle cx="260" cy="276" r="132" fill="none" stroke="#8b9096" stroke-width="1" />
-                            <circle cx="260" cy="276" r="104" fill="none" stroke="#8b9096" stroke-width="1" />
-                        </g>
-                    </svg>
+                    <img src="/rent/mac-mini-cutout.webp" alt="Mac mini 主机" width="1660" height="1350" />
                 </div>
 
                 <div class="hero-copy">
@@ -860,13 +824,13 @@ const rateText = RATE.toFixed(2);
         display: flex;
         justify-content: center;
     }
-    .store .hero-visual svg {
+    .store .hero-visual img {
         width: 100%;
         max-width: 220px;
         height: auto;
     }
     @media (min-width: 860px) {
-        .store .hero-visual svg {
+        .store .hero-visual img {
             max-width: 400px;
         }
     }
