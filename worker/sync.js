@@ -1,3 +1,4 @@
+import { listKv } from "./kv-list.js";
 /**
  * 定时同步：把已发布的运行时文章写回 GitHub → 触发一次构建 → 清理已同步记录。
  *
@@ -78,7 +79,7 @@ async function listPublishedKvPosts(env) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < 5; i++) {
-		const page = await env.STATS.list({ prefix: "p:", cursor, limit: 100 });
+		const page = await listKv(env.STATS, "cron.posts.sync", { prefix: "p:", cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await env.STATS.get(k.name);
 			if (!raw) continue;

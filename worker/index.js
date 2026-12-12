@@ -1,3 +1,5 @@
+import { isFourHourSlot } from "./cron-timing.js";
+import { listKv } from "./kv-list.js";
 /**
  * Worker 入口。
  *
@@ -9,7 +11,6 @@
  *
  * 运行时页面意味着：新增文章不需要重新构建。
  */
-import { isFourHourSlot } from "./cron-timing.js";
 import { getStatsSummary, handleStats, trackVisit } from "./stats.js";
 import {
 	currentUser,
@@ -47,9 +48,7 @@ export default {
 
 /** 未捕获异常：记日志 + 限流告警，绝不把堆栈暴露给访客 */
 async function handleUncaught(env, request, error) {
-	const message = error instanceof Error ? error.message : String(error);
-	const stack = error instanceof Error ? (error.stack || "").split("\n").slice(0, 4).join("\n") : "";
-	console.error("uncaught:", request.method, request.url, message);
+	console.error("uncaught request");
 	try {
 		const kv = env.STATS || env.KV;
 		if (kv) {
@@ -59,15 +58,11 @@ async function handleUncaught(env, request, error) {
 			if (!(await kv.get(key))) {
 				await kv.put(key, "1", { expirationTtl: 3600 });
 				const { dispatchAlert } = await import("./rent/alert.js");
-				await dispatchAlert(env, "P1", "[站点错误] " + new URL(request.url).pathname, [
-					request.method + " " + request.url,
-					"错误：" + message,
-					stack,
-				]);
+				await dispatchAlert(env, "P1", "[站点错误] 请求处理失败", ["请求处理发生未捕获异常"]);
 			}
 		}
 	} catch (inner) {
-		console.error("error-report failed:", inner instanceof Error ? inner.message : String(inner));
+		console.error("error-report failed");
 	}
 	const isApi = request.url.includes("/api/") || request.url.includes("/rent/api/");
 	if (isApi) {
@@ -136,7 +131,7 @@ async function route(request, env, ctx) {
 		// ---------- 文章 API ----------
 		if (path === "/api/posts") {
 			if (request.method === "POST") return handleCreatePost(request, env);
-			const posts = await listPublishedPosts(env);
+			const posts = await listPublishedPosts(env, "http.posts.api");
 			return json({ ok: true, posts });
 		}
 
@@ -158,7 +153,7 @@ async function route(request, env, ctx) {
 			const users = [];
 			let cursor;
 			for (let i = 0; i < 4; i++) {
-				const page = await env.STATS.list({ prefix: "u:", cursor, limit: 100 });
+				const page = await listKv(env.STATS, "http.admin.overview", { prefix: "u:", cursor, limit: 100 });
 				const values = await readKvInBatches(env.STATS, page.keys.map((k) => k.name));
 				for (const raw of values) {
 					if (raw) {
@@ -176,7 +171,7 @@ async function route(request, env, ctx) {
 
 		// 动态文章 sitemap（运行时文章不进 Astro 构建，需要单独给搜索引擎）
 		if (path === "/sitemap-dynamic.xml") {
-			const posts = await listPublishedPosts(env);
+			const posts = await listPublishedPosts(env, "http.posts.sitemap");
 			const urls = posts
 				.map((p) => {
 					const when = new Date(p.createdAt).toISOString().slice(0, 10);
@@ -197,7 +192,7 @@ ${urls}
 
 		if (path === "/p" || path === "/p/") {
 			const user = await currentUser(request, env);
-			return html(listPage(await listPublishedPosts(env), user && { name: user.name, role: user.role }));
+			return html(listPage(await listPublishedPosts(env, "http.posts.index"), user && { name: user.name, role: user.role }));
 		}
 
 		if (path.startsWith("/p/")) {
@@ -244,8 +239,8 @@ export async function scheduled(event, env, ctx) {
 	// —— 每 15 分钟：告警升级 ——
 	ctx.waitUntil(
 		escalateAlerts(env, env.STATS || env.KV)
-			.then((r) => { if (r.escalated) console.log("alert escalate:", JSON.stringify(r)); })
-			.catch((e) => console.error("escalate failed:", e.message)),
+			.then((r) => { if (r.escalated) console.log("alert escalate:", { checked: r.checked, escalated: r.escalated }); })
+			.catch((e) => console.error("escalate failed")),
 	);
 
 	// —— 每 4 小时才跑的重活 ——
@@ -253,34 +248,34 @@ export async function scheduled(event, env, ctx) {
 
 	ctx.waitUntil(
 		syncPostsToGitHub(env)
-			.then((r) => console.log("sync:", JSON.stringify(r)))
-			.catch((e) => console.error("sync failed:", e.message)),
+			.then((r) => console.log("sync:", { ok: r.ok === true, synced: typeof r.synced === "number" ? r.synced : 0 }))
+			.catch((e) => console.error("sync failed")),
 	);
 	// 到期前 3 天提醒：每个订单只发一次；没有 EMAIL 绑定或发信失败都只记日志
 	ctx.waitUntil(
 		notifyExpiringOrders(env)
-			.then((r) => console.log("rent notify:", JSON.stringify(r)))
-			.catch((e) => console.error("rent notify failed:", e.message)),
+			.then((r) => console.log("rent notify:", { checked: r.checked, sent: r.sent }))
+			.catch((e) => console.error("rent notify failed")),
 	);
 	// 到期释放：把该腾出来的机器放回可用池，否则自动交付迟早没机器可分配
 	ctx.waitUntil(
 		releaseExpiredDevices(env)
-			.then((r) => console.log("rent lifecycle:", JSON.stringify(r)))
-			.catch((e) => console.error("rent lifecycle failed:", e.message)),
+			.then((r) => console.log("rent lifecycle:", { checked: r.checked, released: r.released }))
+			.catch((e) => console.error("rent lifecycle failed")),
 	);
 	// 自动纠偏暂时停用：KV 列表截断及并发均可能导致误释放或修改有效订单。
 	// 冲突需人工核查；恢复自动操作前应使用支持原子事务的存储。
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
 	ctx.waitUntil(
 		notifyPendingOrders(env)
-			.then((r) => console.log("rent pending:", JSON.stringify(r)))
-			.catch((e) => console.error("rent pending failed:", e.message)),
+			.then((r) => console.log("rent pending:", { checked: r.checked, sent: r.sent }))
+			.catch((e) => console.error("rent pending failed")),
 	);
 	// 数据快照：每天一份，保留 30 天，防手滑改坏单条数据
 	ctx.waitUntil(
 		makeSnapshot(env)
-			.then((r) => { if (r.ok) console.log("snapshot:", JSON.stringify(r)); })
-			.catch((e) => console.error("snapshot failed:", e.message)),
+			.then((r) => { if (r.ok) console.log("snapshot:", { keys: r.keys, bytes: r.bytes }); })
+			.catch((e) => console.error("snapshot failed")),
 	);
 }
 

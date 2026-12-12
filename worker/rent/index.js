@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 租赁接口。KV 是最终一致存储，不支持原子检查/写入或跨区域读后写一致性。
  * 设备状态仅供参考，绝不能据此自动锁机；绑定、续期必须由管理员串行操作，
@@ -232,7 +233,7 @@ async function handle(request, env) {
 					const { scheduleEscalation } = await import("./alert.js");
 					await scheduleEscalation(env, kv, "[租机告警] " + deviceId + " 未处理，已升级", alert.detail);
 				}
-				console.log("alert:", deviceId, alert.level, alert.codes.join(","));
+				console.log("alert: 已触发");
 			}
 			return json({ ok: true, risk, alert: alertSent });
 		}
@@ -368,7 +369,7 @@ async function handle(request, env) {
 		if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
 			return json({ ok: false, error: "请填写下单时用的邮箱" }, 400);
 		}
-		const listed = await kv.list({ prefix: "ord:", limit: 500 });
+		const listed = await listKv(kv, "http.rent.order.find", { prefix: "ord:", limit: 500 });
 		const found = [];
 		for (const key of listed.keys) {
 			const raw = await kv.get(key.name);
@@ -508,7 +509,7 @@ async function handle(request, env) {
 		if (path === "/orders" && request.method === "GET") {
 			const list = []; let cursor;
 			for (let i = 0; i < 6; i++) {
-				const page = await kv.list({ prefix: ORDER_PREFIX, cursor, limit: 100 });
+				const page = await listKv(kv, "http.rent.legacy.orders", { prefix: ORDER_PREFIX, cursor, limit: 100 });
 				for (const k of page.keys) { const order = await getOrder(kv, k.name.slice(ORDER_PREFIX.length)); if (order) list.push(order); }
 				if (page.list_complete) break;
 				cursor = page.cursor;

@@ -115,7 +115,7 @@ export async function uploadBackup(env, kv, orderId, request) {
 	} catch (error) {
 		rec.status = "failed";
 		await kv.put("bkp:" + orderId, JSON.stringify(rec), { expirationTtl: 60 * 60 * 24 * 8 });
-		console.log("backup: 上传失败", orderId, error instanceof Error ? error.message : String(error));
+		console.log("backup: 上传失败");
 		return json({ ok: false, error: "上传失败，请重试" }, 500);
 	}
 }

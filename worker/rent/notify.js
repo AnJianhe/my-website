@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 租赁邮件通知。
  *
@@ -34,7 +35,7 @@ async function send(env, subject, lines) {
 	} catch (error) {
 		// 把 Cloudflare 的错误码写出来，方便排查是没认证还是没验证
 		const code = error && typeof error === "object" && "code" in error ? error.code : "";
-		console.log("notify: 发信失败", code || "", error instanceof Error ? error.message : String(error));
+		console.log("notify: 发信失败");
 		return false;
 	}
 }
@@ -66,7 +67,7 @@ export async function notifyNewOrder(env, ctx, order) {
 		// 只有真的发出去了才记标记，否则下次还有机会补发
 		if (ok) await kv.put(marker, "1", { expirationTtl: 60 * 60 * 24 * 30 });
 	} catch (error) {
-		console.log("notify: 新订单通知异常", error instanceof Error ? error.message : String(error));
+		console.log("notify: 新订单通知异常");
 	}
 }
 
@@ -80,7 +81,7 @@ export async function notifyNewOrder(env, ctx, order) {
 export async function sendCustomerMail(env, order) {
 	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
 	if (!env.RESEND_API_KEY) {
-		console.log("mail: 未配置 RESEND_API_KEY，跳过客户邮件", order.id);
+		console.log("mail: 未配置 RESEND_API_KEY，跳过客户邮件");
 		return { sent: false, reason: "未配置发信服务" };
 	}
 	const lines = [
@@ -119,12 +120,12 @@ export async function sendCustomerMail(env, order) {
 		});
 		if (!res.ok) {
 			const detail = (await res.text()).slice(0, 300);
-			console.log("mail: Resend 返回失败", res.status, detail);
+			console.log("mail: Resend 返回失败", res.status);
 			return { sent: false, reason: "HTTP " + res.status };
 		}
 		return { sent: true };
 	} catch (error) {
-		console.log("mail: 发送异常", error instanceof Error ? error.message : String(error));
+		console.log("mail: 发送异常");
 		return { sent: false, reason: "网络异常" };
 	}
 }
@@ -182,12 +183,12 @@ export async function sendCustomerStatus(env, order, event) {
 			}),
 		});
 		if (!res.ok) {
-			console.log("mail: 状态通知失败", event, res.status);
+			console.log("mail: 状态通知失败", res.status);
 			return { sent: false, reason: "HTTP " + res.status };
 		}
 		return { sent: true };
 	} catch (error) {
-		console.log("mail: 状态通知异常", error instanceof Error ? error.message : String(error));
+		console.log("mail: 状态通知异常");
 		return { sent: false, reason: "网络异常" };
 	}
 }
@@ -230,12 +231,12 @@ export async function sendCustomerExpiryReminder(env, order, days = 3) {
 			}),
 		});
 		if (!res.ok) {
-			console.log("mail: 客户到期提醒失败", res.status, (await res.text()).slice(0, 200));
+			console.log("mail: 客户到期提醒失败", (await res.text(), res.status));
 			return { sent: false, reason: "HTTP " + res.status };
 		}
 		return { sent: true };
 	} catch (error) {
-		console.log("mail: 客户到期提醒异常", error instanceof Error ? error.message : String(error));
+		console.log("mail: 客户到期提醒异常");
 		return { sent: false, reason: "网络异常" };
 	}
 }
@@ -255,7 +256,7 @@ export async function notifyPendingOrders(env) {
 	const stale = [];
 	let cursor;
 	for (let page = 0; page < 6; page++) {
-		const listed = await kv.list({ prefix: "ord:", cursor, limit: 100 });
+		const listed = await listKv(kv, "cron.rent.pending", { prefix: "ord:", cursor, limit: 100 });
 		const raw = await Promise.all(listed.keys.map((key) => kv.get(key.name)));
 		for (const value of raw) {
 			if (!value) continue;
@@ -298,7 +299,7 @@ export async function notifyExpiringOrders(env) {
 	try {
 		let cursor;
 		for (let page = 0; page < 6; page++) {
-			const listed = await kv.list({ prefix: "ord:", cursor, limit: 100 });
+			const listed = await listKv(kv, "cron.rent.expiry", { prefix: "ord:", cursor, limit: 100 });
 			const raw = await Promise.all(listed.keys.map((key) => kv.get(key.name)));
 			for (const value of raw) {
 				if (!value) continue;
@@ -338,7 +339,7 @@ export async function notifyExpiringOrders(env) {
 						}
 					}
 				} catch (error) {
-					console.log("notify: 管理员到期提醒异常", error instanceof Error ? error.message : String(error));
+					console.log("notify: 管理员到期提醒异常");
 				}
 				try {
 					if (!await kv.get(customerMarker)) {
@@ -346,7 +347,7 @@ export async function notifyExpiringOrders(env) {
 						if (result.sent) await kv.put(customerMarker, "1", { expirationTtl: 60 * 60 * 24 * 90 });
 					}
 				} catch (error) {
-					console.log("notify: 客户到期提醒异常", error instanceof Error ? error.message : String(error));
+					console.log("notify: 客户到期提醒异常");
 				}
 			}
 			if (listed.list_complete) break;
@@ -354,7 +355,7 @@ export async function notifyExpiringOrders(env) {
 			cursor = listed.cursor;
 		}
 	} catch (error) {
-		console.log("notify: 到期检查异常", error instanceof Error ? error.message : String(error));
+		console.log("notify: 到期检查异常");
 	}
 	return { checked, sent };
 }

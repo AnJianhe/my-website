@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 存储层：优先 D1，没有 D1 就退回 KV。
  *
@@ -186,7 +187,7 @@ class KVStore {
 		const out = [];
 		let cursor;
 		for (let i = 0; i < 5; i++) {
-			const page = await this.kv.list({ prefix: SUBMISSION_PREFIX, cursor, limit: 100 });
+			const page = await listKv(this.kv, "http.exam.admin.submissions", { prefix: SUBMISSION_PREFIX, cursor, limit: 100 });
 			for (const k of page.keys) {
 				const raw = await this.kv.get(k.name);
 				if (!raw) continue;
@@ -240,7 +241,7 @@ class KVStore {
 		let n = 0;
 		let cursor;
 		for (let i = 0; i < 20; i++) {
-			const page = await this.kv.list({ prefix: SUBMISSION_PREFIX, cursor, limit: 1000 });
+			const page = await listKv(this.kv, "http.exam.admin.count", { prefix: SUBMISSION_PREFIX, cursor, limit: 1000 });
 			n += page.keys.length;
 			if (page.list_complete) break;
 			cursor = page.cursor;

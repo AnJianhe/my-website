@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 库存看板。
  *
@@ -17,7 +18,7 @@ async function listAll(kv, prefix) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < MAX_PAGES; i++) {
-		const page = await kv.list({ prefix, cursor, limit: 100 });
+		const page = await listKv(kv, "http.rent.stock", { prefix, cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await kv.get(k.name);
 			if (!raw) continue;

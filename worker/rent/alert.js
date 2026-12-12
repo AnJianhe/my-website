@@ -1,3 +1,4 @@
+import { listKv } from "../kv-list.js";
 /**
  * 告警通道。
  *
@@ -18,10 +19,10 @@ async function postJson(url, body, headers = {}) {
 			headers: { "content-type": "application/json", ...headers },
 			body: JSON.stringify(body),
 		});
-		if (!res.ok) console.log("alert: POST 失败", res.status, url.slice(0, 60));
+		if (!res.ok) console.log("alert: POST 失败", res.status);
 		return res.ok;
-	} catch (error) {
-		console.log("alert: POST 异常", error instanceof Error ? error.message : String(error));
+	} catch {
+		console.log("alert: POST 异常");
 		return false;
 	}
 }
@@ -120,12 +121,12 @@ async function aliyunRpc(env, host, params) {
 		const res = await fetch(url, { method: "GET" });
 		const data = await res.json().catch(() => ({}));
 		if (!res.ok || data.Code) {
-			console.log("alert: 阿里云失败", host, data.Code || res.status, data.Message || "");
+			console.log("alert: 阿里云失败", res.status);
 			return { ok: false, reason: data.Code || "HTTP " + res.status };
 		}
 		return { ok: true, data };
 	} catch (error) {
-		console.log("alert: 阿里云异常", error instanceof Error ? error.message : String(error));
+		console.log("alert: 阿里云异常");
 		return { ok: false, reason: "网络异常" };
 	}
 }
@@ -217,7 +218,7 @@ export async function escalateAlerts(env, kv) {
 	const now = Date.now();
 	let checked = 0;
 	let escalated = 0;
-	const listed = await kv.list({ prefix: "esc:", limit: 100 });
+	const listed = await listKv(kv, "cron.rent.escalate", { prefix: "esc:", limit: 100 });
 	for (const key of listed.keys) {
 		const raw = await kv.get(key.name);
 		if (!raw) continue;
@@ -229,7 +230,7 @@ export async function escalateAlerts(env, kv) {
 		const voice = await sendAliyunVoice(env, rec.title || "租机告警");
 		await kv.delete(key.name);
 		escalated++;
-		console.log("alert: 升级为电话", rec.title, "sms=", sms, "voice=", voice);
+		console.log("alert: 升级为电话", { sms: sms === true, voice: voice === true });
 	}
 	return { checked, escalated };
 }
