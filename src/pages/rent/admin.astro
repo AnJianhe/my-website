@@ -2572,6 +2572,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     status.textContent = '设备 ' + (body && body.deviceId) + ' 的 token 已生成，只显示这一次，请马上装到 Mac 上。';
                 }
                 await load();
+                if (path === 'paid' && result && result.deliveryStarted) {
+                    status.textContent = '已确认到账并自动发起交付。Mac 会在下次心跳（≤5 分钟）刷新验证码并给客户发邮件。';
+                }
                 if (path === 'delivery-start') {
                     status.textContent = '已发起交付。Mac 代理会在下次心跳（最多 5 分钟）刷新验证码并给客户发邮件；状态变「已交付」后凭据会显示在订单卡片里。';
                 }
@@ -2892,7 +2895,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             qoSay('确认到账…');
             try {
                 const result = await api('paid', { id, status: 'paid' });
-                qoSay('已确认到账。' + (result && result.autoDelivered ? '\n已自动绑定设备：' + result.deviceId : '\n未自动分配设备（列表不可用或没有空闲机器），可点「绑定设备」手动指定。'));
+                qoSay('已确认到账。' + (result && result.autoDelivered ? '\n已自动绑定设备：' + result.deviceId + (result.deliveryStarted ? '\n已自动发起交付，等 Mac 心跳（≤5 分钟）刷新验证码并邮件通知客户。' : '\n交付未自动发起，可点「发起交付」。') : '\n未自动分配设备（没有空闲机器），可点「绑定设备」手动指定。'));
                 await load();
             } catch (error) {
                 qoSay('确认到账失败：' + error.message);
@@ -2908,7 +2911,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             qoSay('绑定设备…');
             try {
                 const result = await api('delivery-bind', { orderId: id, deviceId: trimmed });
-                qoSay('已绑定 ' + result.deviceId + '，到期 ' + date(result.expiresAt) + '。下一步可以点「发起交付」。');
+                qoSay('已绑定 ' + result.deviceId + '，到期 ' + date(result.expiresAt) + '。' + (result.deliveryStarted ? '\n已自动发起交付，等 Mac 心跳刷新验证码。' : '\n可以点「发起交付」。'));
                 await load();
             } catch (error) {
                 qoSay('绑定失败：' + error.message);
