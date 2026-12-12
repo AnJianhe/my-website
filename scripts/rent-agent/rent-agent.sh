@@ -1,9 +1,7 @@
 #!/bin/bash
 # rent-agent.sh —— Mac mini 端上报脚本
 #
-# 做两件事：
-#   1. 从 UU 远程 CLI 读出「设备码 + 验证码」，上报给服务器，客户就能在网页上看到
-#   2. 采集运行指标（CPU/内存/磁盘/流量/连接数/进程名），服务器判断有没有异常使用
+# 采集运行指标（CPU/内存/磁盘/流量/连接数/进程名），服务器判断有没有异常使用。
 #
 # 用法：
 #   ./rent-agent.sh            # 跑一次
@@ -37,49 +35,7 @@ die() { log "错误：$*"; exit 1; }
 [[ -n "${RENT_DEVICE_TOKEN:-}" ]] || die "缺少 RENT_DEVICE_TOKEN"
 command -v jq >/dev/null || die "缺少 jq，请先 brew install jq"
 
-# ---------- 1. 读 UU 远程凭据 ----------
-# UU 远程官方 CLI 叫 uuyc-cli，装在应用目录的 bin 下。
-# 不同版本的子命令名可能不同，这里按顺序尝试几种常见写法，拿到就停。
-uu_code=""
-uu_pass=""
-
-find_uuyc_cli() {
-	local candidates=(
-		"/Applications/UU远程.app/Contents/Resources/bin/uuyc-cli"
-		"/Applications/NetEaseUU.app/Contents/Resources/bin/uuyc-cli"
-		"/Applications/UU.app/Contents/Resources/bin/uuyc-cli"
-	)
-	for c in "${candidates[@]}"; do
-		[[ -x "$c" ]] && echo "$c" && return 0
-	done
-	command -v uuyc-cli 2>/dev/null && return 0
-	return 1
-}
-
-read_uu_credentials() {
-	local cli
-	cli="$(find_uuyc_cli)" || { log "没找到 uuyc-cli，跳过 UU 凭据上报"; return 0; }
-
-	# 依次尝试几种可能的查询命令，只要返回 JSON 里有验证码就算成功
-	local out
-	for sub in "assist info --json" "assist code --json" "remote code --json" "device code --json"; do
-		# shellcheck disable=SC2086
-		out="$("$cli" $sub 2>/dev/null)" || continue
-		[[ -z "$out" ]] && continue
-		local code pass
-		code="$(echo "$out" | jq -r '(.device_id // .deviceId // .id // empty)' 2>/dev/null)"
-		pass="$(echo "$out" | jq -r '(.code // .verify_code // .verifyCode // .password // empty)' 2>/dev/null)"
-		if [[ -n "$code" ]]; then
-			uu_code="$code"
-			uu_pass="$pass"
-			log "读到 UU 凭据（子命令：$sub）"
-			return 0
-		fi
-	done
-	log "uuyc-cli 存在但没解析出凭据，请检查子命令名（可在终端手动跑 '$cli --help' 确认）"
-}
-
-# ---------- 2. 采集运行指标 ----------
+# ---------- 采集运行指标 ----------
 collect_metrics() {
 	# CPU：取 1 秒采样后的 user+sys
 	local cpu
@@ -133,15 +89,12 @@ collect_metrics() {
 }
 
 # ---------- 主流程 ----------
-read_uu_credentials
 metrics="$(collect_metrics)"
 
 payload="$(jq -n \
 	--arg deviceId "$RENT_DEVICE_ID" \
-	--arg code "$uu_code" \
-	--arg pass "$uu_pass" \
 	--argjson metrics "$metrics" \
-	'{deviceId:$deviceId} + (if $code != "" then {code:$code, pass:$pass} else {} end) + {metrics:$metrics}')"
+	'{deviceId:$deviceId, metrics:$metrics}')"
 
 if [[ $DRY_RUN -eq 1 ]]; then
 	echo "$payload" | jq .
