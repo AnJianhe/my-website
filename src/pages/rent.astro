@@ -203,6 +203,11 @@ const rateText = RATE.toFixed(2);
                         <label class="label" for="lookupEmail">下单时填的邮箱<span class="label-soft">（自助服务需要）</span></label>
                         <input id="lookupEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
                     </div>
+                    <button id="sendCodeBtn" type="button" class="btn btn-soft row-cta">发送验证码</button>
+                    <div class="field">
+                        <label class="label" for="lookupCode">邮箱验证码<span class="label-soft">（6 位，5 分钟有效）</span></label>
+                        <input id="lookupCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" class="input input--mono" />
+                    </div>
                     <button id="lookupBtn" type="button" class="btn btn-outline row-cta">查询订单</button>
                 </div>
                 <span id="lookupMsg" role="status" aria-live="polite"></span>
@@ -2150,7 +2155,13 @@ const rateText = RATE.toFixed(2);
             function renderCredential(d) {
                 var box = document.getElementById("lkCredential");
                 if (!box) return;
-                if (d.paid && d.hasCredential) {
+                if (d.paid && d.hasCredential && d.uuCode) {
+                    // 邮箱所有权已验证（验证码），这时才把连接凭据给客户
+                    box.textContent = "UU 设备码：" + d.uuCode + "　验证码：" + (d.uuPass || "") + "（只给你自己用，不要转发）";
+                    box.classList.remove("hidden");
+                } else if (d.paid && d.hasCredential) {
+                    box.textContent = "连接凭据已生成。点「发送验证码」验证邮箱后就能看到。";
+                    box.classList.remove("hidden");
                     box.textContent = "连接凭据已生成。为保护设备安全，请联系客服核验身份后获取。";
                     box.classList.remove("hidden");
                 } else {
@@ -2323,6 +2334,34 @@ const rateText = RATE.toFixed(2);
                 });
             })();
 
+            // 发送验证码：只发到下单邮箱，证明邮箱所有权后再给订单详情与凭据
+            var sendCodeBtn = document.getElementById("sendCodeBtn");
+            if (sendCodeBtn) {
+                sendCodeBtn.addEventListener("click", function () {
+                    var no = (document.getElementById("lookupNo").value || "").trim().toLowerCase();
+                    if (!/^[a-f0-9]{16}$/.test(no)) { lkMsg("订单号是 16 位，请核对后再试", "text-red-500"); return; }
+                    sendCodeBtn.disabled = true;
+                    lkMsg("正在发送验证码…", "text-75");
+                    fetch("/rent/api/order/otp", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ no: no }),
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            sendCodeBtn.disabled = false;
+                            if (d && d.ok) {
+                                lkMsg(d.message || "验证码已发到下单邮箱。", "text-(--primary)");
+                                var codeEl = document.getElementById("lookupCode");
+                                if (codeEl) codeEl.focus();
+                            } else {
+                                lkMsg((d && d.error) || "发送失败，请稍后再试", "text-red-500");
+                            }
+                        })
+                        .catch(function () { sendCodeBtn.disabled = false; lkMsg("发送失败，请检查网络", "text-red-500"); });
+                });
+            }
+            var lkTicket = "";
             var lookupBtn = document.getElementById("lookupBtn");
             if (lookupBtn) {
                 lookupBtn.addEventListener("click", function () {
@@ -2332,15 +2371,23 @@ const rateText = RATE.toFixed(2);
                         return;
                     }
                     lkMsg("查询中…", "text-75");
+                    var codeVal = (document.getElementById("lookupCode").value || "").replace(/\D/g, "");
+                    if (!/^\d{6}$/.test(codeVal)) { lkMsg("先点「发送验证码」，再把收到的 6 位数字填进来。", "text-red-500"); return; }
                     var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
                     fetch("/rent/api/order?no=" + encodeURIComponent(no) + (lkEmail ? "&email=" + encodeURIComponent(lkEmail) : ""))
-                        .then(function (r) { return r.json(); })
+                    var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
+                    fetch("/rent/api/order/otp-verify", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ no: no, code: codeVal }),
+                    })
                         .then(function (d) {
                             if (!d || !d.ok) {
                                 lkMsg((d && d.error) || "查询失败", "text-red-500");
                                 return;
                             }
                             lkOrder = d;
+                            lkTicket = d.ticket || "";
                             lkStage = "full";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
@@ -2385,14 +2432,13 @@ const rateText = RATE.toFixed(2);
                     var file = this.files && this.files[0];
                     if (!file || !lkOrder) return;
                     // 服务端要校验下单邮箱，这里问一次
-                    var lkReceiptEmail = (prompt("请填写下单时用的邮箱（确认是你本人）", "") || "").trim().toLowerCase();
-                    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(lkReceiptEmail)) {
+                    // 已通过邮箱验证码拿到门票，直接用门票上传，不再问邮箱
+                    if (!lkTicket) {
                         var m0 = document.getElementById("lkReceiptMsg");
-                        if (m0) { m0.textContent = "需要填写下单时的邮箱才能上传。"; m0.className = "text-sm min-h-4 text-red-500"; }
+                        if (m0) { m0.textContent = "请先点「发送验证码」验证邮箱，再传付款截图。"; m0.className = "text-sm min-h-4 text-red-500"; }
                         this.value = "";
                         return;
                     }
-                    var msgEl = document.getElementById("lkReceiptMsg");
                     var say = function (t, c) { msgEl.textContent = t; msgEl.className = "text-sm min-h-4 " + (c || ""); };
                     say("处理中…", "text-75");
                     shrinkImage(file, 1600, 0.82)
@@ -2401,7 +2447,7 @@ const rateText = RATE.toFixed(2);
                             return fetch("/rent/api/receipt", {
                                 method: "POST",
                                 headers: { "content-type": "application/json" },
-                                body: JSON.stringify({ orderNo: lkOrder.orderNo, email: lkReceiptEmail, dataUrl: dataUrl, stage: lkStage }),
+                                body: JSON.stringify({ orderNo: lkOrder.orderNo, ticket: lkTicket, dataUrl: dataUrl, stage: lkStage }),
                             }).then(function (r) { return r.json(); });
                         })
                         .then(function (d) {
