@@ -55,3 +55,22 @@ test("stock display still reports failure when neither live nor snapshot data ex
 	const response = await handleRentApi(new Request("https://example.test/rent/api/stock"), { KV: kv });
 	assert.equal(response.status, 503);
 });
+
+test("order creation degrades to reserved instead of failing when listing is unavailable", async (t) => {
+	t.mock.method(console, "log", () => {});
+	delete globalThis.caches;
+	const kv = brokenListKv();
+	const request = new Request("https://example.test/rent/api/order", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		body: JSON.stringify({ name: "客户", contact: "contact-1", email: "buyer@example.test", platform: "none", months: 1, startDate: "2026-12-15" }),
+	});
+	const response = await handleRentApi(request, { KV: kv, ctx: null });
+	assert.equal(response.status, 200);
+	const body = await response.json();
+	assert.equal(body.ok, true);
+	assert.equal(body.reserved, true, "无法确认库存时必须走预定，而不是承诺可租");
+	const stored = JSON.parse(kv.records.get("ord:" + body.orderNo));
+	assert.equal(stored.stockUnverified, true);
+	assert.equal(stored.status, "reserved");
+});
