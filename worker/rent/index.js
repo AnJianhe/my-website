@@ -17,7 +17,7 @@ import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
-import { getStock } from "./stock.js";
+import { getStock, STOCK_SOURCES } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
 const RECEIPT_PREFIX = "rcpt:";
@@ -292,7 +292,7 @@ async function handle(request, env) {
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号是 16 位字母数字，请核对" }, 400);
 		const o = await getOrder(kv, no);
 		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
-		const stock = await getStock(kv);
+		const stock = await getStock(kv, STOCK_SOURCES.ORDER_QUERY);
 		const payload = {
 			ok: true,
 			orderNo: o.id,
@@ -383,7 +383,7 @@ async function handle(request, env) {
 			discount = applied.discount;
 		}
 		// 库存：现在没有可租机器时，不直接成交，转为「预定」并保留名额
-		const stock = await getStock(kv);
+		const stock = await getStock(kv, STOCK_SOURCES.ORDER_CREATE);
 		const reserved = stock.available <= 0;
 		const id = randomHex(8);
 		const order = { id, name, contact, email, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
@@ -431,7 +431,7 @@ async function handle(request, env) {
 	// 库存看板：实时算，空出时间一过自动变可租
 	if (path === "/stock" && request.method === "GET") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		return json(await getStock(kv));
+		return json(await getStock(kv, STOCK_SOURCES.STOCK));
 	}
 	// 优惠码预览：只回面额，不回使用次数等内部信息
 	if (path === "/promo" && request.method === "GET") {
