@@ -31,7 +31,6 @@ import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { escalateAlerts } from "./rent/alert.js";
-import { releaseExpiredDevices } from "./rent/lifecycle.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
 
@@ -234,7 +233,7 @@ async function readKvInBatches(kv, keys) {
  *
  * cron 每 15 分钟跑一次，但重活按小时分频率：
  *   · 每 15 分钟：告警升级检查（P1 超时转电话），很轻，只在有记录时才干活
- *   · 每 4 小时：文章同步 GitHub、到期提醒、到期释放、抢占纠偏、催款
+ *   · 每 4 小时：文章同步 GitHub、到期提醒、催款、数据快照
  */
 export async function scheduled(event, env, ctx) {
 	// —— 每 15 分钟：告警升级 ——
@@ -258,12 +257,7 @@ export async function scheduled(event, env, ctx) {
 			.then((r) => console.log("rent notify:", { checked: r.checked, sent: r.sent }))
 			.catch((e) => console.error("rent notify failed")),
 	);
-	// 到期释放：把该腾出来的机器放回可用池，否则自动交付迟早没机器可分配
-	ctx.waitUntil(
-		releaseExpiredDevices(env)
-			.then((r) => console.log("rent lifecycle:", { checked: r.checked, released: r.released }))
-			.catch((e) => console.error("rent lifecycle failed")),
-	);
+	// 到期仅提醒，设备释放须经人工确认。
 	// 自动纠偏暂时停用：KV 列表截断及并发均可能导致误释放或修改有效订单。
 	// 冲突需人工核查；恢复自动操作前应使用支持原子事务的存储。
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
