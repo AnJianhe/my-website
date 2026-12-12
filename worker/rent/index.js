@@ -34,7 +34,7 @@ export function depositFor(amount) {
 	return value >= 50 ? value : 0; // 小于 50 就不收定金了，没意义
 }
 // 服务协议版本：改动条款时同步更新，订单里会留痕，出纠纷时能证明当时同意的是哪一版
-const TERMS_VERSION = "2026-12-12c";
+const TERMS_VERSION = "2026-12-13";
 const DEVICE_PREFIX = "dev:";
 const ADMIN_TOKEN_ENV = "ADMIN_TOKEN";
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
