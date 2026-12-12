@@ -124,20 +124,16 @@ test("订单查询返回进度条需要的字段，但邮箱不对不返回连�
 	assert.equal(right.uuPass, undefined, "公开接口不应返回验证码");
 });
 
-test("邮箱找回订单只回摘要，不回凭据，且邮箱不对时返回空列表", async () => {
-	const kv = mockKv();
-	const env = { KV: kv };
-	await post(env, "/order", BASE_ORDER);
-	await post(env, "/order", { ...BASE_ORDER, email: "other@example.com" });
-
-	const mine = await (await post(env, "/order/find", { email: "test@example.com" })).json();
-	assert.equal(mine.ok, true);
-	assert.equal(mine.count, 1);
-	assert.ok(mine.orders[0].orderNo);
-	assert.equal(mine.orders[0].uuCode, undefined, "摘要里不能带凭据");
-
-	const none = await (await post(env, "/order/find", { email: "nobody@example.com" })).json();
-	assert.equal(none.count, 0);
+test("未经验证的邮箱找回一律关闭且不读取 KV", async () => {
+	const kv = { async list() { throw new Error("must not list"); }, async get() { throw new Error("must not read"); } };
+	for (const email of ["test@example.com", "nobody@example.com", ""]) {
+		const res = await post({ KV: kv }, "/order/find", { email });
+		assert.equal(res.status, 503);
+		const body = await res.json();
+		assert.equal(body.ok, false);
+		assert.match(body.error, /联系客服/);
+		assert.equal(body.orders, undefined);
+	}
 });
 
 // ---------- 备份服务降级 ----------
@@ -148,7 +144,7 @@ test("没绑定 R2 时备份接口返回 503，不抛错", async () => {
 	assert.equal(res.status, 503);
 	const data = await res.json();
 	assert.equal(data.ok, false);
-	assert.match(data.error, /暂未开通/);
+	assert.match(data.error, /联系客服/);
 });
 
 // ---------- 异常识别规则 ----------

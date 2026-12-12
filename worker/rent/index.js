@@ -12,17 +12,15 @@ import { listKv } from "../kv-list.js";
  */
 
 import { dispatchAlert, shouldAlert } from "./alert.js";
-import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
+import { backupStatus, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordMetrics } from "./monitor.js";
-import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
-import { checkSendLimit, issueCode, releaseSendLimit, verifyCode, verifyTicket } from "./otp.js";
+import { notifyNewOrder, sendDeliveryCodeMail } from "./notify.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 
 const ORDER_PREFIX = "ord:";
-const RECEIPT_PREFIX = "rcpt:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
 const DEPOSIT_AMOUNT = 199;
 /**
@@ -328,13 +326,9 @@ async function handle(request, env) {
 		}
 		return json({ ok: true, orderId: result.orderId, deliveryState: "done", duplicate: result.duplicate === true, mailed });
 	}
-	// 客户数据备份：创建任务（生成一次性密码）
+	// 订单号不能证明身份，暂停创建备份和签发下载凭据。
 	if (path === "/backup/create" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const no = String(body?.orderId || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		return createBackup(env, kv, no);
+		return json({ ok: false, error: "自助备份暂不可用，请联系客服办理。" }, 503);
 	}
 	// 客户数据备份：Mac 端上传密文（设备 token 认证）
 	if (path === "/backup/upload" && request.method === "POST") {
@@ -405,109 +399,9 @@ async function handle(request, env) {
 		// 客户可联系客服获取，待引入可靠的邮箱所有权验证后再恢复自助查询。
 		return json(payload);
 	}
-	// —— 订单查询验证码：证明「能收到下单邮箱的信」，才给订单详情和连接凭据 ——
-	if (path === "/order/otp" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const no = String(body?.no || "").trim().toLowerCase();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号是 16 位，请核对后再试" }, 400);
-		const o = await getOrder(kv, no);
-		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
-		const ip = request.headers.get("cf-connecting-ip") || "";
-		const limit = await checkSendLimit(kv, o, { ip });
-		if (!limit.ok) {
-			const map = {
-				tooSoon: ["刚发过一次，请 " + Math.ceil((limit.retryAfterMs || 60000) / 1000) + " 秒后再试", 429],
-				noEmail: ["这个订单没有留邮箱，请联系客服", 400],
-				emailDaily: ["这个邮箱今天收验证码的次数用完了，请明天再试或联系客服", 429],
-				globalDaily: ["今天验证码发送量已用完，请联系客服", 429],
-				ipHourly: ["操作太频繁，请稍后再试", 429],
-			};
-			const [msg, status] = map[limit.reason] || ["暂时不能发送验证码", 429];
-			return json({ ok: false, error: msg }, status);
-		}
-		const issued = await issueCode(kv, o, { ip });
-		const mail = await sendOrderCodeMail(env, o, issued.code);
-		if (!mail.sent) {
-			await releaseSendLimit(kv, o, { ip });
-			return json({ ok: false, error: "验证码邮件没发出去，请稍后再点一次或联系客服" }, 502);
-		}
-		return json({ ok: true, sent: true, message: "验证码已发到下单邮箱，5 分钟内有效，只能用一次。" });
-	}
-	// 校验验证码：成功返回订单详情（含连接凭据）+ 30 分钟门票
-	if (path === "/order/otp-verify" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const no = String(body?.no || "").trim().toLowerCase();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号是 16 位，请核对后再试" }, 400);
-		const o = await getOrder(kv, no);
-		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
-		const checked = await verifyCode(kv, o, body?.code);
-		if (!checked.ok) {
-			const map = {
-				badFormat: "验证码是 6 位数字",
-				noCode: "还没有发过验证码，请先点「发送验证码」",
-				expired: "验证码过期了，请重新发送",
-				tooManyTries: "验证码错误次数太多，请重新发送",
-				wrong: "验证码不对，请再核对一下",
-			};
-			return json({ ok: false, error: map[checked.reason] || "验证码校验失败" }, 400);
-		}
-		const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_QUERY);
-		return json({
-			ok: true,
-			ticket: checked.ticket,
-			ticketExp: checked.ticketExp,
-			orderNo: o.id,
-			planName: o.planName || "",
-			amount: o.amount || 0,
-			discount: o.discount || 0,
-			status: o.status || "",
-			reserved: o.status === "reserved",
-			paid: o.status === "paid",
-			startDate: o.startDate || "",
-			receiptAt: o.receiptAt || 0,
-			deposit: depositFor(o.amount),
-			nextFreeAt: stock.nextFreeAt,
-			createdAt: o.createdAt || 0,
-			paidAt: o.paidAt || 0,
-			deliveredAt: o.deliveredAt || 0,
-			expiresAt: o.expiresAt || 0,
-			deviceId: o.deviceId || "",
-			hasCredential: !!(o.uuCode || o.uuPass),
-			// 已验证邮箱所有权，这时才把连接凭据给客户
-			uuCode: o.uuCode || "",
-			uuPass: o.uuPass || "",
-		});
-	}
-	// 用邮箱找回订单号（只回订单摘要，不回凭据）
-	if (path === "/order/find" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const email = String(body?.email || "").trim().toLowerCase();
-		if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
-			return json({ ok: false, error: "请填写下单时用的邮箱" }, 400);
-		}
-		const listed = await listKv(kv, "http.rent.order.find", { prefix: "ord:", limit: 500 });
-		const found = [];
-		for (const key of listed.keys) {
-			const raw = await kv.get(key.name);
-			if (!raw) continue;
-			let o;
-			try { o = JSON.parse(raw); } catch { continue; }
-			if (!o || !o.email || String(o.email).toLowerCase() !== email) continue;
-			found.push({
-				orderNo: o.id,
-				planName: o.planName || "",
-				amount: o.amount || 0,
-				status: o.status || "",
-				createdAt: o.createdAt || 0,
-				expiresAt: o.expiresAt || 0,
-			});
-			if (found.length >= 20) break;
-		}
-		found.sort((a, b) => b.createdAt - a.createdAt);
-		return json({ ok: true, count: found.length, orders: found });
+	// KV 的验证码校验缺少强一致性保障，暂停发送、验证与邮箱找回。
+	if ((path === "/order/otp" || path === "/order/otp-verify" || path === "/order/find") && request.method === "POST") {
+		return json({ ok: false, error: "自助订单查询和邮箱验证暂不可用，请联系客服办理。" }, 503);
 	}
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
@@ -593,39 +487,9 @@ async function handle(request, env) {
 		} catch { /* 告警失败不影响客户看到的提示 */ }
 		return json({ ok: true, message: "已通知客服，核对到账后会尽快联系你确认交付。" });
 	}
-	// 付款截图：客户扫码付完款，把截图传上来，后台核对
+	// 旧票据可能由不安全的验证码校验签发，暂不接受任何票据。
 	if (path === "/receipt" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		if (!body || typeof body !== "object") return json({ ok: false, error: "请求格式错误" }, 400);
-		const orderNo = String(body.orderNo || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(orderNo)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		const order = await getOrder(kv, orderNo);
-		if (!order || order.id !== orderNo) return json({ ok: false, error: "没有这个订单" }, 404);
-		// 两种证明邮箱所有权的办法：验证码换来的门票（30 分钟），或「订单号 + 下单邮箱」精确匹配。
-		// 目的只有一个：知道订单号的人不能覆盖别人的付款截图。
-		const ticketOk = await verifyTicket(kv, order, body.ticket);
-		if (!ticketOk) {
-			const email = String(body.email || "").trim().toLowerCase();
-			const orderEmail = String(order.email || "").trim().toLowerCase();
-			if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ ok: false, error: "请先验证邮箱，或填写下单时用的邮箱" }, 400);
-			if (!orderEmail || email !== orderEmail) return json({ ok: false, error: "邮箱和下单时填的不一致，请核对后再传" }, 403);
-		}
-		const dataUrl = typeof body.dataUrl === "string" ? body.dataUrl : "";
-		const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
-		if (!m) return json({ ok: false, error: "请上传 JPG / PNG / WebP 格式的截图" }, 400);
-		// KV 单个值上限 25MB，这里卡到 4MB，手机截图够用
-		const bytes = Math.floor((m[2].length * 3) / 4);
-		if (bytes > 4 * 1024 * 1024) return json({ ok: false, error: "图片太大，请压缩到 4MB 以内" }, 400);
-		// 一个订单只留最新一张
-		const stage = body.stage === "deposit" ? "deposit" : "full";
-		await kv.put(RECEIPT_PREFIX + orderNo, JSON.stringify({ dataUrl, at: Date.now(), size: bytes, stage }), { expirationTtl: 60 * 60 * 24 * 180 });
-		order.receiptAt = Date.now();
-		order.receiptSize = bytes;
-		order.receiptStage = stage;
-		if (stage === "deposit") order.depositReportedAt = order.receiptAt;
-		await putOrder(kv, order);
-		return json({ ok: true, at: order.receiptAt, stage });
+		return json({ ok: false, error: "自助上传付款截图暂不可用，请联系客服办理。" }, 503);
 	}
 	// 库存看板：实时算，空出时间一过自动变可租；展示走边缘缓存
 	if (path === "/stock" && request.method === "GET") {
