@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import test from "node:test";
+import { handleRentApi } from "./index.js";
+import { recordMetrics } from "./monitor.js";
+
+const DEVICE = "DEV-AGENT01";
+const TOKEN = "a".repeat(64);
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+function makeKv(deviceExtra = {}) {
+	const store = new Map([
+		["dev:" + DEVICE, JSON.stringify({ tokenHash: sha256(TOKEN), orderId: "", ...deviceExtra })],
+	]);
+	return {
+		store,
+		async get(key) { return store.get(key) ?? null; },
+		async put(key, value) { store.set(key, value); },
+		async delete(key) { store.delete(key); },
+		async list() { return { keys: [], list_complete: true }; },
+	};
+}
+
+function report(kv, body) {
+	return handleRentApi(new Request("https://x.test/rent/api/device/report", {
+		method: "POST",
+		headers: { "content-type": "application/json", authorization: "Bearer " + TOKEN },
+		body: JSON.stringify({ deviceId: DEVICE, ...body }),
+	}), { KV: kv });
+}
+
+test("心跳把代理版本写进设备记录，非法版本被忽略", async (t) => {
+	t.mock.method(console, "log", () => {});
+	const kv = makeKv();
+	const metrics = { cpu: 5, mem: 20, diskUsed: 100, diskTotal: 500, netRx: 1, netTx: 2, connOut: 3, mailPorts: 0, procs: [] };
+	const ok = await report(kv, { metrics, agentVersion: "2" });
+	assert.equal(ok.status, 200);
+	assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "2");
+
+	// 太长的、带空格的版本串都不采信，避免把任意内容写进设备记录
+	for (const bad of ["2 0", "x".repeat(40), "<script>"]) {
+		await report(kv, { metrics, agentVersion: bad });
+		assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "2", bad);
+	}
+
+	// 旧代理不报版本时，不应清掉已知版本
+	await report(kv, { metrics });
+	assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "2");
+});
+
+test("recordMetrics 只在版本合法时覆盖，且不影响风险字段", async (t) => {
+	t.mock.method(console, "log", () => {});
+	const kv = makeKv();
+	const metrics = { cpu: 5, mem: 20, diskUsed: 1, diskTotal: 2, netRx: 0, netTx: 0, connOut: 0, mailPorts: 0, procs: [] };
+	await recordMetrics(kv, DEVICE, metrics, "3");
+	const rec = JSON.parse(kv.store.get("dev:" + DEVICE));
+	assert.equal(rec.agentVersion, "3");
+	assert.equal(typeof rec.lastSeenAt, "number");
+	assert.ok(rec.metrics && typeof rec.metrics === "object");
+	await recordMetrics(kv, DEVICE, metrics, "");
+	assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "3");
+});

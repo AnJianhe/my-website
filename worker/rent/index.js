@@ -265,7 +265,10 @@ async function handle(request, env) {
 		// 运行指标（可选）：评估风险，必要时告警
 		let alertSent = null;
 		if (body?.metrics && typeof body.metrics === "object") {
-			const { risk, alert } = await recordMetrics(kv, deviceId, body.metrics);
+			// 代理自报版本（可选）：只接受短的字母数字点号串，用来判断 Mac 是否已升级
+			const agentVersion = String(body?.agentVersion || "").trim();
+			const safeVersion = /^[0-9A-Za-z.]{1,20}$/.test(agentVersion) ? agentVersion : "";
+			const { risk, alert } = await recordMetrics(kv, deviceId, body.metrics, safeVersion);
 			if (alert && (await shouldAlert(kv, deviceId + ":" + alert.codes.join("+")))) {
 				const at = Date.now();
 				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 200 });

@@ -39,6 +39,8 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 RENT_API_BASE="${RENT_API_BASE:-https://mycathe.com}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
+# 代理版本：服务端据此判断 Mac 上是不是已经换成能处理交付任务的新脚本（2 = 支持交付）
+AGENT_VERSION="2"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 die() { log "错误：$*"; exit 1; }
@@ -200,8 +202,9 @@ metrics="$(collect_metrics)"
 
 payload="$(jq -n \
 	--arg deviceId "$RENT_DEVICE_ID" \
+	--arg agentVersion "$AGENT_VERSION" \
 	--argjson metrics "$metrics" \
-	'{deviceId:$deviceId, metrics:$metrics}')"
+	'{deviceId:$deviceId, agentVersion:$agentVersion, metrics:$metrics}')"
 
 if [[ $DRY_RUN -eq 1 ]]; then
 	echo "$payload" | jq .

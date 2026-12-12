@@ -95,6 +95,8 @@ function safeDevice(id, inventory, mapping, now) {
 		result.lastHeartbeatAt = lastSeenAt;
 	}
 	result.online = !lastSeenAt ? "unknown" : now - lastSeenAt < DEVICE_ONLINE_MS ? "online" : "offline";
+	// 代理自报版本：用来确认 Mac 上是不是已经换成能处理交付任务的新脚本
+	if (typeof dev.agentVersion === "string" && /^[0-9A-Za-z.]{1,20}$/.test(dev.agentVersion)) result.agentVersion = dev.agentVersion;
 	result.status = "unknown"; // Preserve the legacy response field.
 	if (dev.metrics && typeof dev.metrics === "object" && !Array.isArray(dev.metrics)) {
 		result.metrics = {};

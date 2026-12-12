@@ -93,7 +93,7 @@ export function evaluateMetrics(metrics, prev) {
  * 把一次上报写入设备记录，并判断要不要告警。
  * 返回 { risk, alert } —— alert 为 null 表示不用报警。
  */
-export async function recordMetrics(kv, deviceId, metrics) {
+export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
 	const key = "dev:" + deviceId;
 	const raw = await kv.get(key);
 	let rec = {};
@@ -152,6 +152,8 @@ export async function recordMetrics(kv, deviceId, metrics) {
 	day.updatedAt = now;
 	await kv.put(dayKey, JSON.stringify(day), { expirationTtl: 60 * 60 * 24 * 200 });
 
+	// 记录代理脚本版本：方便确认 Mac 上是不是已经换成带交付能力的新版（缺省不覆盖旧值）
+	if (typeof agentVersion === "string" && agentVersion) rec.agentVersion = agentVersion;
 	await kv.put(key, JSON.stringify(rec));
 
 	if (verdict.level === "ok") return { risk: rec.risk, alert: null };
