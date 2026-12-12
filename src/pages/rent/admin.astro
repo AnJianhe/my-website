@@ -38,6 +38,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <button id="qo-paid" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">确认到账</button>
                             <button id="qo-bind" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">绑定设备</button>
                             <button id="qo-deliver" type="button" class="admin-btn admin-btn--primary admin-btn--sm">发起交付</button>
+                            <button id="qo-refresh" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">重新生成验证码</button>
                             <button id="qo-fail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">标记交付失败</button>
                             <button id="qo-mail" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">重发凭据邮件</button>
                         </div>
@@ -1336,7 +1337,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     actions.push('<button type="button" class="primary" data-action="delivery-start" data-id="' + escape(o.id) + '" disabled>等待设备交付…</button>');
                     actions.push('<button type="button" data-action="delivery-fail" data-id="' + escape(o.id) + '">标记交付失败</button>');
                 } else {
-                    actions.push('<button type="button" class="primary" data-action="delivery-start" data-id="' + escape(o.id) + '">开始交付</button>');
+                    actions.push('<button type="button" class="primary" data-action="delivery-start" data-id="' + escape(o.id) + '">' + (o.deliveryState === 'done' ? '重新生成验证码' : '开始交付') + '</button>');
                 }
             }
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
@@ -2423,7 +2424,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 path = 'device-token';
                 body = { deviceId: id, reset: true };
             } else if (button.dataset.action === 'delivery-start') {
-                if (!confirm('发起交付？\nMac 上的代理会在下一次心跳（最多 5 分钟）刷新 UU 验证码，然后自动把新的协助 ID 和验证码发到客户邮箱。\n刷新后旧的验证码立即失效。')) return;
+                const redo = order && order.deliveryState === 'done';
+                const askText = redo
+                    ? '重新生成验证码？\nMac 会在下次心跳（最多 5 分钟）重新随机一个 UU 验证码，旧的立即失效，新码会再发一封邮件给客户。'
+                    : '发起交付？\nMac 上的代理会在下一次心跳（最多 5 分钟）刷新 UU 验证码，然后自动把新的协助 ID 和验证码发到客户邮箱。\n刷新后旧的验证码立即失效。';
+                if (!confirm(askText)) return;
                 path = 'delivery-start';
                 body = { orderId: id };
             } else if (button.dataset.action === 'delivery-fail') {
@@ -2916,6 +2921,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } catch (error) {
                 qoSay('绑定失败：' + error.message);
             }
+        });
+        el('qo-refresh')?.addEventListener('click', async () => {
+            if (!confirm('重新生成验证码？\nMac 会在下次心跳（最多 5 分钟）重新随机一个 UU 验证码，旧的立即失效，新码会再发一封邮件给客户。')) return;
+            await qoRun('delivery-start', null, '重新生成验证码');
         });
         el('qo-deliver')?.addEventListener('click', async () => {
             if (!confirm('发起交付？Mac 代理会在下次心跳刷新 UU 验证码，并把协助 ID 和验证码发到客户邮箱。旧验证码立即失效。')) return;
