@@ -14,11 +14,18 @@ const FLEET_PREFIX = "fleet:";
 const ORDER_PREFIX = "ord:";
 const MAX_PAGES = 6;
 
-async function listAll(kv, prefix) {
+export const STOCK_SOURCES = Object.freeze({
+	ORDER_QUERY: "http.rent.order.stock",
+	ORDER_CREATE: "http.rent.order.create.stock",
+	STOCK: "http.rent.stock",
+});
+const STOCK_SOURCE_SET = new Set(Object.values(STOCK_SOURCES));
+
+async function listAll(kv, prefix, source) {
 	const out = [];
 	let cursor;
 	for (let i = 0; i < MAX_PAGES; i++) {
-		const page = await listKv(kv, "http.rent.stock", { prefix, cursor, limit: 100 });
+		const page = await listKv(kv, source, { prefix, cursor, limit: 100 });
 		for (const k of page.keys) {
 			const raw = await kv.get(k.name);
 			if (!raw) continue;
@@ -36,12 +43,13 @@ async function listAll(kv, prefix) {
 	return out;
 }
 
-export async function getStock(kv) {
+export async function getStock(kv, source) {
+	if (!STOCK_SOURCE_SET.has(source)) throw new TypeError("Invalid stock source");
 	const now = Date.now();
 	/** deviceId -> 空出时间（毫秒），0 表示没排期 */
 	const slots = new Map();
 
-	for (const r of await listAll(kv, FLEET_PREFIX)) {
+	for (const r of await listAll(kv, FLEET_PREFIX, source)) {
 		const d = r.value;
 		if (typeof d.deviceId !== "string" || !d.deviceId) continue;
 		const until = Number(d.occupiedUntil);
@@ -49,7 +57,7 @@ export async function getStock(kv) {
 	}
 
 	// 真实订单覆盖台账：同设备以订单到期时间为准；订单里有设备但台账没有的，也算一台
-	for (const r of await listAll(kv, ORDER_PREFIX)) {
+	for (const r of await listAll(kv, ORDER_PREFIX, source)) {
 		const o = r.value;
 		if (!o || o.status !== "paid") continue;
 		if (!Number.isFinite(o.expiresAt) || o.expiresAt <= now) continue;
