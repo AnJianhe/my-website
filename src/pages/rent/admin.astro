@@ -54,6 +54,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                 <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
                                 <span class="admin-block-actions">
                                     <button id="rent-sync-d1" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="把这份设备台账写进 D1；不同步时新订单会一律变成预定单">同步到 D1</button>
+                                    <button id="rent-expiry-check" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="立刻核对到期订单：D1 找候选 + KV 复核，过期超过 24 小时才释放；cron 也会自动跑">立即检查到期</button>
                                     <button id="rent-add-device" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">新增设备</button>
                                 </span>
                             </div>
@@ -1406,6 +1407,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 uuBlock = '<div class="oc-uu missing">UU 凭据还没上报。在 Mac 上跑一次上报脚本，或手工让客户用设备码连接。</div>';
             }
 
+            // 后台订单接口目前不返回重置状态：只有带 resetRequiredAt 的订单才显示，缺省就不渲染，不给旧单编造状态
+            const resetRow = o.resetRequiredAt
+                ? '<div class="oc-meta-row oc-meta-row--wide"><dt>重置状态</dt><dd>已要求重置（未完成），交付前需完成重置</dd></div>'
+                : '';
+
             return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '" data-order="' + escape(o.id) + '">'
                 + '<div class="oc-head">'
                 + '<input type="checkbox" class="oc-pick" data-pick="' + escape(o.id) + '"' + (selected.has(o.id) ? ' checked' : '') + ' aria-label="选中这单" />'
@@ -1435,6 +1441,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="oc-meta-row oc-meta-row--wide"><dt>备注</dt><dd>' + escape(o.adminNote || '—') + '</dd></div>'
                 + '<div class="oc-meta-row"><dt>协议版本</dt><dd>' + escape(o.termsVersion || '（未记录）') + '</dd></div>'
                 + '<div class="oc-meta-row"><dt>同意时间</dt><dd>' + escape(date(o.agreedAt)) + '</dd></div>'
+                + resetRow
                 + '</dl>'
                 + uuBlock
                 + orderTimeline(o)
@@ -3174,6 +3181,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } catch (error) {
                 toast('同步失败：' + error.message, 'error');
                 status.textContent = '同步失败：' + error.message;
+            } finally {
+                button.disabled = false; button.textContent = label;
+            }
+        });
+        // 立即检查到期：和 cron 用同一套条件（D1 找候选 + KV 复核 + 24 小时宽限期），手动点不放宽。
+        document.getElementById('rent-expiry-check').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const label = button.textContent;
+            button.disabled = true; button.textContent = '处理中…';
+            try {
+                const result = await api('expiry-release', {});
+                toast('已释放 ' + (result.released || 0) + ' 台，跳过 ' + (result.skipped || 0) + ' 台，需人工 ' + (result.needsReview || 0) + ' 台', 'ok');
+            } catch (error) {
+                // 旧版本还没合入这个接口（404）时温和说明，不当成报错
+                if (error && error.httpStatus === 404) toast('当前版本还不支持这个功能，稍后再试', 'info');
+                else toast('检查到期失败：' + (error && error.message ? error.message : '未知错误'), 'error');
             } finally {
                 button.disabled = false; button.textContent = label;
             }
