@@ -16,6 +16,14 @@
 	"kv_namespaces": [
 		{ "binding": "STATS", "id": "be3f4daaca614f0bae64e55d5a3b8c3a" }
 	],
+	// 租赁业务的权威存储：D1（强一致 + 事务）。KV 继续放访问统计、埋点、会话等非权威数据。
+	"d1_databases": [
+		{
+			"binding": "RENT_DB",
+			"database_name": "mycathe-rent",
+			"database_id": "45dc6bd3-ec23-4c58-bc5d-0d2370505d54"
+		}
+	],
 	// 邮件通知：只允许发到你自己已验证的地址（Workers 免费版限制）
 	"send_email": [
 		{ "name": "EMAIL", "allowed_destination_addresses": ["2789791910@qq.com"] }

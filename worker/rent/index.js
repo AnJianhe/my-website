@@ -14,6 +14,7 @@ import { listKv } from "../kv-list.js";
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
+import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
 import { checkSendLimit, issueCode, verifyCode, verifyTicket } from "./otp.js";
@@ -533,9 +534,9 @@ async function handle(request, env) {
 		}
 		// 库存：现在没有可租机器时，不直接成交，转为「预定」并保留名额
 		const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_CREATE);
-		const reserved = stock.available <= 0;
+		const reservedByStock = stock.available <= 0;
 		const id = randomHex(8);
-		const order = { id, name, contact, email, stockUnverified: stock.stale === true, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reserved ? "reserved" : "pending", reservedAt: reserved ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, email, stockUnverified: stock.stale === true, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reservedByStock ? "reserved" : "pending", reservedAt: reservedByStock ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		// 经营分析用的来源信息（只用 Cloudflare 的城市级，不要精确定位）
 		const cfProps = request.cf || {};
 		const refHeader = request.headers.get("referer") || "";
@@ -543,6 +544,22 @@ async function handle(request, env) {
 		try { refHost = refHeader ? new URL(refHeader).hostname : ""; } catch { refHost = ""; }
 		order.geo = { city: cfProps.city || "", region: cfProps.region || "", country: cfProps.country || "" };
 		order.refHost = refHost.slice(0, 80);
+		// D1 是「有没有货」的权威：在事务里认领一台设备，抢不到就是预定单。
+		// 没绑定 RENT_DB（本地/预览）时返回 null，退回纯 KV 判断。
+		let reserved = reservedByStock;
+		try {
+			const claimedResult = await claimAndInsertOrder(env, order);
+			if (claimedResult) {
+				reserved = claimedResult.reserved;
+				if (claimedResult.claimed) order.deviceId = claimedResult.claimed;
+				if (reserved) order.reservedAt = Date.now();
+			}
+		} catch (error) {
+			// D1 出错不能让客户下单失败：退回 KV 判断，但标记出来便于排查
+			console.log("d1 claim failed");
+			order.stockUnverified = true;
+		}
+		order.status = reserved ? "reserved" : "pending";
 		await putOrder(kv, order);
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);
