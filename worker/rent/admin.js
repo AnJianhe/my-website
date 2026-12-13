@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
@@ -664,6 +664,8 @@ export async function handleRentAdmin(request, env) {
 				if (drec && drec.orderId === order.id) {
 					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: Date.now() }));
 				}
+				// D1 里也把占用还回去，否则这台机器在黑名单里永远「已占用」，再也分不出去。
+				await releaseDevice(env, order.id).catch(() => null);
 			}
 			// 通知客户：已退款（没配发信服务时静默跳过）
 			await sendCustomerStatus(env, order, "refunded");
@@ -773,6 +775,8 @@ export async function handleRentAdmin(request, env) {
 					removed.push("deposit:" + id);
 				}
 				await kv.delete("ord:" + id);
+				// D1 里也要把订单和占用一并清掉，否则那台机器会被永久判定为「已占用」
+				await forgetOrder(env, id).catch(() => null);
 				return json({ ok: true, id, deviceId, removed, auditKey: "del:" + id + ":" + at, notice: NOTICE });
 			} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");

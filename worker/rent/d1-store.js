@@ -282,6 +282,30 @@ export async function syncDeviceLedger(env, entries) {
 	return { synced: statements.length, created, updated, conflicts };
 }
 
+/**
+ * 彻底忘掉一笔订单（清理测试单时用）：释放设备占用、关闭分配历史、删掉订单行。
+ *
+ * 为什么必须做：D1 里留着占用，这台机器就永远被判定为「已占用」，再也分不出去；
+ * 而订单已经从 KV 删掉了，人工在后台也看不到是谁占着。
+ */
+export async function forgetOrder(env, orderId) {
+	if (!hasDb(env)) return null;
+	const db = env.RENT_DB;
+	const at = Date.now();
+	const order = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
+	const deviceId = order && typeof order.device_id === "string" ? order.device_id : "";
+	const statements = [];
+	if (deviceId) {
+		statements.push(
+			db.prepare("UPDATE device_assignments SET released_at = ?2 WHERE device_id = ?1 AND order_id = ?3 AND released_at IS NULL").bind(deviceId, at, orderId),
+			db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?2 WHERE id = ?1 AND order_id = ?3").bind(deviceId, at, orderId),
+		);
+	}
+	statements.push(db.prepare("DELETE FROM orders WHERE id = ?1").bind(orderId));
+	await db.batch(statements);
+	return { deviceId, forgotten: true };
+}
+
 /** 只读：D1 里当前可租台数（用于对账，不直接对外展示）。 */
 export async function countAvailable(env) {
 	if (!hasDb(env)) return null;
