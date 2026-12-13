@@ -21,7 +21,11 @@ export const DAY_MS = 86400000;
 /** 客户留下的最早付款证据（毫秒时间戳），没有就是 0。 */
 export function paidEvidenceAt(order) {
 	if (!order || typeof order !== "object") return 0;
-	const candidates = [Number(order.paidClaimedAt) || 0, Number(order.receiptAt) || 0]
+	// 三个来源都是「客户自己说已经付了」的时间点：
+	//   paidClaimedAt  —— 点了「我已付款」按钮
+	//   fullReceiptAt  —— 上传了全款截图（收到截图那一刻）
+	//   receiptAt      —— 老字段，历史订单可能只有这个
+	const candidates = [Number(order.paidClaimedAt) || 0, Number(order.fullReceiptAt) || 0, Number(order.receiptAt) || 0]
 		.filter((ts) => Number.isFinite(ts) && ts > 0);
 	if (!candidates.length) return 0;
 	return Math.min(...candidates);

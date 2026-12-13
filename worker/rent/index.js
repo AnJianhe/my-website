@@ -731,7 +731,14 @@ async function handle(request, env) {
 		if (typeof receiptBody.dataUrl !== "string" || receiptBody.dataUrl.length > 1800000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(receiptBody.dataUrl)) return json({ ok: false, error: "截图格式或大小不正确" }, 400);
 		if (receiptOrder.status === "paid" || receiptOrder.status === "cancelled" || receiptOrder.status === "refunded") return json({ ok: false, error: "订单状态不允许提交，请联系客服核对，勿重复付款" }, 409);
 		if (await kv.get("rcpt:" + receiptOrder.id)) return json({ ok: false, error: "已提交过全款截图，请联系客服核对，勿重复付款" }, 409);
-		await kv.put("rcpt:" + receiptOrder.id, JSON.stringify({ orderId: receiptOrder.id, dataUrl: receiptBody.dataUrl, at: Date.now(), size: receiptBody.dataUrl.length }));
+		const receiptAt = Date.now();
+		await kv.put("rcpt:" + receiptOrder.id, JSON.stringify({ orderId: receiptOrder.id, dataUrl: receiptBody.dataUrl, at: receiptAt, size: receiptBody.dataUrl.length }));
+		// 记下「客户声称已付全款」的时间：协议里 12/24 小时的补偿规则要靠它当证据
+		// （支付宝个人码没有回调，我们只能拿客户自己留下的最早证据）。写失败不影响收图。
+		if (!Number(receiptOrder.fullReceiptAt)) {
+			receiptOrder.fullReceiptAt = receiptAt;
+			try { await kv.put("ord:" + receiptOrder.id, JSON.stringify(receiptOrder)); } catch { /* 记账失败不影响收图 */ }
+		}
 		// KV 最终一致：这里只能尽力避免重复写，结果不确定时提示人工核对。
 		return json({ ok: true, message: "已收到截图，待人工核对到账；请勿重复付款。" });
 	}
