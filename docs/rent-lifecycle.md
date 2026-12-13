@@ -1,0 +1,113 @@
+# Mac mini 租赁：整条链路怎么跑
+
+这份文档只回答一件事：**从客户看到价格，到机器被清空交给下一位租客，中间每一步是谁在做什么、状态存在哪、哪一步有人工闸门。**
+
+代码位置：`worker/rent/`（服务端）、`src/pages/rent.astro`（客户页）、`src/pages/rent/admin.astro`（后台）、`scripts/rent-agent/`（Mac 上的代理与重置脚本）。
+
+---
+
+## 1. 一张图（状态流转）
+
+```
+ 客户下单                确认收款                     代理执行                     客户使用
+┌─────────┐   claim   ┌──────────┐  startDelivery  ┌──────────────┐  complete    ┌────────┐
+│ pending │──────────▶│ reserved │────────────────▶│ dly:<设备>   │─────────────▶│ paid   │
+└─────────┘           └──────────┘   (D1 分配)     │ pending      │   Delivery   │ 使用中 │
+      │                     │                       └──────────────┘              └────────┘
+      │ 上传截图 + 人工核对   │  D1 事务占用机器                ▲                      │
+      ▼                     ▼                                │ rst:<设备>            │
+   ord:<订单号>         devices.order_id              reset-macos.sh --apply         │
+                                                                                      ▼
+                        ┌──────────────┐   24h 宽限期   ┌──────────────────────────────────┐
+                        │ 释放：设备回池 │◀──────────────│ 到期 / 客户点「我用完了（退租）」  │
+                        │ 凭据作废      │               └──────────────────────────────────┘
+                        └──────────────┘
+```
+
+关键点：**重置（清数据）永远发生在「下一次交付之前」**，不是在退租的瞬间。
+客户点「我用完了」只是把设备释放回池子并挂上「待清理」旗子，真正擦机器要等下一单交付前那一次重置。
+
+---
+
+## 2. 每一步的落点
+
+| 步骤 | 触发 | 代码 | 写入 |
+|---|---|---|---|
+| 下单 | 客户提交表单 | `worker/rent/index.js` `/order`、`d1-store.claimAndInsertOrder` | `ord:<16位订单号>`（KV）+ `orders`/`devices`/`device_assignments`（D1） |
+| 上传截图 | 客户传定金/全款图 | `/receipt`（stage=deposit / full，需 OTP 票据） | `deposit:<订单号>`、`deposit-receipt:<ref>`、`rcpt:<订单号>` |
+| 确认到账 | 后台点「确认收款」 | `admin.js` `paid` 分支 → `autoAssignAfterPayment` / `completePreboundAssignment` | `orders.status=paid`、`delivered_at`、`expires_at`、`dly:<设备>`（pending） |
+| 交付发起 | 同上，或后台点「发起交付」 | `delivery.js` `startDelivery` | `ord.deliveryId`、`resetRequiredAt`、`dly:<设备>.state=pending` |
+| 代理重置 | Mac 上的代理读到心跳里的待办 | `scripts/rent-agent/rent-agent.sh` → `reset-macos.sh --apply` | 上报 `/device/reset` → `rst:<设备>` |
+| 回传凭据 | 重置通过后代理刷新 UU 验证码 | `/device/delivery` → `delivery.js` `completeDelivery` | `ord.uuCode/uuPass/deliveryState=done` + 给客户发信 |
+| 到期回收 | cron 每 4 小时 | `expiry-d1.js` `releaseExpiredRentals` | `releasedAt`、清空凭据、`credentialsRevokedAt`、`resetPending` |
+| 客户自助退租 | 客户点「我用完了」 | `index.js` `/order/finish` | 同上 + `finishedAt/finishedBy=customer` |
+
+---
+
+## 3. 三道闸门（别绕过去）
+
+1. **重置闸门**：`completeDelivery` 要求 `rst:<设备>` 的 `deliveryId` 与本次交付一致，且时间戳在
+   `resetRequiredAt` 之后。没重置就回传凭据 → 409「本次交付还没有通过客户隔离重置」。
+2. **归属闸门**：`dev:<设备>.orderId` 必须指向这一单；分配用 D1 事务 + 唯一部分索引
+   `idx_assignments_active`，不会两台订单抢同一台机器。
+3. **终态闸门**：退款/取消/已释放（到期）的订单不允许再完成交付，避免「既退钱又给验证码」。
+
+---
+
+## 4. 人工与自动的边界
+
+| 环节 | 谁做 | 为什么不能全自动 |
+|---|---|---|
+| 收款确认 | **人工** | 支付宝个人收款码没有回调，只能看截图核对 |
+| 分配机器 | 自动 | — |
+| 清数据 | 自动（代理执行） | 需要 Mac 有屏幕录制/完全磁盘访问权限，脚本已按 `blocked` / `sharedSkipped` 分类上报 |
+| 刷新 UU 验证码 | 自动（代理调 UU） | UU 首次登录必须人工在机器上点一次 |
+| 退款 | **人工** | 钱的事不自动；超过 24 小时未确认会自动打 `refundEligibleAt` 标记，后台显示「可退款」 |
+| 到期后是否立刻擦机器 | 不擦，等下一次交付 | 协议写明：无人接租时数据保留，客户可以自己点「我用完了」 |
+
+---
+
+## 5. 协议承诺 ↔ 代码实现对照
+
+| 协议原文（`src/pages/rent/terms.astro`） | 实现 |
+|---|---|
+| 12 小时内确认收款，超时赔 1 天 | `late-confirm.js` + `admin.js` 确认到账时补 `expiresAt += 1 天`，写 `compensation` |
+| 超过 24 小时你可以选择退款 | `refundEligibleAt` 标记，后台卡片显示「可退款」，客户查单页也会提示 |
+| 到期前 7 / 3 / 1 天各发一封提醒 | `notify.js` `notifyExpiringOrders`，按 `nt:exp7/3/1:<订单号>` 去重 |
+| 到期后 24 小时宽限期 | `expiry-d1.js` `DEFAULT_GRACE_MS = 24h` |
+| 提前用完可以点「我用完了（退租）」 | `index.js` `/order/finish`（需订单邮箱 OTP 票据，幂等） |
+| 需要交付给下一位租客时，交付前强制清空数据 | 重置闸门 `resetRequiredAt` + `rst:<设备>` |
+| 数据清空后无法恢复 | `reset-macos.sh` 只删登录态/会话/凭据/历史，不动 `src/` 等业务文件，且默认 `--dry-run` |
+
+---
+
+## 6. 自己怎么验一遍
+
+```bash
+# 单测（含整条生命周期）
+node --test "worker/**/*.test.mjs" "worker/**/*.test.js"
+
+# 只看生命周期那两条
+node --test worker/rent/e2e-rental-lifecycle.test.mjs
+
+# 构建
+pnpm build
+```
+
+`e2e-rental-lifecycle.test.mjs` 用真 SQLite（`node:sqlite`）+ 真 `schema.sql` 跑完：
+下单 → 确认到账 → 分配 → 代理重置 → 回传凭据 → 到期作废 → 下一单不重置被拒 → 重置后放行；
+以及下单 → 交付 → 客户自助退租 → 下一单重新过闸门。
+
+---
+
+## 7. 线上排障速查
+
+```powershell
+# 某台机器的心跳（有没有 UU 进程、agent 版本）
+curl.exe -sS --noproxy '*' -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" `
+  "https://api.cloudflare.com/client/v4/accounts/a7e778c2ea02322d7cfac31f0cb73b5f/storage/kv/namespaces/be3f4daaca614f0bae64e55d5a3b8c3a/values/dev:mac601"
+```
+
+- `dev:<设备>` 里 `metrics.procs` 能看到 `UURemote*` → UU 在跑；看不到就是登录态掉了
+- `ord:<订单号>` 里 `deliveryState` / `resetPending` / `credentialsRevokedAt` 说明走到哪一步
+- `rst:<设备>` 是重置结论，`reset-macos.sh` 的 JSON 里 `passed` / `blocked` / `sharedSkipped` 都要看
