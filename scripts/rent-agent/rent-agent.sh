@@ -147,7 +147,7 @@ is_hex16() {
 run_delivery() {
 	local delivery_id="$1"
 	local reset_out reset_json reset_passed reset_reason reset_items
-	local reset_script_ok reset_resp reset_rc reset_ok reset_passed_json
+	local reset_script_ok reset_resp reset_rc reset_ok reset_passed_json reset_blocked reset_shared
 	local device_esc reason_esc payload
 	local assist_json reset_code_json assist_id code assist_esc code_esc
 	local attempt ok resp rc
@@ -179,6 +179,35 @@ run_delivery() {
 		\[*) ;;
 		*) reset_items='[]' ;;
 	esac
+	# 受系统保护、删不掉的项（新版脚本会单独给出 blocked）：也带上，前缀标明原因，
+	# 否则后台只看到 passed:true，没人知道还有哪些没清。
+	reset_blocked="$(printf '%s' "$reset_json" | jq -c '(.blocked // []) | map("blocked: " + .)' 2>/dev/null)"
+	case "$reset_blocked" in
+		\[*) ;;
+		*) reset_blocked='[]' ;;
+	esac
+	# 共享目录里不属于租客账户的条目（例如 UU 远程自己的目录）：不阻塞交付，但一并上报，
+	# 让后台能看到「这台机器上还有哪些不是我们清掉的东西」。
+	reset_shared="$(printf '%s' "$reset_json" | jq -c '(.sharedSkipped // []) | map("shared: " + .)' 2>/dev/null)"
+	case "$reset_shared" in
+		\[*) ;;
+		*) reset_shared='[]' ;;
+	esac
+	if [ "$reset_shared" != '[]' ]; then
+		reset_items="$(printf '%s\n%s' "$reset_items" "$reset_shared" | jq -c -s 'add' 2>/dev/null)"
+		case "$reset_items" in
+			\[*) ;;
+			*) reset_items='[]' ;;
+		esac
+	fi
+
+	if [ "$reset_blocked" != '[]' ]; then
+		reset_items="$(printf '%s\n%s' "$reset_items" "$reset_blocked" | jq -c -s 'add' 2>/dev/null)"
+		case "$reset_items" in
+			\[*) ;;
+			*) reset_items='[]' ;;
+		esac
+	fi
 	case "$reset_passed" in
 		true) reset_passed_json='true' ;;
 		*) reset_passed_json='false' ;;
