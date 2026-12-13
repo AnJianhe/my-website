@@ -2550,7 +2550,7 @@ const rateText = RATE.toFixed(2);
                         })
                         .then(function (d) {
                             if (d && d.ok) {
-                                say("已收到截图，等待人工核对；预计交付时间待人工确认，请勿重复付款。", "text-(--primary)");
+                                say("已收到截图，等待人工核对；交付时间及顺序待确认，请勿重复付款。", "text-(--primary)");
                                 lkOrder.depositRecord = { status: "pending_review" };
                                 document.getElementById("payDeposit").style.display = "none";
                                 document.getElementById("lkQr").innerHTML = "";
@@ -2629,7 +2629,7 @@ const rateText = RATE.toFixed(2);
                             // 预定信息只将真实占用到期时间描述为到期。
                             msg.className = "md:col-span-2 text-sm min-h-5 text-amber-600";
                             msg.textContent = "订单已预定；库存仅供参考，实际可用情况和交付须经人工核验。";
-                            var depositAmt = Number(d.deposit || 199);
+                            var depositAmt = Number.isSafeInteger(d.deposit) && d.deposit > 0 ? d.deposit : 0;
                             var fullAmt = Number(d.amount || 0);
                             var freeAt = !d.stockUnverified && d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "";
                             var whenText = freeAt
@@ -2637,18 +2637,18 @@ const rateText = RATE.toFixed(2);
                                 : '具体可用和交付时间待确认，我们会及时联系你。';
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
-                                + '<b class="text-90">预定成功，位置已为你保留。</b><br>'
+                                + '<b class="text-90">订单已提交，具体安排待确认。</b><br>'
                                 + '库存仅供参考，实际可用情况和交付须经人工核验。' + whenText
-                                + '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金锁定位置</span>，尾款在交付前付清即可。'
+                                + (depositAmt ? '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金后需人工核实，不保证锁位</span>；交付时间及顺序待确认，尾款在交付前付清即可。' : '<br>定金金额待人工确认；交付时间及顺序待确认，请联系客服。')
                                 + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存数据未经核验，请联系客服确认）</span>' : '')
                                 + '</div>'
                                 + '<div class="mt-4 flex flex-wrap gap-3">'
-                                + '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>'
+                                + (depositAmt ? '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>' : '')
                                 + '<button type="button" id="reservedFull" class="btn-regular px-4 py-2 rounded-lg text-90">直接付全款 ¥' + fullAmt.toLocaleString("zh-CN") + '</button>'
                                 + '</div>'
                                 + '<div id="reservedQr" class="mt-4"></div>';
                             var reservedQr = document.getElementById("reservedQr");
-                            renderQrInto(reservedQr, depositAmt);
+                            renderQrInto(reservedQr, depositAmt || fullAmt);
                             var depBtn = document.getElementById("reservedDeposit");
                             var fullBtn = document.getElementById("reservedFull");
                             if (depBtn) depBtn.addEventListener("click", function () { renderQrInto(document.getElementById("reservedQr"), depositAmt); });
