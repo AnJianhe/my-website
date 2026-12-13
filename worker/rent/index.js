@@ -255,17 +255,11 @@ async function handle(request, env) {
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
 		const deliveryField = pendingDelivery ? { delivery: pendingDelivery } : {};
-		// UU 凭据（可选）
-		const code = String(body?.code || "").trim().slice(0, 64);
-		const pass = String(body?.pass || "").trim().slice(0, 64);
-		if (code) {
-			const order = await getOrder(kv, rec.orderId);
-			if (!order) return json({ ok: false, error: "找不到对应订单" }, 404);
-			order.uuCode = code;
-			order.uuPass = pass;
-			order.uuUpdatedAt = Date.now();
-			await putOrder(kv, order);
-		}
+		// 这个接口只做两件事：上报运行指标、取交付待办。
+		// 曾经它还会把 body 里的 code/pass 直接写进订单——那等于开了一条绕过「交付前必须隔离重置」
+		// 的侧门（不需要 deliveryId，也不需要重置记录）。凭据只能经 /device/delivery 落库，那里有闸门。
+		const ignoredCredential = !!(body?.code || body?.pass);
+		if (ignoredCredential) console.log({ event: "device_report_credential_ignored", deviceId });
 
 		// 运行指标（可选）：评估风险，必要时告警
 		let alertSent = null;
@@ -288,8 +282,8 @@ async function handle(request, env) {
 			return json({ ok: true, risk, alert: alertSent, ...deliveryField });
 		}
 
-		if (!code) return json({ ok: false, error: "缺少设备码或运行指标" }, 400);
-		return json({ ok: true, at: Date.now(), ...deliveryField });
+		// 只要带了指标或心跳就正常回；凭据不再走这里。
+		return json({ ok: true, at: Date.now(), ...deliveryField, ignoredCredential });
 	}
 	// 设备上报交付前的客户隔离重置结果（Mac 上跑完 reset-macos.sh 后调用）。
 	// 认证方式与 /device/delivery 一致：Bearer 设备 token + body.deviceId。

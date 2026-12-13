@@ -239,12 +239,21 @@ async function completePreboundAssignment(env, kv, order) {
 	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	const device = await read(kv, "dev:" + deviceId);
 	if (!device || typeof device !== "object" || !device.tokenHash) return { ok: false, reason: ASSIGN_REASONS.device_without_token };
+	// 这台机器在 KV 里可能已经属于别的订单（人工 bind 只写 KV、D1 不知情时就会出现）。
+	// 直接接管会把别人的租客顶掉，必须拒绝。
+	if (typeof device.orderId === "string" && device.orderId && device.orderId !== order.id) {
+		return { ok: false, reason: "设备已被其它订单占用，请人工核对" };
+	}
+	// 计租起点只能写一次：老订单（例如旧流程 bind 绑过、或之前确认过账）已经有 deliveredAt，
+	// 再算一遍等于把租期从今天重新开始——每点一次「确认到账」就白送一段。
 	const now = Date.now();
-	const expiresAt = addMonths(now, months);
-	if (expiresAt === null) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
+	const alreadyStarted = Number(order.deliveredAt) > 0 && Number(order.expiresAt) > 0;
+	const deliveredAt = alreadyStarted ? Number(order.deliveredAt) : now;
+	const expiresAt = alreadyStarted ? Number(order.expiresAt) : addMonths(now, months);
+	if (!Number.isFinite(expiresAt) || expiresAt <= deliveredAt) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	try {
 		order.deviceTokenHash = device.tokenHash;
-		order.deliveredAt = now;
+		order.deliveredAt = deliveredAt;
 		order.expiresAt = expiresAt;
 		await kv.put("ord:" + order.id, JSON.stringify(order));
 		const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
@@ -252,12 +261,14 @@ async function completePreboundAssignment(env, kv, order) {
 		await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId: order.id, claimedAt: device.claimedAt || now, assignments: history }));
 		await rememberDevice(kv, deviceId);
 	} catch {
-		order.deliveredAt = 0;
-		order.expiresAt = 0;
+		if (!alreadyStarted) {
+			order.deliveredAt = 0;
+			order.expiresAt = 0;
+		}
 		return { ok: false, reason: ASSIGN_REASONS.kv_write_failed };
 	}
 	// D1 侧补齐到期时间与归属（失败不阻塞交付，漂移由每日对账兜住）
-	await recordManualBinding(env, { orderId: order.id, deviceId, deliveredAt: now, expiresAt }).catch(() => null);
+	await recordManualBinding(env, { orderId: order.id, deviceId, deliveredAt, expiresAt }).catch(() => null);
 	let deliveryStarted = false;
 	try { deliveryStarted = (await startDelivery(kv, order.id)).ok === true; } catch { deliveryStarted = false; }
 	return { ok: true, deviceId, deliveryStarted };
@@ -504,8 +515,16 @@ export async function handleRentAdmin(request, env) {
 			if (!idOk(orderId)) return fail("缺少有效订单号");
 			const target = await read(kv, "ord:" + orderId);
 			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
-			if (!deviceOk(target.deviceId) || !idOk(target.deliveryId)) return fail("这单还没有进行中的交付", 409);
-			const result = await failDelivery(kv, target.deviceId, target.deliveryId, body.reason);
+			if (!deviceOk(target.deviceId)) return fail("这单还没有绑定设备，没有交付可标记", 409);
+			// 订单上可能没有 deliveryId（旧的半写状态：设备待办写了、订单没写）。
+			// 这种时候用设备上的 pending 待办去收尾，否则这台设备会永远卡在「已有待交付任务」。
+			let failId = target.deliveryId;
+			if (!idOk(failId)) {
+				const pending = await read(kv, "dly:" + target.deviceId);
+				if (pending && pending.state === "pending" && idOk(pending.id) && pending.orderId === orderId) failId = pending.id;
+			}
+			if (!idOk(failId)) return fail("这单还没有进行中的交付", 409);
+			const result = await failDelivery(kv, target.deviceId, failId, body.reason);
 			if (!result.ok) return fail(result.error, result.status);
 			return json({ ok: true, deliveryId: result.deliveryId, orderId: result.orderId, deviceId: result.deviceId, duplicate: result.duplicate === true, notice: NOTICE });
 		}
