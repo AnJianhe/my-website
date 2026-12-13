@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
+import { enqueueOrder, leaveQueue, pruneQueue, readQueue, QUEUE_STALE_MS } from "./queue-d1.js";
 import { forgetOrder } from "./d1-store.js";
 
 const SCHEMA = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
@@ -133,4 +133,63 @@ test("没有可分配机器时下单会自动进队列", async () => {
 	assert.equal(body.reserved, true);
 	const queued = await readQueue(requestEnv);
 	assert.deepEqual(queued.map((q) => q.orderId), [body.orderNo]);
+});
+
+const DAY = 24 * 3600 * 1000;
+
+function kvWith(entries) {
+	const data = new Map(Object.entries(entries));
+	return {
+		data,
+		async get(key) { return data.has(key) ? data.get(key) : null; },
+		async put(key, value) { data.set(key, value); },
+		async delete(key) { data.delete(key); },
+	};
+}
+
+test("队列里订单已经没了 / 状态不对：清掉，别继续占位置", async () => {
+	const { env } = makeEnv();
+	const now = Date.now();
+	await enqueueOrder(env, { orderId: A, at: now });
+	await enqueueOrder(env, { orderId: B, at: now });
+	await enqueueOrder(env, { orderId: C, at: now });
+	const kv = kvWith({
+		["ord:" + A]: JSON.stringify({ id: A, status: "pending" }),
+		// B 已到账 → 不该还在队列里
+		["ord:" + B]: JSON.stringify({ id: B, status: "paid" }),
+		// C 在 KV 里根本没有
+	});
+	const result = await pruneQueue(env, { kv, now });
+	assert.equal(result.ok, true);
+	assert.equal(result.checked, 3);
+	assert.equal(result.pruned, 2);
+	const left = await readQueue(env);
+	assert.deepEqual(left.map((entry) => entry.orderId), [A]);
+});
+
+test("预定单躺太久不付款：超过 7 天清掉", async () => {
+	const { env } = makeEnv();
+	const now = Date.now();
+	await enqueueOrder(env, { orderId: A, at: now - 8 * DAY });
+	await enqueueOrder(env, { orderId: B, at: now - 1 * DAY });
+	const kv = kvWith({
+		["ord:" + A]: JSON.stringify({ id: A, status: "pending" }),
+		["ord:" + B]: JSON.stringify({ id: B, status: "pending" }),
+	});
+	const result = await pruneQueue(env, { kv, now });
+	assert.equal(result.pruned, 1);
+	assert.deepEqual(result.removed, [A]);
+	const left = await readQueue(env);
+	assert.deepEqual(left.map((entry) => entry.orderId), [B]);
+	assert.equal(QUEUE_STALE_MS, 7 * DAY);
+});
+
+test("KV 读失败时不动任何排队行（fail closed）", async () => {
+	const { env } = makeEnv();
+	const now = Date.now();
+	await enqueueOrder(env, { orderId: A, at: now - 30 * DAY });
+	const kv = { async get() { throw new Error("kv down"); } };
+	const result = await pruneQueue(env, { kv, now });
+	assert.equal(result.pruned, 0);
+	assert.equal((await readQueue(env)).length, 1);
 });

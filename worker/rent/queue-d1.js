@@ -50,3 +50,40 @@ export async function readQueue(env) {
 function hasDb(env) {
 	return !!(env && env.RENT_DB && typeof env.RENT_DB.prepare === "function");
 }
+
+/** 队列里躺太久没人管的单：预定单一直不付款会永久占着位置，把别人的「排第几」算歪。 */
+export const QUEUE_STALE_MS = 7 * 24 * 3600 * 1000;
+
+/**
+ * 清掉队列里已经不该存在的行：
+ *   · 订单在 KV 里已经没了（被清理/迁移过）；
+ *   · 订单状态不是 pending / reserved（已到账、已退款、已取消）；
+ *   · 还是 pending/reserved，但入队已经超过 maxAgeMs（默认 7 天）。
+ *
+ * KV 读失败时**跳过**这一行（fail closed）：宁可多留一轮，也不能把有效订单的排位删掉。
+ * @returns {{ok:boolean, checked:number, pruned:number, removed:string[]}}
+ */
+export async function pruneQueue(env, { kv = env.KV || env.STATS, now = Date.now(), maxAgeMs = QUEUE_STALE_MS } = {}) {
+	if (!hasDb(env)) return { ok: false, checked: 0, pruned: 0, removed: [] };
+	const queue = await readQueue(env);
+	if (!queue) return { ok: false, checked: 0, pruned: 0, removed: [] };
+	let pruned = 0;
+	const removed = [];
+	for (const entry of queue) {
+		let order = null;
+		try {
+			const raw = kv ? await kv.get("ord:" + entry.orderId) : null;
+			order = raw ? JSON.parse(raw) : null;
+		} catch {
+			continue; // KV 读失败：这一轮不动它
+		}
+		const status = order && typeof order === "object" ? String(order.status || "") : "";
+		const alive = !!order && (status === "pending" || status === "reserved");
+		const tooOld = alive && Number.isFinite(entry.createdAt) && entry.createdAt > 0 && now - entry.createdAt > maxAgeMs;
+		if (alive && !tooOld) continue;
+		await leaveQueue(env, entry.orderId).catch(() => null);
+		pruned++;
+		if (removed.length < 20) removed.push(entry.orderId);
+	}
+	return { ok: true, checked: queue.length, pruned, removed };
+}
