@@ -125,13 +125,6 @@ const rateText = RATE.toFixed(2);
         <section class="sec">
             <div id="stockBar" class="card-base stock">
                 <div class="stock-grid">
-                    <div class="stat stat-hero">
-                        <span class="stat-label">剩余可租</span>
-                        <span class="stat-line">
-                            <b id="stockAvailable" class="stat-num num">—</b>
-                            <span class="stat-unit">台</span>
-                        </span>
-                    </div>
                     <div class="stat">
                         <span class="stat-label" id="stockTotalLabel">机器总数</span>
                         <span class="stat-line">
@@ -1876,7 +1869,7 @@ const rateText = RATE.toFixed(2);
                         };
                         set("stockTotalLabel", "机器总数");
                         if (d.stale) {
-                            ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
+                            ["stockTotal", "stockInUse", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
                             set("stockNote", "库存数据已过期，无法反映当前情况；实际可用情况和交付须经人工核验。");
                             set("stockUpdated", "数据已过期");
                             set("startDateHint", "请选择期望开始日期，实际可用情况和交付须经人工核验。");
@@ -1892,7 +1885,7 @@ const rateText = RATE.toFixed(2);
                             var historicalTotal = Number.isInteger(d.total) && d.total >= 0 ? String(d.total) : "—";
                             set("stockTotalLabel", "历史机器总数");
                             set("stockTotal", validTime ? historicalTotal : "—");
-                            ["stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
+                            ["stockInUse", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
                             set("stockNote", "展示的是缓存台账，不代表当前库存；库存及交付须经人工核实。");
                             set("stockUpdated", validTime ? "缓存数据采集于 " + fmtBeijing(cachedTime) + "（北京时间）" : "缓存数据采集时间未知");
                             set("startDateHint", "请选择期望开始日期，库存及交付须经人工核实。");
@@ -1903,7 +1896,6 @@ const rateText = RATE.toFixed(2);
                         }
                         set("stockTotal", d.total);
                         set("stockInUse", d.inUse);
-                        set("stockAvailable", d.available);
                         var pending = Number(d.pendingDeployment) > 0 ? Number(d.pendingDeployment) : 0;
                         var deploymentAt = Number(d.nextDeploymentAt) > 0 ? Number(d.nextDeploymentAt) : 0;
                         var freeAt = Number(d.nextFreeAt) > 0 ? Number(d.nextFreeAt) : 0;
@@ -1949,7 +1941,7 @@ const rateText = RATE.toFixed(2);
                         set("stockUpdated", "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
                     })
                     .catch(function () {
-                        ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) {
+                        ["stockTotal", "stockInUse", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) {
                             var el = document.getElementById(id); if (el) el.textContent = "—";
                         });
                         var note = document.getElementById("stockNote");

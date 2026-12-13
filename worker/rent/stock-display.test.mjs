@@ -26,7 +26,7 @@ const data = { ok:true, cached:true, serverTime:Date.now()-1000, total:3, inUse:
 test('cached display is labelled, timestamped and hides present use and expiry', async () => {
  const a = await render('rent',data);
  assert.equal(a.get('stockTotal').textContent, '3');
- for(const id of ['stockInUse','stockAvailable','stockNext','stockPending','stockDeployment']) assert.equal(a.get(id).textContent,'—');
+ for(const id of ['stockInUse','stockNext','stockPending','stockDeployment']) assert.equal(a.get(id).textContent,'—');
  assert.match(a.get('stockUpdated').textContent,/缓存数据采集于/);
  assert.match(a.get('stockNote').textContent,/人工核实/);
  const b = (await render('status',data)).get('statusStock').innerHTML;
@@ -46,4 +46,19 @@ test('cache with unknown capture time does not invent a count', async () => {
  const malformed = {...data,serverTime:0,total:undefined};
  const a=await render('rent',malformed); assert.equal(a.get('stockTotal').textContent,'—'); assert.match(a.get('stockUpdated').textContent,/未知/);
  const b=(await render('status',malformed)).get('statusStock').innerHTML; assert.match(b,/未知/); assert.doesNotMatch(b,/>0</);
+});
+
+test('live inventory omits remaining rentable count but preserves stock-dependent ordering', async () => {
+ assert.doesNotMatch(rent, /剩余可租|id="stockAvailable"/);
+ for (const available of [0, 2]) {
+  const live = {...data, cached:false, available};
+  const a = await render('rent', live);
+  assert.equal(a.get('stockTotal').textContent, 3);
+  assert.equal(a.get('stockInUse').textContent, 2);
+  assert.match(a.get('submitHint').textContent, available ? /付款码/ : /人工核验/);
+  const b = (await render('status', live)).get('statusStock').innerHTML;
+  assert.doesNotMatch(b, /剩余可租/);
+  assert.match(b, /机器总数/);
+  assert.match(b, /使用中/);
+ }
 });
