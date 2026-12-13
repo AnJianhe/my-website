@@ -13,7 +13,7 @@ export async function readDeposit(kv, id) {
 	const raw = await kv.get("deposit:" + id);
 	if (!raw) return null;
 	const record = JSON.parse(raw);
-	if (!record || record.orderId !== id || !["pending_review", "confirmed"].includes(record.status)) throw new Error("invalid_record");
+	if (!record || record.orderId !== id || !["pending_review", "confirmed", "applied", "refunded"].includes(record.status)) throw new Error("invalid_record");
 	return record;
 }
 // 客户提交仅使用经邮箱验证的版本化票据；证据另存，禁止覆盖其他付款截图。
@@ -56,4 +56,43 @@ export async function confirmDeposit(kv, order, { receivedAmount, reference, act
 }
 export function customerDeposit(record) {
 	return record ? { amount: record.amount, status: record.status, estimatedDelivery: record.estimatedDelivery } : null;
+}
+
+/**
+ * 定金抵扣：整单确认到账时调用，把「已确认的定金」标成「已抵扣」，留下时间与操作人。
+ * 只在 confirmed → applied 这一条边上动；重复调用是幂等的（alreadyApplied）。
+ * 不碰订单金额、不改整单状态（那是 paid 分支自己的事）。
+ */
+export async function applyDeposit(kv, order, { actor = "" } = {}) {
+	if (!order || !idOk(order.id)) throw new Error("invalid_request");
+	const record = await readDeposit(kv, order.id);
+	if (!record) return { ok: false, reason: "no_deposit" };
+	if (record.status === "applied") return { ok: true, applied: false, record };
+	if (record.status === "refunded") return { ok: false, reason: "refunded" };
+	if (record.status !== "confirmed") return { ok: false, reason: "not_confirmed" };
+	const applied = { ...record, status: "applied", appliedAt: Date.now(), appliedBy: String(actor || "").slice(0, 100) };
+	await kv.put("deposit:" + order.id, JSON.stringify(applied));
+	return { ok: true, applied: true, record: applied };
+}
+
+/**
+ * 定金退还（只记账，不自动转账）：客户不租了、定金又已经确认收到时用。
+ * 只允许 confirmed → refunded；已抵扣（applied）的不能再退 —— 钱已经在整单里抵掉了。
+ */
+export async function refundDeposit(kv, order, { actor = "", reference = "" } = {}) {
+	if (!order || !idOk(order.id)) throw new Error("invalid_request");
+	const record = await readDeposit(kv, order.id);
+	if (!record) throw new Error("no_deposit");
+	if (record.status === "refunded") return { ok: true, duplicate: true, record };
+	if (record.status === "applied") throw new Error("already_applied");
+	if (record.status !== "confirmed") throw new Error("not_confirmed");
+	const refunded = {
+		...record,
+		status: "refunded",
+		refundedAt: Date.now(),
+		refundedBy: String(actor || "").slice(0, 100),
+		refundReference: String(reference || "").trim().slice(0, 200),
+	};
+	await kv.put("deposit:" + order.id, JSON.stringify(refunded));
+	return { ok: true, duplicate: false, record: refunded };
 }

@@ -2549,7 +2549,7 @@ const rateText = RATE.toFixed(2);
                                 + "　状态：" + stateText
                                 + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
                             var dep = d.depositRecord;
-                            if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
+                            if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : dep.status === "applied" ? "已在整单里抵扣" : dep.status === "refunded" ? "已退还" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
                             document.getElementById("payDeposit").style.display = d.paid || closed || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
                             document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
