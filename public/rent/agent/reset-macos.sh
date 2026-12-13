@@ -329,7 +329,17 @@ collect_candidates() {
 			fi
 			case "$(basename "$entry")" in
 				'SC Info') continue ;;
+				# 以点开头的是 macOS 自己写的标记文件（例如 .localized、.betamigrated），
+				# 属主是 root、删了也没意义：不是租客数据，租客账户也无权删除。
+				.*) continue ;;
 			esac
+			# 属主不是当前账户的条目删不掉（/Users/Shared 有 sticky 位），
+			# 直接归入「受系统保护」，由 blocked 列出，避免每轮都白撞一次。
+			if [ "$(stat -f %Su "$entry" 2>/dev/null)" != "$(id -un)" ]; then
+				BLOCKED+=("$entry")
+				printf '共享目录条目属主非当前账户，跳过：%s\n' "$entry" >&2
+				continue
+			fi
 			CANDIDATES+=("$entry")
 		done
 	fi
