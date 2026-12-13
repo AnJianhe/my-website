@@ -1498,6 +1498,73 @@ import RentLayout from "@/layouts/RentLayout.astro";
             return list.sort(cmp);
         }
 
+        // ---- 未付款提醒：进后台就弹一次，可直接确认付款 ----
+        let unpaidReminderShown = false;
+        function unpaidOrders() {
+            return orders.filter((o) => (o.status === 'pending' || o.status === 'reserved') && o.isTest !== true && o.archived !== true);
+        }
+        function maybeShowUnpaidReminder() {
+            if (unpaidReminderShown) return;
+            const list = unpaidOrders();
+            if (!list.length) return;
+            unpaidReminderShown = true;
+            showUnpaidDialog(list);
+        }
+        function showUnpaidDialog(list) {
+            const dialog = document.createElement('dialog');
+            dialog.style.cssText = 'border:1px solid var(--line);border-radius:16px;padding:20px 22px;max-width:520px;width:calc(100vw - 40px);background:var(--card-base,#fff);color:inherit';
+            const title = document.createElement('p');
+            title.textContent = '检测到有未付款的订单，共 ' + list.length + ' 笔';
+            title.style.cssText = 'font-weight:800;font-size:16px;margin:0 0 6px';
+            const lead = document.createElement('p');
+            lead.textContent = '点「确认付款」会把该单标记为已到账；请先在收款账户核实真实到账，再确认。';
+            lead.style.cssText = 'font-size:12px;opacity:.72;margin:0 0 14px;line-height:1.5';
+            const rows = document.createElement('div');
+            rows.style.cssText = 'display:flex;flex-direction:column;gap:10px;max-height:46vh;overflow:auto';
+            for (const o of list) {
+                const row = document.createElement('div');
+                row.style.cssText = 'display:flex;align-items:center;gap:10px;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:10px 12px';
+                const info = document.createElement('div');
+                info.style.cssText = 'min-width:0;font-size:13px;line-height:1.5';
+                const stateText = o.status === 'reserved' ? '预定（缺货）' : '待付款';
+                const sub = document.createElement('span');
+                sub.style.opacity = '.75';
+                sub.textContent = (o.name || '—') + ' · ¥' + Number(o.amount || 0).toLocaleString('zh-CN') + ' · ' + stateText;
+                const code = document.createElement('b');
+                code.textContent = o.id;
+                info.append(code, document.createElement('br'), sub);
+                const pay = document.createElement('button');
+                pay.type = 'button';
+                pay.dataset.unpaidPay = o.id;
+                pay.textContent = '确认付款';
+                pay.style.cssText = 'flex:none;padding:7px 12px;border-radius:8px;border:1px solid #38b48b;background:#38b48b;color:#fff;font-weight:700;font-size:13px;cursor:pointer';
+                row.append(info, pay);
+                rows.appendChild(row);
+            }
+            const actions = document.createElement('div');
+            actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;margin-top:16px';
+            const later = document.createElement('button');
+            later.type = 'button';
+            later.textContent = '稍后处理';
+            later.style.cssText = 'padding:7px 14px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;cursor:pointer';
+            later.onclick = () => dialog.close();
+            actions.appendChild(later);
+            dialog.append(title, lead, rows, actions);
+            dialog.addEventListener('close', () => dialog.remove(), { once: true });
+            document.body.appendChild(dialog);
+            dialog.showModal();
+        }
+        async function payUnpaid(id) {
+            const order = orders.find((o) => o.id === id);
+            if (!order) return;
+            if (!confirm('确认订单 ' + id + ' 已收到 ¥' + Number(order.amount || 0).toLocaleString('zh-CN') + '？请先在收款账户核实。')) return;
+            await api('paid', { id, status: 'paid' });
+            toast('已确认到账：' + id, 'ok');
+            const row = document.querySelector('button[data-unpaid-pay="' + id + '"]');
+            const line = row && row.closest('div');
+            if (line) line.remove();
+            await load();
+        }
         /** 待收款汇总 + 催款提示 */
         function renderSummary() {
             const box = document.getElementById('ordSummary');
@@ -1512,7 +1579,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const activeSum = paidActive.reduce((sum, o) => sum + Number(o.amount || 0), 0);
 
             let html = '<div class="rounded-xl border border-(--line) px-4 py-3 text-sm flex flex-wrap gap-x-6 gap-y-1">'
-                + '<span>待收款：<b class="text-90">' + pending.length + ' 单 · ¥' + pendingSum.toLocaleString('zh-CN') + '</b></span>'
+                + '<span>待收款：<b class="text-90">' + pending.length + ' 单 · ¥' + pendingSum.toLocaleString('zh-CN') + '</b>' + (pending.length ? ' <button type="button" data-show-unpaid="1" style="margin-left:6px;font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:999px;background:transparent;color:inherit;cursor:pointer">查看并确认</button>' : '') + '</span>'
                 + '<span>进行中：<b class="text-90">' + paidActive.length + ' 单 · ¥' + activeSum.toLocaleString('zh-CN') + '</b></span>';
             if (overdue.length) {
                 html += '<span class="font-semibold" style="color:#e8a33d">⚠ ' + overdue.length + ' 单待付款超过 24 小时，该催一下了</span>';
@@ -2381,6 +2448,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 content.classList.remove('hidden');
                 await funnelTask;
                 await loadPromos();
+                maybeShowUnpaidReminder();
             } catch (error) {
                 content.classList.add('hidden');
                 status.textContent = '租赁管理加载失败或超时：' + error.message + '。请点击刷新重试。';
@@ -2466,9 +2534,47 @@ import RentLayout from "@/layouts/RentLayout.astro";
             setTimeout(() => document.getElementById('bind-device').focus(), 30);
         }
 
+        // ---- 统一反馈：任何按钮点击立刻进入「处理中…」，结束给 toast 结果 ----
+        let toastHost = null;
+        function ensureToastHost() {
+            if (toastHost && document.body.contains(toastHost)) return toastHost;
+            toastHost = document.createElement('div');
+            toastHost.id = 'rent-toast';
+            toastHost.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;max-width:min(90vw,420px)';
+            document.body.appendChild(toastHost);
+            return toastHost;
+        }
+        function toast(message, kind) {
+            const colors = { ok: '#38b48b', warn: '#e8a33d', error: '#d1495b', info: '#4a8ef0' };
+            const item = document.createElement('div');
+            item.textContent = message;
+            item.style.cssText = 'background:rgba(20,24,32,.95);color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;line-height:1.45;box-shadow:0 8px 24px rgba(0,0,0,.28);border-left:3px solid ' + (colors[kind] || colors.info);
+            ensureToastHost().appendChild(item);
+            setTimeout(() => item.remove(), kind === 'info' ? 1200 : 4200);
+            return item;
+        }
         root.addEventListener('click', async event => {
-            const button = event.target.closest('button[data-action]');
+            const button = event.target.closest('button[data-action], button[data-unpaid-pay]');
             if (!button || !root.contains(button)) return;
+            if (button.dataset.busy === '1') return;
+            const label = button.textContent;
+            button.dataset.busy = '1';
+            button.disabled = true;
+            button.textContent = '处理中…';
+            const hint = toast('处理中…', 'info');
+            try {
+                if (button.dataset.unpaidPay) await payUnpaid(button.dataset.unpaidPay);
+                else await runOrderAction(button);
+            } catch (error) {
+                toast('操作失败：' + (error && error.message ? error.message : '未知错误'), 'error');
+            } finally {
+                if (hint) hint.remove();
+                delete button.dataset.busy;
+                button.disabled = false;
+                button.textContent = label;
+            }
+        });
+        async function runOrderAction(button) {
             const id = button.dataset.id;
             const order = orders.find(o => o.id === id);
             let path, body;
@@ -2476,8 +2582,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 try {
                     const result = await api('deposit?id=' + encodeURIComponent(id));
                     const rec = result.deposit;
-                    if (!rec) { status.textContent = '该订单暂无定金记录。'; return; }
-                    if (rec.status === 'confirmed') { status.textContent = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认'); return; }
+                    if (!rec) { status.textContent = '该订单暂无定金记录。'; toast('该订单暂无定金记录，客户还没提交定金截图', 'warn'); return; }
+                    if (rec.status === 'confirmed') { const text = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认'); status.textContent = text; toast(text, 'ok'); return; }
                     const receipt = await api('deposit-receipt?id=' + encodeURIComponent(id));
                     const dialog = document.createElement('dialog');
                     const heading = document.createElement('p');
@@ -2727,6 +2833,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     document.getElementById('rent-credential').classList.remove('hidden');
                     status.textContent = '设备 ' + (body && body.deviceId) + ' 的 token 已生成，只显示这一次，请马上装到 Mac 上。';
                 }
+                toast('操作完成', 'ok');
                 await load();
                 if (path === 'paid' && result && result.deliveryStarted) {
                     status.textContent = '已确认到账并自动发起交付。Mac 会在下次心跳（≤5 分钟）刷新验证码并给客户发邮件。';
@@ -2757,6 +2864,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
             }
             finally { button.disabled = false; }
+        }
+        // 汇总区的「查看并确认」也走同一个未付款弹窗
+        document.getElementById('ordSummary')?.addEventListener('click', (event) => {
+            if (!event.target.closest('[data-show-unpaid]')) return;
+            const list = unpaidOrders();
+            if (!list.length) { toast('现在没有未付款的订单', 'ok'); return; }
+            showUnpaidDialog(list);
         });
         document.getElementById('rent-dismiss-token').addEventListener('click', () => {
             document.getElementById('rent-device-token').value = '';
