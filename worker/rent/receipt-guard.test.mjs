@@ -56,3 +56,21 @@ test("备份凭据签发要邮箱票据：没有票据时直接拒绝且不签�
 	assert.equal(result.downloadToken, undefined);
 	assert.equal(result.password, undefined);
 });
+
+const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, "0")).join("");
+test("全款截图只接受有效且绑定当前邮箱的 v2 票据，不改变订单或定金", async () => {
+ const ticket = "ab".repeat(16), order = { id: ORDER, status: "reserved", amount: 1460, email: "buyer@example.test" };
+ const ord = JSON.stringify(order), dep = JSON.stringify({ orderId: ORDER, status: "confirmed", receiptRef: "existing" });
+ const kv = memoryKv({ ["ord:"+ORDER]:ord, ["deposit:"+ORDER]:dep, ["deposit-receipt:existing"]:"original", ["tkt-v2:"+ORDER]:JSON.stringify({hash:await sha(ticket),emailHash:await sha(order.email),exp:Date.now()+60000}) });
+ const body = {orderNo:ORDER, stage:"full", ticket, dataUrl:"data:image/png;base64,YQ=="};
+ for (const variant of [{...body,ticket:"ff".repeat(16)}, {...body,stage:"other"}, {...body,dataUrl:"data:text/html;base64,YQ=="}]) assert.notEqual((await post("/receipt",variant,{KV:kv})).status,200);
+ const expired = JSON.parse(kv.data.get("tkt-v2:"+ORDER)); kv.data.set("tkt-v2:"+ORDER,JSON.stringify({...expired,exp:Date.now()-1}));
+ assert.equal((await post("/receipt",body,{KV:kv})).status,401);
+ kv.data.set("tkt-v2:"+ORDER,JSON.stringify({...expired,emailHash:await sha("other@example.test")}));
+ assert.equal((await post("/receipt",body,{KV:kv})).status,401);
+ kv.data.set("tkt-v2:"+ORDER,JSON.stringify(expired));
+ assert.equal((await post("/receipt",body,{KV:kv})).status,200);
+ assert.equal(JSON.parse(kv.data.get("rcpt:"+ORDER)).dataUrl,body.dataUrl);
+ assert.equal(kv.data.get("ord:"+ORDER),ord); assert.equal(kv.data.get("deposit:"+ORDER),dep); assert.equal(kv.data.get("deposit-receipt:existing"),"original");
+ assert.equal((await post("/receipt",body,{KV:kv})).status,409);
+});

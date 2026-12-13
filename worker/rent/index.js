@@ -450,7 +450,7 @@ async function handle(request, env) {
 			// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
 			const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
 			const showCredential = o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
-			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
+			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
@@ -597,10 +597,24 @@ async function handle(request, env) {
 		} catch { /* 告警失败不影响客户看到的提示 */ }
 		return json({ ok: true, message: "已通知客服，核对到账后会尽快联系你确认交付。" });
 	}
-	// 旧票据可能由不安全的验证码校验签发，暂不接受任何票据。
+	// 两种凭证分开存：定金进 deposit:，全款截图进 rcpt:。
+	// 都只接受绑定当前订单邮箱的 OTP v2 票据，订单号 + 邮箱不再算凭据。
 	if (path === "/receipt" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 503);
-        return handleDepositReceipt(request, kv, verifyTicket);
+		let receiptBody;
+		try { receiptBody = await request.clone().json(); } catch { return json({ ok: false, error: "请求格式错误" }, 400); }
+		if (receiptBody?.stage === "deposit") return handleDepositReceipt(request, kv, verifyTicket);
+		// 全款/尾款截图：独立存储，不写定金台账，也绝不改动订单支付状态。
+		if (receiptBody?.stage !== "full" || typeof receiptBody.orderNo !== "string" || !/^[a-f0-9]{16}$/.test(receiptBody.orderNo)) return json({ ok: false, error: "请求格式错误" }, 400);
+		let receiptOrder = null;
+		try { receiptOrder = JSON.parse(await kv.get("ord:" + receiptBody.orderNo)); } catch { receiptOrder = null; }
+		if (!receiptOrder || receiptOrder.id !== receiptBody.orderNo || !(await verifyTicket(kv, receiptOrder, receiptBody.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱" }, 401);
+		if (typeof receiptBody.dataUrl !== "string" || receiptBody.dataUrl.length > 1800000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(receiptBody.dataUrl)) return json({ ok: false, error: "截图格式或大小不正确" }, 400);
+		if (receiptOrder.status === "paid" || receiptOrder.status === "cancelled") return json({ ok: false, error: "订单状态不允许提交，请联系客服核对，勿重复付款" }, 409);
+		if (await kv.get("rcpt:" + receiptOrder.id)) return json({ ok: false, error: "已提交过全款截图，请联系客服核对，勿重复付款" }, 409);
+		await kv.put("rcpt:" + receiptOrder.id, JSON.stringify({ orderId: receiptOrder.id, dataUrl: receiptBody.dataUrl, at: Date.now(), size: receiptBody.dataUrl.length }));
+		// KV 最终一致：这里只能尽力避免重复写，结果不确定时提示人工核对。
+		return json({ ok: true, message: "已收到截图，待人工核对到账；请勿重复付款。" });
 	}
 	// 库存展示缓存仅返回保守数字，待部署设备须人工验收。
 	if (path === "/stock" && request.method === "GET") {
