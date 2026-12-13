@@ -1436,6 +1436,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const resetRow = o.resetRequiredAt && o.deliveryState !== 'done' && !o.releasedAt
                 ? '<div class="oc-meta-row oc-meta-row--wide"><dt>重置状态</dt><dd>交付前需完成重置（尚未交付）</dd></div>'
                 : '';
+            // 还在等确认收款的单：把「已经等了多久」摆出来，快到 12 小时就变红
+            const waitedHours = rentUnconfirmedHours(o);
+            const waitedRow = waitedHours === null
+                ? ''
+                : '<div class="oc-meta-row oc-meta-row--wide"><dt>待确认</dt><dd'
+                    + (waitedHours >= 12 ? ' style="color:#e8a33d"' : '')
+                    + '>客户说已付款，已等 ' + escape(String(waitedHours)) + ' 小时'
+                    + (waitedHours >= 12
+                        ? '（已超协议承诺的 12 小时，确认到账会自动补 1 天）'
+                        : '（12 小时内确认即可）')
+                    + '</dd></div>';
 
             return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '" data-order="' + escape(o.id) + '">'
                 + '<div class="oc-head">'
@@ -1473,6 +1484,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="oc-meta-row"><dt>协议版本</dt><dd>' + escape(o.termsVersion || '（未记录）') + '</dd></div>'
                 + '<div class="oc-meta-row"><dt>同意时间</dt><dd>' + escape(date(o.agreedAt)) + '</dd></div>'
                 + resetRow
+                + waitedRow
                 + '</dl>'
                 + uuBlock
                 + orderTimeline(o)
@@ -2396,6 +2408,23 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 tbody.innerHTML = '<tr><td colspan="5">优惠码加载失败：' + escape(error.message) + '</td></tr>';
             }
         }
+
+        /* RENT_UNCONFIRMED_BEGIN */
+        // 客户说「我已付款」但还没确认收款：算一下已经等了多久（小时，1 位小数）。
+        // 返回 null 表示这单没有「等确认」这回事（已到账/已退/已取消/没有付款证据）。
+        function rentUnconfirmedHours(order, now) {
+            if (!order) return null;
+            const status = String(order.status || '');
+            if (status !== 'reserved' && status !== 'pending') return null;
+            const stamps = [Number(order.paidClaimedAt) || 0, Number(order.fullReceiptAt) || 0, Number(order.receiptAt) || 0]
+                .filter((ts) => Number.isFinite(ts) && ts > 0);
+            if (!stamps.length) return null;
+            const at = Math.min(...stamps);
+            const hours = ((now || Date.now()) - at) / 3600000;
+            if (!Number.isFinite(hours) || hours < 0) return null;
+            return Math.round(hours * 10) / 10;
+        }
+        /* RENT_UNCONFIRMED_END */
 
         // 对账结果：只报告、不自动改（哪一边为准要看具体场景）
         function renderDrift(result) {

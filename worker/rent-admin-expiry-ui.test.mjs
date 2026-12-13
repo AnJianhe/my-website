@@ -98,6 +98,8 @@ function renderOrderCard(order) {
 			),
 		date: (value) => (Number(value) > 0 ? new Date(value).toISOString() : "—"),
 		orderTimeline: () => "",
+		// 订单卡片还会算「待确认等了多久」，这里返回 null（不作为本用例的检查点）
+		rentUnconfirmedHours: () => null,
 	});
 	vm.runInContext(orderCardScript(), context);
 	return context.orderCard(order);
