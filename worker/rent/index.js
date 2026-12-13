@@ -674,6 +674,11 @@ async function handle(request, env) {
 		if (order.status === "refunded" || order.status === "cancelled") {
 			return json({ ok: false, error: "这单已经是关闭状态，无需再退租。" }, 409);
 		}
+		// 还没付款的单没有「退租」这回事：以前这里会照样写 finishedAt/resetPending，
+		// 留下一张「既没付款、又标了已用完」的怪单给后台看。直接说清楚，别改状态。
+		if (order.status !== "paid") {
+			return json({ ok: false, error: "这单还没有到账，不需要退租；如果不打算租了，直接回复邮件或微信找我就行。" }, 409);
+		}
 		const now = Date.now();
 		order.finishedAt = now;
 		order.finishedBy = "customer";
