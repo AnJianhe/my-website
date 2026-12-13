@@ -604,6 +604,9 @@ async function handle(request, env) {
 			order.stockUnverified = true;
 		}
 		order.status = reserved ? "reserved" : "pending";
+		// 非预定单下单时就核销优惠码；在订单上留痕，避免后台「确认到账」再核销一次。
+		// 预定单这里不核销、也不留痕（等真正成交时由后台补核）。
+		if (promo && !reserved) order.promoConsumedAt = Date.now();
 		try {
 			await putOrder(kv, order);
 		} catch (error) {

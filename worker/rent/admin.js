@@ -2,7 +2,7 @@ import { listKv } from "../kv-list.js";
 import { applyDeposit, confirmDeposit, readDeposit, refundDeposit, submitDeposit } from "./deposit-kv.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
-import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
+import { consumePromo, getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
 import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
@@ -975,6 +975,22 @@ export async function handleRentAdmin(request, env) {
 			// 整单确认到账后，把已确认的定金标成「已抵扣」（只记账，不动金额）；`n			// 没定金、定金还没确认、已退还都不影响这次确认。
 			if (body.status === "paid") {
 				try { await applyDeposit(kv, order, { actor: me.name || me.email || "admin" }); } catch { /* 记账失败不影响到账 */ }
+				// 预定单的优惠码在下单时故意没核销（等真正成交）；到账这里补一次，并且只核一次。
+				// 不补的话，一次性优惠码可以被无限次用在预定单上（库存紧时新单全是预定单）。
+				if (order.code && !order.promoConsumedAt) {
+					try {
+						const promo = await getPromo(kv, normalizeCode(order.code));
+						if (promo) {
+							const max = Number(promo.maxUses) || 0;
+							const used = Number(promo.used) || 0;
+							// 已经用满上限的码不再加一次（老订单没有 promoConsumedAt 痕迹时，
+							// 靠用量是否到顶来判断「这单大概率已经核销过」）。
+							if (!(max > 0 && used >= max)) await consumePromo(kv, promo);
+							order.promoConsumedAt = Date.now();
+							await save();
+						}
+					} catch { /* 核销失败不影响到账结论，后台仍能在优惠码页看到使用次数 */ }
+				}
 			}
 			if (body.status === "paid") {
 				if (order.deviceId) {
