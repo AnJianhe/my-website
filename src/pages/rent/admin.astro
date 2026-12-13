@@ -1340,6 +1340,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     actions.push('<button type="button" class="primary" data-action="delivery-start" data-id="' + escape(o.id) + '">' + (o.deliveryState === 'done' ? '重新生成验证码' : '开始交付') + '</button>');
                 }
             }
+            actions.push('<button type="button" data-action="deposit-review" data-id="' + escape(o.id) + '">定金核账</button>');
             actions.push('<button type="button" data-action="edit-email" data-id="' + escape(o.id) + '">编辑邮箱</button>');
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
             actions.push('<button type="button" data-action="tag" data-id="' + escape(o.id) + '">标签</button>');
@@ -2398,7 +2399,33 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const id = button.dataset.id;
             const order = orders.find(o => o.id === id);
             let path, body;
-            if (button.dataset.action === 'edit-email') {
+            if (button.dataset.action === 'deposit-review') {
+                try {
+                    const result = await api('deposit?id=' + encodeURIComponent(id));
+                    const rec = result.deposit;
+                    if (!rec) { status.textContent = '该订单暂无定金记录。'; return; }
+                    if (rec.status === 'confirmed') { status.textContent = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认'); return; }
+                    const receipt = await api('deposit-receipt?id=' + encodeURIComponent(id));
+                    const dialog = document.createElement('dialog');
+                    const heading = document.createElement('p');
+                    heading.textContent = '订单 ' + id + '：待核对定金 ¥' + rec.amount + '。截图不代表到账，请核对实际收款。';
+                    const image = document.createElement('img');
+                    image.src = receipt.dataUrl; image.alt = '客户付款截图'; image.style.maxWidth = 'min(90vw, 700px)'; image.style.maxHeight = '60vh';
+                    const close = document.createElement('button'); close.textContent = '关闭并核对'; close.type = 'button';
+                    close.onclick = () => dialog.close(); dialog.onclose = () => dialog.remove();
+                    dialog.append(heading, image, close); document.body.appendChild(dialog); dialog.showModal();
+                    await new Promise(resolve => dialog.addEventListener('close', resolve, {once:true}));
+                    const amount = prompt('实际到账金额（元），请先在收款账户核实', String(rec.amount));
+                    if (amount === null) return;
+                    if (!/^\d+$/.test(amount.trim())) { status.textContent = '金额必须是整数元，未确认。'; return; }
+                    const reference = prompt('输入核账凭据备注（勿填完整支付账号）');
+                    if (reference === null || !reference.trim()) return;
+                    const estimate = prompt('预计交付说明（留空表示待确认）', '');
+                    if (estimate === null) return;
+                    if (!confirm('确认已人工核实订单 ' + id + ' 收到定金 ¥' + amount + '？此操作不会将整单标为已支付。')) return;
+                    path = 'deposit-confirm'; body = {id, receivedAmount:Number(amount), reference:reference.trim(), estimatedDelivery:estimate.trim() || null};
+                } catch (error) { status.textContent = '定金核账失败：' + error.message; return; }
+            } else if (button.dataset.action === 'edit-email') {
                 if (!order) return;
                 const input = prompt('修改订单邮箱（只保存邮箱，不发送邮件）', order.email || '');
                 if (input === null) return;

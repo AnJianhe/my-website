@@ -63,7 +63,10 @@ export async function checkSendLimit(kv, order, { ip = "", now = Date.now() } = 
  * （发信失败时调用方应调用 releaseSendLimit 把计数退回去，避免白占额度）。
  */
 export async function issueCode(kv, order, { ip = "", now = Date.now() } = {}) {
-	const code = String(Math.floor(100000 + Math.random() * 900000));
+	// Rejection sampling avoids modulo bias; KV still cannot guarantee atomic consumption.
+	const sample = new Uint32Array(1);
+	do { crypto.getRandomValues(sample); } while (sample[0] >= 4294000000);
+	const code = String(sample[0] % 1000000).padStart(6, "0");
 	const hash = await sha256(order.id + ":" + code);
 	await kv.put("otp:" + order.id, JSON.stringify({ hash, exp: now + CODE_TTL_MS, tries: 0 }), {
 		expirationTtl: Math.ceil(CODE_TTL_MS / 1000) + 60,
@@ -128,7 +131,9 @@ export async function verifyCode(kv, order, codeInput, { now = Date.now() } = {}
 	}
 	await kv.delete("otp:" + order.id);
 	const ticket = [...crypto.getRandomValues(new Uint8Array(16))].map((v) => v.toString(16).padStart(2, "0")).join("");
-	await kv.put("tkt:" + order.id, JSON.stringify({ hash: await sha256(ticket), exp: now + TICKET_TTL_MS }), {
+	const email = String(order.email || "").trim().toLowerCase();
+	if (!email) return { ok: false, reason: "noEmail" };
+	await kv.put("tkt-v2:" + order.id, JSON.stringify({ hash: await sha256(ticket), emailHash: await sha256(email), exp: now + TICKET_TTL_MS }), {
 		expirationTtl: Math.ceil(TICKET_TTL_MS / 1000),
 	});
 	return { ok: true, ticket, ticketExp: now + TICKET_TTL_MS };
@@ -138,12 +143,14 @@ export async function verifyCode(kv, order, codeInput, { now = Date.now() } = {}
 export async function verifyTicket(kv, order, ticketInput, { now = Date.now() } = {}) {
 	const ticket = String(ticketInput || "").trim().toLowerCase();
 	if (!/^[a-f0-9]{32}$/.test(ticket)) return false;
-	const raw = await kv.get("tkt:" + order.id);
+	const email = String(order?.email || "").trim().toLowerCase();
+	if (!email || !order?.id) return false;
+	const raw = await kv.get("tkt-v2:" + order.id);
 	if (!raw) return false;
 	let rec;
 	try { rec = JSON.parse(raw); } catch { return false; }
-	if (!rec || !rec.hash || Number(rec.exp) <= now) return false;
-	return rec.hash === (await sha256(ticket));
+	if (!rec || !rec.hash || !rec.emailHash || !Number.isFinite(rec.exp) || rec.exp <= now) return false;
+	return rec.emailHash === (await sha256(email)) && rec.hash === (await sha256(ticket));
 }
 
 export const OTP_LIMITS = { PER_EMAIL_PER_DAY, GLOBAL_PER_DAY, PER_IP_PER_HOUR, CODE_TTL_MS, TICKET_TTL_MS, MAX_TRIES, RESEND_GAP_MS };

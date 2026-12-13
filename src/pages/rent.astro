@@ -162,7 +162,7 @@ const rateText = RATE.toFixed(2);
             <div class="card-base pad">
                 <header class="sec-head">
                     <h2 class="sec-title">已经下过单？</h2>
-                    <p class="sec-lead">输入订单号，可以付定金锁位，也可以直接付全款。</p>
+                    <p class="sec-lead">验证订单号和邮箱后，可选择支付定金或全款；付款需人工核对，不保证锁位。</p>
                 </header>
 
                 <div class="row-inline">
@@ -206,12 +206,12 @@ const rateText = RATE.toFixed(2);
                     <div id="lkBackup" class="hidden"></div>
                     <div id="lkService" class="hidden mt-3"></div>
 
-                    <p class="warn">截图自助上传暂不可用。付款前请先联系客服确认；如已付款，请勿重复付款，联系人工核对。</p>
+                    <p class="warn">定金截图提交后需人工核账，不保证锁位；如已付款请勿重复付款，遇到问题请联系客服。</p>
                     <div class="result-actions">
-                        <button id="payDeposit" type="button" class="btn btn-outline">付定金 ¥199</button>
+                        <button id="payDeposit" type="button" class="btn btn-outline">付定金</button>
                         <button id="payFull" type="button" class="btn btn-primary">付全款</button>
                     </div>
-                    <p class="hint">付了定金，交付时从全款里扣掉 ¥199。</p>
+                    <p class="hint">定金金额以订单核验结果为准；是否抵扣以人工核对为准，不代表已经锁位。</p>
 
                     <div id="lkQr" class="qr-slot"></div>
 
@@ -2196,14 +2196,15 @@ const rateText = RATE.toFixed(2);
             function renderCredential(d) {
                 var box = document.getElementById("lkCredential");
                 if (!box) return;
-                if (d.paid && d.hasCredential && d.uuCode) {
-                    // 邮箱所有权已验证（验证码），这时才把连接凭据给客户
-                    box.textContent = "UU 设备码：" + d.uuCode + "　验证码：" + (d.uuPass || "") + "（只给你自己用，不要转发）";
-                    box.classList.remove("hidden");
-                } else if (d.paid && d.hasCredential) {
-                    box.textContent = "连接凭据已生成。点「发送验证码」验证邮箱后就能看到。";
-                    box.classList.remove("hidden");
-                    box.textContent = "连接凭据已生成。为保护设备安全，请联系客服核验身份后获取。";
+                // 只有已到账且机器已实际交付（deliveredAt 已生效）才展示连接凭据；
+                // 只付定金、订单仍待交付时绝不展示，避免把还没准备好的设备信息放出去。
+                var delivered = Number(d.deliveredAt) > 0 && Number(d.deliveredAt) <= Date.now();
+                if (d.paid && delivered && d.hasCredential) {
+                    if (d.uuCode) {
+                        box.textContent = "UU 设备码：" + d.uuCode + "　验证码：" + (d.uuPass || "") + "（只给你自己用，不要转发）";
+                    } else {
+                        box.textContent = "连接凭据已生成。为保护设备安全，请联系客服核验身份后获取。";
+                    }
                     box.classList.remove("hidden");
                 } else {
                     box.classList.add("hidden");
@@ -2381,12 +2382,14 @@ const rateText = RATE.toFixed(2);
                 sendCodeBtn.addEventListener("click", function () {
                     var no = (document.getElementById("lookupNo").value || "").trim().toLowerCase();
                     if (!/^[a-f0-9]{16}$/.test(no)) { lkMsg("订单号是 16 位，请核对后再试", "text-red-500"); return; }
+                    var email = (document.getElementById("lookupEmail").value || "").trim();
+                    if (!email || email.indexOf("@") < 0) { lkMsg("请填写下单邮箱。", "text-red-500"); return; }
                     sendCodeBtn.disabled = true;
                     lkMsg("正在发送验证码…", "text-75");
                     fetch("/rent/api/order/otp", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
-                        body: JSON.stringify({ no: no }),
+                        body: JSON.stringify({ no: no, email: email }),
                     })
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
@@ -2420,6 +2423,7 @@ const rateText = RATE.toFixed(2);
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify({ no: no, code: codeVal }),
                     })
+                        .then(function (r) { return r.json(); })
                         .then(function (d) {
                             if (!d || !d.ok) {
                                 lkMsg((d && d.error) || "查询失败", "text-red-500");
@@ -2436,8 +2440,11 @@ const rateText = RATE.toFixed(2);
                                 + (d.discount ? "（已优惠 ¥" + d.discount + "）" : "")
                                 + "　状态：" + stateText
                                 + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
-                            document.getElementById("payDeposit").style.display = d.paid ? "none" : "";
-                            document.getElementById("payFull").style.display = d.paid ? "none" : "";
+                            var dep = d.depositRecord;
+                            if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
+                            document.getElementById("payDeposit").style.display = d.paid || dep || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
+                            if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
+                            document.getElementById("payFull").style.display = "none"; // 全款请联系客服，避免与定金重复收款
                             document.getElementById("payFull").textContent = "付全款 ¥" + Number(d.amount).toLocaleString("zh-CN");
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
@@ -2452,11 +2459,11 @@ const rateText = RATE.toFixed(2);
                 });
 
                 document.getElementById("payDeposit").addEventListener("click", function () {
-                    if (!lkOrder) return;
+                    if (!lkOrder || !Number.isSafeInteger(lkOrder.deposit) || lkOrder.deposit <= 0) return;
                     lkStage = "deposit";
-                    renderQrInto(document.getElementById("lkQr"), lkOrder.deposit || 199);
+                    renderQrInto(document.getElementById("lkQr"), lkOrder.deposit);
                     document.getElementById("lkUpload").classList.remove("hidden");
-                    lkMsg("请扫码付定金 ¥" + (lkOrder.deposit || 199) + "，付完把截图传上来。", "text-(--primary)");
+                    lkMsg("请扫码付定金 ¥" + (lkOrder.deposit) + "，付完把截图传上来。", "text-(--primary)");
                 });
 
                 document.getElementById("payFull").addEventListener("click", function () {
@@ -2493,7 +2500,10 @@ const rateText = RATE.toFixed(2);
                         })
                         .then(function (d) {
                             if (d && d.ok) {
-                                say("已收到截图，我核对到账后联系你。", "text-(--primary)");
+                                say("已收到截图，等待人工核对；预计交付时间待人工确认，请勿重复付款。", "text-(--primary)");
+                                lkOrder.depositRecord = { status: "pending_review" };
+                                document.getElementById("payDeposit").style.display = "none";
+                                document.getElementById("lkQr").innerHTML = "";
                                 document.getElementById("lkReceiptFile").value = "";
                             } else {
                                 say((d && d.error) || "上传失败，请重试", "text-red-500");

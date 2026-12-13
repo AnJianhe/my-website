@@ -3,7 +3,7 @@ import test from "node:test";
 import { handleRentApi } from "./index.js";
 
 const ORDER = "beef1234cafe5678";
-test("OTP 发送和并发验证均关闭，不读取或写入 KV，不签发票据", async () => {
+test("缺少邮件配置时失败封闭，不读取 KV 或签发票据", async () => {
 	const kv = new Proxy({}, { get(_target, prop) { throw new Error(`unexpected KV access: ${String(prop)}`); } });
 	for (const path of ["/order/otp", "/order/otp-verify"]) {
 		const responses = await Promise.all(Array.from({ length: 20 }, () => handleRentApi(
@@ -12,7 +12,7 @@ test("OTP 发送和并发验证均关闭，不读取或写入 KV，不签发票�
 		for (const res of responses) {
 			assert.equal(res.status, 503);
 			const body = await res.json();
-			assert.match(body.error, /联系客服/);
+			assert.match(body.error, /暂不可用/);
 			assert.equal(body.ticket, undefined);
 			assert.equal(body.uuCode, undefined);
 			assert.equal(body.uuPass, undefined);
@@ -36,6 +36,13 @@ test("OTP 模块保留原功能单元覆盖（不代表 API 可用或并发安�
 	assert.equal(checked.ok, true);
 	assert.equal(store.has("otp:" + ORDER), false);
 	assert.equal(await verifyTicket(kv, order, checked.ticket, { now }), true);
+	assert.equal(await verifyTicket(kv, { ...order, email: "other@example.test" }, checked.ticket, { now }), false);
+	assert.equal(await verifyTicket(kv, { ...order, email: " BUYER@example.test " }, checked.ticket, { now }), true);
+	const v2 = store.get("tkt-v2:" + ORDER);
+	store.delete("tkt-v2:" + ORDER);
+	store.set("tkt:" + ORDER, v2);
+	assert.equal(await verifyTicket(kv, order, checked.ticket, { now }), false, "旧前缀票据不可接受");
+	store.set("tkt-v2:" + ORDER, v2);
 	assert.equal(await verifyTicket(kv, order, "00".repeat(16), { now }), false);
 	assert.equal(await verifyTicket(kv, order, checked.ticket, { now: now + OTP_LIMITS.TICKET_TTL_MS + 1 }), false);
 	assert.equal((await checkSendLimit(kv, order, { now })).ok, false);
