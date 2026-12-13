@@ -47,7 +47,7 @@ RENT_API_BASE="${RENT_API_BASE:-https://mycathe.com}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
 # 代理版本：3 = 交付前必须先完成客户隔离重置并上报（reset-macos.sh）
-AGENT_VERSION="3"
+AGENT_VERSION="4"
 # 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
 RESET_SCRIPT_VERSION="reset-macos-1"
 

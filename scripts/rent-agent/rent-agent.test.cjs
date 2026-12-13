@@ -405,7 +405,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '3');
+  assert.equal(body.agentVersion, '4');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -583,7 +583,7 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '3',
+    agentVersion: '4',
     scriptVersion: 'reset-macos-1',
   });
   assert.equal(resets[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '重置上报缺少设备 token');
@@ -610,7 +610,7 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '3');
+  assert.equal(body.agentVersion, '4');
   assert.equal(body.scriptVersion, 'reset-macos-1');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
@@ -669,7 +669,7 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '3',
+    agentVersion: '4',
     scriptVersion: 'reset-macos-1',
   });
 });
