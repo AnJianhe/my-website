@@ -69,11 +69,20 @@ chmod 600 ~/.rent-agent/rent-agent.env
 
 ```bash
 ~/.rent-agent/rent-agent.sh --dry-run   # 只打印指标 payload，不打印 token 或 UU 凭据，不发请求
+~/.rent-agent/rent-agent.sh --uu-check  # 只读检查 UU 是否已登录（会跑一次 assist id，不上报、不重置）
 ~/.rent-agent/reset-macos.sh            # 只打印客户隔离重置计划（dry-run，默认不删除任何文件）
 ~/.rent-agent/rent-agent.sh             # 真跑一次（没有交付待办时不会执行重置）
 ```
 
 看到 `上报结果：{"ok":true,...}` 就说明通了。重置脚本的默认模式永远是 dry-run，真正清理只由代理在交付时以 `--apply` 调用。
+
+**心跳里的进程名只能说明「UU 在跑」，说明不了「UU 已登录」**。要确认登录态就跑 `--uu-check`：
+
+- 已登录：`OK：UU 已登录，协助 ID XXXX***（长度 12）`（只打前 4 位，不打印完整协助 ID）
+- 没登录 / 未授权：`UU 未登录或 CLI 调用失败（exit 1）`
+- CLI 不在：`找不到可执行的 uuyc-cli：/usr/local/bin/uuyc-cli`
+
+它用的是交付时那条一模一样的命令（`uuyc-cli assist id --json`），所以「这里 OK」= 真交付时能出码。
 
 ### 5. 装成定时任务
 

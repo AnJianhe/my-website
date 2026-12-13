@@ -694,3 +694,32 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', { skip: sk
   const syntax = spawnSync(BASH, ['-n', AGENT], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
 });
+
+test('--uu-check：已登录时只打印打码后的协助 ID，不上报、不重置', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const run = runAgent(ctx, ['--uu-check']);
+  assert.equal(run.result.status, 0, run.output);
+  assert.match(run.output, /OK：UU 已登录/);
+  assert.ok(run.output.includes(ASSIST_SECRET.slice(0, 4)), '应显示前 4 位：' + run.output);
+  assert.equal(run.output.includes(ASSIST_SECRET), false, '不能打印完整协助 ID');
+  // 只读：不发心跳、不跑重置、不刷新验证码
+  const calls = fs.existsSync(ctx.files.calls) ? fs.readFileSync(ctx.files.calls, 'utf8') : '';
+  assert.equal(calls.includes('/rent/api/device/'), false, '不该发任何设备接口请求');
+  const uuycLog = fs.existsSync(ctx.files.uuycLog) ? fs.readFileSync(ctx.files.uuycLog, 'utf8') : '';
+  assert.equal(/reset-code/.test(uuycLog), false, '不该刷新验证码');
+});
+
+test('--uu-check：没登录（CLI 失败）时明确说没登录，退出非零', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const run = runAgent(ctx, ['--uu-check'], { UUYC_ASSIST_FAIL: '1' });
+  assert.notEqual(run.result.status, 0, run.output);
+  assert.match(run.output, /UU 未登录或 CLI 调用失败/);
+  assert.equal(run.output.includes('OK：UU 已登录'), false);
+});
+
+test('--uu-check：找不到 uuyc-cli 时提示路径，不装作已登录', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const run = runAgent(ctx, ['--uu-check'], { UUYC_CLI: toPosix(path.join(ctx.dir, 'no-such-uuyc')) });
+  assert.equal(run.result.status, 2, run.output);
+  assert.match(run.output, /找不到可执行的 uuyc-cli/);
+});

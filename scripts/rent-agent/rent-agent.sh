@@ -10,6 +10,7 @@
 # 用法：
 #   ./rent-agent.sh            # 跑一次
 #   ./rent-agent.sh --dry-run  # 只打印指标 payload，不发请求、不跑重置、不碰 UU 凭据
+#   ./rent-agent.sh --uu-check # 只读检查 UU 是否已登录（会跑一次 assist id，不上报、不重置）
 #
 # 环境变量（写在 rent-agent.env 里，权限 600）：
 #   RENT_DEVICE_ID    设备编号，例如 mini-01（必须和服务端设备台账一致）
@@ -138,6 +139,38 @@ is_hex16() {
 	esac
 	[[ ${#1} -eq 16 ]]
 }
+
+# ---------- UU 登录自检（只读） ----------
+# 心跳里的进程名只能说明「UU 在跑」，说明不了「UU 已登录」。
+# 这个模式用和交付完全相同的那条命令（assist id）判断登录态：
+# 拿到协助 ID = 已登录且能出码；失败 = 没登录 / 没授权 / CLI 不在。
+# 只读：不重置、不上报、不刷新验证码，也不打印完整协助 ID。
+run_uu_check() {
+	if [[ ! -x "$UUYC_CLI" ]]; then
+		echo "找不到可执行的 uuyc-cli：$UUYC_CLI（可用 UUYC_CLI=/实际/路径 指定）"
+		return 2
+	fi
+	local out rc assist
+	out="$("$UUYC_CLI" assist id --json 2>/dev/null)"
+	rc=$?
+	if [[ $rc -ne 0 ]]; then
+		echo "UU 未登录或 CLI 调用失败（exit $rc）：请在 Mac 上打开 UU 远程并登录"
+		return 1
+	fi
+	assist="$(json_field "$out" '.data.assistId')"
+	if [[ -z "$assist" ]]; then
+		echo "UU 有响应但拿不到协助 ID：可能没登录或未授权"
+		return 1
+	fi
+	printf 'OK：UU 已登录，协助 ID %s***（长度 %d）\n' "${assist:0:4}" "${#assist}"
+	return 0
+}
+
+if [[ "${1:-}" == "--uu-check" ]]; then
+	run_uu_check
+	exit $?
+fi
+
 
 # ---------- 交付 ----------
 # 一次交付：客户隔离重置 → 上报重置结果 → assist id → reset-code（只调一次）
