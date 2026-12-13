@@ -127,6 +127,18 @@ test("重复点「我用完了」是幂等的", async () => {
 	assert.equal(second.duplicate, true);
 });
 
+test("还没付款的订单：不写「已用完」，而是明确说不用退租", async () => {
+	for (const status of ["pending", "reserved"]) {
+		const { env, kv } = makeEnv({ status });
+		const res = await post(env, { no: ORDER, ticket: TICKET });
+		assert.equal(res.status, 409, status);
+		const body = await res.json();
+		assert.match(body.error, /还没有到账/, status + " 的提示：" + JSON.stringify(body));
+		const order = JSON.parse(kv.data.get("ord:" + ORDER));
+		assert.equal(order.finishedAt, undefined, "不该给未付款订单盖上「已用完」");
+		assert.equal(order.resetPending, undefined, "也不该给它打「待清理」");
+	}
+});
 test("已退款/已取消的订单不能再退租", async () => {
 	for (const status of ["refunded", "cancelled"]) {
 		const { env } = makeEnv({ status });
