@@ -1,0 +1,35 @@
+/**
+ * 客户页 /rent/ 可以直接调用的公开接口白名单。
+ *
+ * 为什么单独放一个文件：worker/index.js 里原来是一行超长的数组，新增接口
+ * 很容易只加路由、忘了加白名单 —— 结果线上直接 404「请使用博客管理后台」，
+ * 单元测试却全绿（因为测试直接调 handleRentApi，绕过了入口白名单）。
+ * 现在白名单集中在这里，public-paths.test.mjs 会拿客户页里真实出现的
+ * fetch("/rent/api/...") 逐个比对，漏加就会红。
+ *
+ * 注意：
+ *   - 这里只是「不需要管理口令」的公开面；每个接口自己还有订单号 + OTP 票据等校验。
+ *   - 设备回传接口（device/report、device/delivery、device/reset）靠设备 token 鉴权，
+ *     不属于客户页范围，但仍然需要在白名单里，否则机器人调不通。
+ */
+export const PUBLIC_RENT_PATHS = [
+	"/rent/api/track",
+	"/rent/api/order",
+	"/rent/api/order/find",
+	"/rent/api/order/finish",
+	"/rent/api/order/otp",
+	"/rent/api/order/otp-verify",
+	"/rent/api/order/paid-claim",
+	"/rent/api/order/request",
+	"/rent/api/health",
+	"/rent/api/promo",
+	"/rent/api/stock",
+	"/rent/api/receipt",
+	"/rent/api/backup/create",
+	"/rent/api/backup/upload",
+	"/rent/api/backup/status",
+	"/rent/api/backup/download",
+	"/rent/api/device/report",
+	"/rent/api/device/delivery",
+	"/rent/api/device/reset",
+];
