@@ -37,6 +37,7 @@ import { auditDrift } from "./rent/drift.js";
 import { escalateAlerts } from "./rent/alert.js";
 import { watchOfflineDevices } from "./rent/offline-watch.js";
 import { makeSnapshot } from "./rent/snapshot.js";
+import { pruneQueue } from "./rent/queue-d1.js";
 import { EXAM_BASE } from "./exam/config.js";
 
 export default {
@@ -272,6 +273,12 @@ export async function scheduled(event, env, ctx) {
 		releaseExpiredRentals(env)
 			.then((r) => { if (r.released || r.needsReview) console.log("rent expiry:", { checked: r.checked, released: r.released, skipped: r.skipped, needsReview: r.needsReview }); })
 			.catch(() => console.error("rent expiry failed")),
+	);
+	// 排队清理：预定单一直不付款会永久占着排队位置，把别人的「排第几」算歪。
+	ctx.waitUntil(
+		pruneQueue(env)
+			.then((r) => { if (r.pruned) console.log("rent queue prune:", { checked: r.checked, pruned: r.pruned }); })
+			.catch(() => console.error("rent queue prune failed")),
 	);
 	// 收款待确认：客户说付了、拖到 10 小时还没确认的，提醒一次（协议承诺 12 小时内确认）。
 	ctx.waitUntil(

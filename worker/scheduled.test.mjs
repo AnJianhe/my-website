@@ -39,7 +39,7 @@ async function run(f, hour, minute = 0) {
 test("four-hour cron 发提醒、跑到期释放，其余任务照旧", async () => {
 	const f = fixture();
 	// 现在是 6 个任务：同步文章、到期提醒、到期释放、催款、快照、告警升级之外的四个…
-	assert.equal(await run(f, 4), 8); // 15 分钟档 2 个（告警升级、掉线巡夜）+ 4 小时档 6 个（同步、到期提醒、到期释放、催款、收款待确认、快照/漂移）
+	assert.equal(await run(f, 4), 9); // 15 分钟档 2 个（告警升级、掉线巡夜）+ 4 小时档 7 个（同步、到期提醒、到期释放、催款、收款待确认、排队清理、快照/漂移）
 	// 没有绑定 D1 时到期释放是空转：这里断言它确实没动任何订单或设备
 	assert.equal(f.values.get("dev:one"), f.device, "没有 D1 时不得释放设备");
 	assert.equal(f.values.get("dev:one"), f.device);
