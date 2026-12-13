@@ -34,6 +34,7 @@ import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { releaseExpiredRentals } from "./rent/expiry-d1.js";
 import { auditDrift } from "./rent/drift.js";
 import { escalateAlerts } from "./rent/alert.js";
+import { watchOfflineDevices } from "./rent/offline-watch.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
 
@@ -242,6 +243,12 @@ export async function scheduled(event, env, ctx) {
 		escalateAlerts(env, env.STATS || env.KV)
 			.then((r) => { if (r.escalated) console.log("alert escalate:", { checked: r.checked, escalated: r.escalated }); })
 			.catch((e) => console.error("escalate failed")),
+	);
+	// —— 每 15 分钟：有单/有待交付的机器掉线要说一声（客户可能正等着凭据）——
+	ctx.waitUntil(
+		watchOfflineDevices(env)
+			.then((r) => { if (r.alerted) console.log("device offline:", { checked: r.checked, alerted: r.alerted }); })
+			.catch(() => console.error("offline watch failed")),
 	);
 
 	// —— 每 4 小时才跑的重活 ——

@@ -11,6 +11,8 @@ function fixture() {
 		["dev:one", device],
 		["ord:soon", JSON.stringify({ id: "soon", status: "paid", expiresAt: now + 3600000, name: "test", planName: "test" })],
 		["ord:pending", JSON.stringify({ id: "pending", status: "pending", createdAt: now - 48 * 3600000, name: "test", planName: "test" })],
+		["dev:index", JSON.stringify(["mac601"])],
+		["dev:mac601", JSON.stringify({ orderId: "expired", assignments: [] })],
 	]);
 	const lists = [];
 	const writes = [];
@@ -37,7 +39,7 @@ async function run(f, hour, minute = 0) {
 test("four-hour cron 发提醒、跑到期释放，其余任务照旧", async () => {
 	const f = fixture();
 	// 现在是 6 个任务：同步文章、到期提醒、到期释放、催款、快照、告警升级之外的四个…
-	assert.equal(await run(f, 4), 6);
+	assert.equal(await run(f, 4), 7); // 15 分钟档 2 个（告警升级、掉线巡夜）+ 4 小时档 5 个
 	// 没有绑定 D1 时到期释放是空转：这里断言它确实没动任何订单或设备
 	assert.equal(f.values.get("dev:one"), f.device, "没有 D1 时不得释放设备");
 	assert.equal(f.values.get("dev:one"), f.device);
@@ -52,11 +54,17 @@ test("four-hour cron 发提醒、跑到期释放，其余任务照旧", async ()
 	assert.ok(f.mails.find((mail) => mail.subject.includes("到期")).text.includes("不得自动删除数据"));
 });
 
-test("quarter-hour cron only runs alert escalation", async () => {
+test("quarter-hour cron 跑告警升级，并检查有单的机器有没有掉线", async () => {
 	const f = fixture();
-	assert.equal(await run(f, 4, 15), 1);
+	// 两个任务：告警升级 + 掉线巡夜
+	assert.equal(await run(f, 4, 15), 2);
+	// 掉线巡夜只读 dev:index / dev: / dly:，不用 KV list，也不会动订单和设备记录
 	assert.deepEqual(f.lists, ["esc:"]);
-	assert.deepEqual(f.writes, []);
 	assert.equal(f.values.get("dev:one"), f.device);
 	assert.equal(f.values.get("ord:expired"), f.expired);
+	// fixture 里 dev:one 挂着订单却没心跳 → 应该打上「今天已告警」的标记
+	assert.ok(
+		f.writes.some((key) => key.startsWith("offline:mac601:")),
+		"有单没心跳的设备要记一次告警标记：" + f.writes.join(","),
+	);
 });
