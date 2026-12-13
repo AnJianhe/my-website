@@ -1,5 +1,5 @@
 import { listKv } from "../kv-list.js";
-import { readDeposit, submitDeposit, confirmDeposit } from "./deposit-kv.js";
+import { applyDeposit, confirmDeposit, readDeposit, refundDeposit, submitDeposit } from "./deposit-kv.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
@@ -460,7 +460,22 @@ export async function handleRentAdmin(request, env) {
 		if (request.headers.get("origin") !== url.origin) return fail("请求来源不合法", 403);
 		if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return fail("需要 JSON 请求");
 		let body; try { body = await request.json(); } catch { return fail("请求格式错误"); }
-		if (path === "deposit-submit" || path === "deposit-confirm") {
+		if (path === "deposit-refund") {
+			// 定金退还（只记账，不转账）：客户不租了、定金已确认收到时用。
+			if (!idOk(body?.id)) return fail("订单号格式不对");
+			const order = await read(kv, "ord:" + body.id);
+			if (!order || order.id !== body.id) return fail("订单不存在", 404);
+			try {
+				const result = await refundDeposit(kv, order, { actor: me.name || me.email || "admin", reference: body.reference });
+				return json({ ok: true, duplicate: result.duplicate === true, deposit: result.record, notice: NOTICE });
+			} catch (error) {
+				const reason = String(error && error.message ? error.message : "");
+				if (reason === "no_deposit") return fail("这单没有定金记录", 409);
+				if (reason === "not_confirmed") return fail("定金还没人工确认，不能标记退还", 409);
+				if (reason === "already_applied") return fail("定金已经在整单里抵扣了，不能再标退还", 409);
+				return fail("定金退还记账失败，请核对后重试", 409);
+			}
+		}		if (path === "deposit-submit" || path === "deposit-confirm") {
 			if (!idOk(body?.id)) return fail("订单号格式不对");
 			const order = await read(kv, "ord:" + body.id);
 			if (!order || order.id !== body.id) return fail("订单不存在", 404);
@@ -925,6 +940,10 @@ export async function handleRentAdmin(request, env) {
 			} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
+			// 整单确认到账后，把已确认的定金标成「已抵扣」（只记账，不动金额）；`n			// 没定金、定金还没确认、已退还都不影响这次确认。
+			if (body.status === "paid") {
+				try { await applyDeposit(kv, order, { actor: me.name || me.email || "admin" }); } catch { /* 记账失败不影响到账 */ }
+			}
 			if (body.status === "paid") {
 				if (order.deviceId) {
 					// 交付已经在进行或完成：这才是真正的「重复点」

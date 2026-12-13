@@ -2747,7 +2747,31 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     const result = await api('deposit?id=' + encodeURIComponent(id));
                     const rec = result.deposit;
                     if (!rec) { status.textContent = '该订单暂无定金记录。'; toast('该订单暂无定金记录，客户还没提交定金截图', 'warn'); return; }
-                    if (rec.status === 'confirmed') { const text = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认'); status.textContent = text; toast(text, 'ok'); return; }
+                    if (rec.status === 'applied') {
+                        const text = '定金 ¥' + rec.amount + ' 已在整单里抵扣（' + (rec.appliedBy || '人工') + ' 于 ' + date(rec.appliedAt) + ' 记录）。';
+                        status.textContent = text; toast(text, 'ok'); return;
+                    }
+                    if (rec.status === 'refunded') {
+                        const text = '定金 ¥' + rec.amount + ' 已标记退还（' + (rec.refundedBy || '人工') + ' 于 ' + date(rec.refundedAt) + ' 记录）。';
+                        status.textContent = text; toast(text, 'ok'); return;
+                    }
+                    if (rec.status === 'confirmed') {
+                        const text = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认');
+                        status.textContent = text;
+                        // 客户不租了：这里只记账「已退还」，不会自动转账
+                        if (!confirm(text + '\n\n要把这笔定金标记为「已退还」吗？\n（只记账，不会自动退钱；整单确认到账时会自动标成「已抵扣」）')) return;
+                        const refundRef = prompt('退款凭据备注（勿填完整支付账号）', '');
+                        if (refundRef === null) return;
+                        path = 'deposit-refund'; body = {id, reference: refundRef.trim()};
+                        toast(text, 'ok');
+                        try {
+                            const done = await api(path, body);
+                            const msg = '定金 ¥' + done.deposit.amount + ' 已标记退还' + (done.duplicate ? '（之前已记过）' : '') + '。';
+                            status.textContent = msg; toast(msg, 'ok');
+                            await load();
+                        } catch (error) { status.textContent = '定金退还记账失败：' + error.message; toast('定金退还记账失败：' + error.message, 'error'); }
+                        return;
+                    }
                     const receipt = await api('deposit-receipt?id=' + encodeURIComponent(id));
                     const dialog = document.createElement('dialog');
                     const heading = document.createElement('p');
