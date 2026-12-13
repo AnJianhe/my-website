@@ -131,6 +131,11 @@ export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliver
 	const at = Number(deliveredAt) || Date.now();
 	const expiry = Number(expiresAt) || 0;
 	if (expiry <= at) return { ok: false, reason: "bad_expiry" };
+	// 0) 先保证 D1 里有这单的行：D1 上线前建的历史订单没有行，
+	//    若直接认领，后面的回填会更新 0 行，留下「设备被占住、订单却没设备号」的泄漏。
+	const ensureOrder = db.prepare(
+		"INSERT INTO orders (id, status, created_at) VALUES (?1, 'paid', ?2) ON CONFLICT(id) DO NOTHING",
+	);
 	const claim = db.prepare(
 		`UPDATE devices SET order_id = ?1, claimed_at = ?2, updated_at = ?2
 		 WHERE id = COALESCE(NULLIF(?3, ''), (SELECT id FROM devices WHERE order_id = '' AND deployment_status = 'ready' ORDER BY id LIMIT 1))
@@ -146,20 +151,28 @@ export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliver
 		 WHERE id = ?1`,
 	);
 	const results = await db.batch([
+		ensureOrder.bind(orderId, at),
 		claim.bind(orderId, at, String(deviceId || "")),
 		recordAssignment.bind(orderId, at),
 		linkOrder.bind(orderId, at, expiry),
 	]);
-	const claimedRows = results && results[0] && typeof results[0].meta?.changes === "number" ? results[0].meta.changes : 0;
+	// 认领是第 2 条语句（下标 1），别把前面那条 INSERT 的 changes 当成认领结果
+	const claimedRows = results && results[1] && typeof results[1].meta?.changes === "number" ? results[1].meta.changes : 0;
 	const saved = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
 	const assigned = saved && typeof saved.device_id === "string" ? saved.device_id : "";
 	if (!claimedRows || !assigned) {
+		// 兜底：万一占了设备却没回填成功，立刻还回去，绝不留占用
+		if (claimedRows && !assigned) {
+			await db.batch([
+				db.prepare("UPDATE device_assignments SET released_at = ?2 WHERE order_id = ?1 AND released_at IS NULL").bind(orderId, Date.now()),
+				db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?2 WHERE order_id = ?1").bind(orderId, Date.now()),
+			]).catch(() => null);
+		}
 		return { ok: false, reason: deviceId ? "device_unavailable" : "no_ready_device" };
 	}
 	return { ok: true, deviceId: assigned, claimedRows };
 }
 
-/** 释放订单占用的设备：订单结束时调用（退款、清理测试单、到期人工确认释放）。 */
 export async function releaseDevice(env, orderId) {
 	if (!hasDb(env)) return null;
 	const db = env.RENT_DB;
