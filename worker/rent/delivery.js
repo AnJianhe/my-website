@@ -6,15 +6,18 @@
  * 和验证码交给客户。客户身份通过下单邮箱（Resend 发送）证明可控。
  *
  * 一次交付的流程：
- *   1. 管理员 POST delivery-start        → 写 dly:<设备号>（pending）+ 订单 deliveryState=pending
+ *   1. 管理员 POST delivery-start        → 写 dly:<设备号>（pending）+ 订单 deliveryState=pending，
+ *                                          同时记下本次的 resetRequiredAt（隔离重置时间门槛）
  *   2. 设备心跳 GET 待办                 → 只回 deliveryId / orderId，不回任何验证码
- *   3. 设备刷新 UU 验证码后 POST 回传     → 写订单 uuCode/uuPass/uuAssistId + deliveryState=done
- *   4. 服务端把协助 ID 与验证码发到客户邮箱
+ *   3. 设备先跑客户隔离重置并上报         → POST /device/reset，写 rst:<设备号>（见 reset.js）
+ *   4. 重置通过后才刷新 UU 验证码并回传   → 写订单 uuCode/uuPass/uuAssistId + deliveryState=done
+ *   5. 服务端把协助 ID 与验证码发到客户邮箱
  * 失败时管理员 delivery-fail 标记 failed，可以重新发起。
  *
  * 存储（全部在 KV）：
- *   dly:<设备号> -> { id, orderId, deviceId, state: "pending" | "done" | "failed", at, ... }
- *   ord:<订单号> -> { ..., deliveryId, deliveryState, uuCode, uuPass, uuAssistId, deliveredCodeAt }
+ *   dly:<设备号> -> { id, orderId, deviceId, state: "pending" | "done" | "failed", at, resetRequiredAt, ... }
+ *   ord:<订单号> -> { ..., deliveryId, deliveryState, resetRequiredAt, uuCode, uuPass, uuAssistId, deliveredCodeAt }
+ *   rst:<设备号> -> 这台设备最近一次隔离重置上报（成功或失败），由 reset.js 维护
  *
  * KV 是最终一致存储，没有原子 CAS：这里的「拒绝重复交付」只能靠先读后写，
  * 极端并发下仍有窗口。交付是管理员串行操作，接受这个限制；真要严格互斥得换 D1。
@@ -23,8 +26,12 @@
  *   · dly: 记录里不写验证码，验证码只落在订单上（与现有 uuCode/uuPass 一致）；
  *   · 任何函数都不打印验证码、协助 ID、邮箱；
  *   · 所有写入前都校验订单状态与设备归属；
- *   · 协助 ID / 验证码来自请求体，不接受 URL 参数。
+ *   · 协助 ID / 验证码来自请求体，不接受 URL 参数；
+ *   · completeDelivery 在写凭据前要求「本次交付发起之后」的成功隔离重置记录，
+ *     否则返回 409 且不写订单凭据；重置记录绑定 deliveryId，不能跨交付复用。
  */
+
+import { readReset, resetSatisfied } from "./reset.js";
 
 const DELIVERY_PREFIX = "dly:";
 const ORDER_PREFIX = "ord:";
@@ -73,6 +80,8 @@ function cleanText(value, max) {
  * 要求订单已付款且已绑定设备，并确认设备当前归属这单；
  * 同一台设备已有 pending 交付时拒绝，避免重复刷新验证码。
  * 订单上只记 deliveryId / deliveryState，不写任何明文验证码。
+ * resetRequiredAt 记下本次交付的发起时间：设备必须在这之后完成隔离重置，
+ * completeDelivery 会拿它对重置记录做时间门槛校验。
  */
 export async function startDelivery(kv, orderId) {
 	if (typeof orderId !== "string" || !ORDER_ID_RE.test(orderId)) return fail("订单号格式不对");
@@ -93,15 +102,16 @@ export async function startDelivery(kv, orderId) {
 	}
 
 	const at = Date.now();
-	const record = { id: randomHex(8), orderId, deviceId, state: "pending", at };
+	const record = { id: randomHex(8), orderId, deviceId, state: "pending", at, resetRequiredAt: at };
 	// 先写设备待办，再写订单：设备下一次心跳就能取到；订单写失败时管理员可重新发起。
 	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
 	order.deliveryId = record.id;
 	order.deliveryState = "pending";
 	order.deliveryRequestedAt = at;
+	order.resetRequiredAt = at;
 	await kv.put(ORDER_PREFIX + orderId, JSON.stringify(order));
 
-	return ok({ deliveryId: record.id, orderId, deviceId, at });
+	return ok({ deliveryId: record.id, orderId, deviceId, at, resetRequiredAt: at });
 }
 
 /**
@@ -120,10 +130,13 @@ export async function takeDelivery(kv, deviceId) {
 /**
  * 设备回传交付结果。
  *
- * 校验设备与 deliveryId 匹配且 state 为 pending；成功后写订单凭据并把 dly: 标成 done
- * （保留审计，不删除）。
+ * 校验设备与 deliveryId 匹配且 state 为 pending；**写凭据前**还要求这台设备
+ * 在本次交付发起之后上报过一次成功的客户隔离重置（rst: 记录绑定同一个 deliveryId），
+ * 没有就返回 409 且不写任何订单字段。
+ * 成功后写订单凭据并把 dly: 标成 done（保留审计，不删除）。
  * 幂等：同一个 deliveryId 重复提交、且协助 ID / 验证码都没变，视为成功；
  * 内容不同则拒绝，避免用后一次请求悄悄覆盖已经发出去的凭据。
+ * 幂等分支不再要求重置记录：它不写凭据，重复放行不会造成新数据落库。
  */
 export async function completeDelivery(kv, deviceId, deliveryId, credentials = {}) {
 	if (typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) return fail("设备号格式不对");
@@ -153,6 +166,14 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 	}
 	if (record.state !== "pending") return fail("交付任务已失效，请让管理员重新发起", 409);
 	if (order.deliveryId !== deliveryId) return fail("订单上的交付编号不一致，请人工核对", 409);
+
+	// 客户隔离重置闸门：必须在本次交付发起之后、且绑定同一个 deliveryId 的成功重置记录。
+	// 老 dly: 记录没有 resetRequiredAt 时退回用发起时间 at，保证部署升级期间也能守住闸门。
+	const resetRequiredAt = Number(record.resetRequiredAt) > 0 ? Number(record.resetRequiredAt) : Number(record.at);
+	const reset = await readReset(kv, deviceId);
+	if (!reset || reset.deviceId !== deviceId || !resetSatisfied(reset, resetRequiredAt, deliveryId)) {
+		return fail("本次交付还没有通过客户隔离重置，不能提交凭据", 409);
+	}
 
 	const at = Date.now();
 	// uuCode 是客户在「设备码」里填的值，新流程里就是协助 ID；uuPass 是验证码。
