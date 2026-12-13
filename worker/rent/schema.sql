@@ -1,0 +1,145 @@
+-- 租赁业务的权威存储（Cloudflare D1 / SQLite）
+--
+-- 为什么从 KV 搬过来：KV 没有事务、写入要几十秒才全球可见、list 每天只有 1000 次。
+-- 结果就是「抢最后两台机器」时两个订单可能都判定成功（超卖）、到期释放可能误伤有效订单。
+-- D1 是单主库 + 真事务，这些操作可以写成原子语句。
+--
+-- 约定：
+--   · 时间一律存 UTC 毫秒整数；
+--   · 金额存「分」还是「元」：保持和现有接口一致，用 REAL 存元（order.amount 就是元）；
+--   · 状态字段用短字符串，取值在下面注释里列清楚，不用 ENUM（SQLite 无枚举）。
+
+CREATE TABLE IF NOT EXISTS devices (
+	id TEXT PRIMARY KEY,
+	token_hash TEXT NOT NULL DEFAULT '',
+	order_id TEXT NOT NULL DEFAULT '',           -- 当前占用它的订单号，空串表示空闲
+	claimed_at INTEGER NOT NULL DEFAULT 0,
+	label TEXT NOT NULL DEFAULT '',
+	model TEXT NOT NULL DEFAULT '',
+	serial TEXT NOT NULL DEFAULT '',
+	note TEXT NOT NULL DEFAULT '',
+	cost REAL,                                    -- 采购成本（元），NULL = 未设置
+	acquired_at INTEGER,
+	deployment_status TEXT NOT NULL DEFAULT 'pending_deployment', -- pending_deployment | ready
+	expected_available_at INTEGER,
+	last_seen_at INTEGER,
+	agent_version TEXT NOT NULL DEFAULT '',
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_devices_free ON devices(order_id, deployment_status);
+
+-- 设备历史：谁什么时候用过这台机器，换客户后仍然保留，用于追责
+CREATE TABLE IF NOT EXISTS device_assignments (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	device_id TEXT NOT NULL,
+	order_id TEXT NOT NULL,
+	assigned_at INTEGER NOT NULL,
+	released_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_assignments_device ON device_assignments(device_id, assigned_at);
+
+CREATE TABLE IF NOT EXISTS orders (
+	id TEXT PRIMARY KEY,                          -- 16 位十六进制
+	status TEXT NOT NULL,                         -- pending | reserved | paid | refunded | cancelled
+	name TEXT NOT NULL DEFAULT '',
+	contact TEXT NOT NULL DEFAULT '',
+	email TEXT NOT NULL DEFAULT '',
+	platform TEXT NOT NULL DEFAULT '',
+	tier TEXT NOT NULL DEFAULT '',
+	months INTEGER NOT NULL DEFAULT 1,
+	plan TEXT NOT NULL DEFAULT '',
+	plan_name TEXT NOT NULL DEFAULT '',
+	amount REAL NOT NULL DEFAULT 0,
+	base_amount REAL NOT NULL DEFAULT 0,
+	discount REAL NOT NULL DEFAULT 0,
+	promo_code TEXT NOT NULL DEFAULT '',
+	start_date TEXT NOT NULL DEFAULT '',
+	note TEXT NOT NULL DEFAULT '',
+	terms_version TEXT NOT NULL DEFAULT '',
+	agreed_at INTEGER,
+	created_at INTEGER NOT NULL,
+	paid_at INTEGER NOT NULL DEFAULT 0,
+	delivered_at INTEGER NOT NULL DEFAULT 0,
+	expires_at INTEGER NOT NULL DEFAULT 0,
+	released_at INTEGER NOT NULL DEFAULT 0,
+	device_id TEXT NOT NULL DEFAULT '',
+	delivery_id TEXT NOT NULL DEFAULT '',
+	delivery_state TEXT NOT NULL DEFAULT '',      -- pending | done | failed
+	uu_assist_id TEXT NOT NULL DEFAULT '',
+	uu_code TEXT NOT NULL DEFAULT '',
+	uu_pass TEXT NOT NULL DEFAULT '',
+	uu_updated_at INTEGER NOT NULL DEFAULT 0,
+	credential_mail_state TEXT NOT NULL DEFAULT '',
+	is_test INTEGER NOT NULL DEFAULT 0,
+	archived INTEGER NOT NULL DEFAULT 0,
+	archived_at INTEGER NOT NULL DEFAULT 0,
+	reset_required_at INTEGER NOT NULL DEFAULT 0,
+	stock_unverified INTEGER NOT NULL DEFAULT 0,
+	refund_amount REAL,
+	refund_reason TEXT NOT NULL DEFAULT '',
+	admin_note TEXT NOT NULL DEFAULT '',
+	tags_json TEXT NOT NULL DEFAULT '[]',
+	ip TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON orders(status, created_at);
+CREATE INDEX IF NOT EXISTS idx_orders_device ON orders(device_id, expires_at);
+CREATE INDEX IF NOT EXISTS idx_orders_email ON orders(email);
+
+-- 交付任务：管理员发起一次交付就是一行
+CREATE TABLE IF NOT EXISTS deliveries (
+	id TEXT PRIMARY KEY,                          -- 16 位十六进制
+	device_id TEXT NOT NULL,
+	order_id TEXT NOT NULL,
+	state TEXT NOT NULL,                          -- pending | done | failed
+	created_at INTEGER NOT NULL,
+	completed_at INTEGER NOT NULL DEFAULT 0,
+	reset_required_at INTEGER NOT NULL DEFAULT 0,
+	fail_reason TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_device ON deliveries(device_id, created_at);
+
+-- 隔离重置：设备每次交付前必须上报一次
+CREATE TABLE IF NOT EXISTS resets (
+	device_id TEXT PRIMARY KEY,
+	at INTEGER NOT NULL,
+	ok INTEGER NOT NULL DEFAULT 0,
+	items_json TEXT NOT NULL DEFAULT '[]',
+	agent_version TEXT NOT NULL DEFAULT '',
+	reason TEXT NOT NULL DEFAULT ''
+);
+
+-- 定金台账：独立于整单支付状态
+CREATE TABLE IF NOT EXISTS deposits (
+	order_id TEXT PRIMARY KEY,
+	amount REAL NOT NULL,
+	order_amount REAL NOT NULL,
+	status TEXT NOT NULL,                          -- pending_review | confirmed
+	receipt_ref TEXT NOT NULL DEFAULT '',
+	submitted_at INTEGER,
+	confirmed_at INTEGER,
+	confirmed_by TEXT NOT NULL DEFAULT '',
+	reference TEXT NOT NULL DEFAULT '',
+	estimated_delivery TEXT
+);
+
+-- 排队：无货时的先后顺序，position 越小越靠前
+CREATE TABLE IF NOT EXISTS queue (
+	order_id TEXT PRIMARY KEY,
+	position INTEGER NOT NULL,
+	created_at INTEGER NOT NULL,
+	note TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_queue_position ON queue(position);
+
+-- 审计：删除测试单、手动改价之类不可逆操作留痕
+CREATE TABLE IF NOT EXISTS audit (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	at INTEGER NOT NULL,
+	actor TEXT NOT NULL DEFAULT '',
+	action TEXT NOT NULL,
+	order_id TEXT NOT NULL DEFAULT '',
+	device_id TEXT NOT NULL DEFAULT '',
+	detail_json TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at);
+CREATE INDEX IF NOT EXISTS idx_audit_order ON audit(order_id);
