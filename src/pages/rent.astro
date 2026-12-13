@@ -2564,8 +2564,12 @@ const rateText = RATE.toFixed(2);
                     return;
                 }
 
+                // 幂等键：同一次提交（含网络失败后重试）复用同一个 id，服务端据此只建一单。
+                // 成功后才换新的，避免第二次正常下单被误判成重复。
+                if (!window.__rentSubmitId) window.__rentSubmitId = (window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
                 var payload = {
                     name: document.getElementById("name").value,
+                    requestId: window.__rentSubmitId,
                     contact: document.getElementById("contact").value,
                     email: (document.getElementById("email").value || "").trim(),
                     platform: combo.p,
@@ -2596,6 +2600,7 @@ const rateText = RATE.toFixed(2);
                             return;
                         }
 
+                        window.__rentSubmitId = null;
                         currentOrderNo = d.orderNo;
                         currentOrderEmail = (document.getElementById("email") && document.getElementById("email").value || "").trim().toLowerCase();
                         document.getElementById("orderNo").textContent = d.orderNo;

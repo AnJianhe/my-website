@@ -538,6 +538,27 @@ async function handle(request, env) {
 			return json({ ok: false, error: "请填写有效邮箱，交付信息会发到这里" }, 400);
 		}
 		// 价格只认服务端这张表，前端传什么金额都不采信
+		// 幂等：同一个 requestId 只建一单。客户端在「提交」时生成、网络失败重试时复用，
+		// 服务端把它映射到订单号（24 小时），重复请求直接返回原来那单，不再占第二台设备。
+		const requestId = typeof body.requestId === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(body.requestId) ? body.requestId : "";
+		if (requestId) {
+			let seen = null;
+			try { seen = JSON.parse((await kv.get("req:" + requestId)) || "null"); } catch { seen = null; }
+			if (seen && typeof seen.orderNo === "string") {
+				const prev = await getOrder(kv, seen.orderNo);
+				if (prev) {
+					return json({
+						ok: true, duplicate: true, orderNo: prev.id,
+						amount: prev.amount || 0, discount: prev.discount || 0,
+						deposit: depositFor(prev.amount || 0), planName: prev.planName || "",
+						reserved: prev.status === "reserved",
+						nextFreeAt: 0, stockUnverified: prev.stockUnverified === true,
+						message: "这次提交已经处理过，返回的是同一张订单，没有重复下单。",
+					});
+				}
+			}
+		}
+
 		const baseAmount = priceFor(platform, tier, months);
 		if (baseAmount === null) return json({ ok: false, error: "请选择有效的套餐" }, 400);
 		if (!validDateString(startDate)) return json({ ok: false, error: "请选择有效的期望开始日期" }, 400);
@@ -598,6 +619,7 @@ async function handle(request, env) {
 			if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(queueJob);
 			else await queueJob;
 		}
+		if (requestId) { try { await kv.put("req:" + requestId, JSON.stringify({ orderNo: id, at: Date.now() }), { expirationTtl: 86400 }); } catch { /* 记录失败只会少一层幂等，不影响已建好的订单 */ } }
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);
 		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单
