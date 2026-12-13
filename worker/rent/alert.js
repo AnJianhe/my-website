@@ -230,9 +230,18 @@ export async function escalateAlerts(env, kv) {
 		if (!rec || Number(rec.dueAt) > now) continue;
 		const sms = await sendAliyunSms(env, rec.title || "租机告警");
 		const voice = await sendAliyunVoice(env, rec.title || "租机告警");
-		await kv.delete(key.name);
-		escalated++;
-		console.log("alert: 升级为电话", { sms: sms === true, voice: voice === true });
+		// 只有至少一个通道真的送达，才把升级记录删掉。
+		// 短信/语音全失败（没配凭据、网络抖动、阿里云限流）时保留记录，
+		// 下个 15 分钟 cron 还能重试 —— 以前无条件删除，一次抖动就把这条
+		// P1→P0 升级永久丢掉，而它正是「没人确认告警」的最后一道兜底。
+		if (sms === true || voice === true) {
+			await kv.delete(key.name);
+			escalated++;
+			console.log("alert: 升级为电话", { sms: sms === true, voice: voice === true });
+		} else {
+			// 结构化日志，方便按 event 统计「升级一直发不出去」的情况。
+			console.log({ event: "alert_escalate_unsent", sms: sms === true, voice: voice === true });
+		}
 	}
 	return { checked, escalated };
 }

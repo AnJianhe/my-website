@@ -92,18 +92,27 @@ async function route(request, env, ctx) {
 		// ---------- Mac mini 租赁订单接口 ----------
 		if (path.startsWith("/rent/api/")) {
 			// 转化埋点：公开、无鉴权、失败静默，不需要加载管理口令。
-			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { KV: env.STATS });
+			// 完整 env 透传：埋点本身只用 KV，但保持和下面同一条通道，避免以后
+			// 埋点里加告警时又漏掉 Bark/飞书这些凭据。
+			if (path === "/rent/api/track" && request.method === "POST") return handleRentApi(request, { ...env, KV: env.STATS });
 			// The legacy token-based management endpoints are replaced by the
 			// blog admin session API; keep only customer ordering and health.
 			// 公开路径集中在 worker/rent/public-paths.js，public-paths.test.mjs 会
 			// 拿客户页里真实的 fetch("/rent/api/...") 比对，漏加会红。
 			if (!PUBLIC_RENT_PATHS.includes(path)) {
+				// 旧口令管理接口（/orders /paid /bind /extend）已下线并被这里 404，
+				// 所以下面也不再为解析 ADMIN_TOKEN 去读 KV 的 config:token。
 				return json({ ok: false, error: "请使用博客管理后台" }, 404);
 			}
-			let rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
-			if (!rentAdminToken) rentAdminToken = (await env.STATS.get("config:token")) || "";
-			// RESEND_API_KEY / MAIL_FROM 只给设备交付回传接口发客户邮件用，不参与任何鉴权。
-			return handleRentApi(request, { KV: env.STATS, RENT_DB: env.RENT_DB, BACKUPS: env.BACKUPS, EMAIL: env.EMAIL, RESEND_API_KEY: env.RESEND_API_KEY, MAIL_FROM: env.MAIL_FROM, ctx, ADMIN_TOKEN: rentAdminToken });
+			// 白名单内的接口都是公开面或设备自鉴权（订单号 + 票据 / Bearer 设备 token），
+			// 不校验管理口令。以前这里每个公开请求都会顺手读一次 KV 的 config:token，
+			// stock/order/health 这些高频接口白吃一次 KV 读；既然本分支已没有管理路径，
+			// 那次兜底读也一并去掉，管理口令只保留环境变量这一层优先级。
+			// 告警通道（BARK_URL / FEISHU_WEBHOOK / TG_BOT_TOKEN / TG_CHAT_ID / ALIYUN_*
+			// / ALERT_PHONE / ALERT_EMAIL）都挂在 env 上，只挑几个字段传下去会让设备
+			// 风险的 P0 实际只发一封邮件、短信和语音永远跳过（见 worker/rent/alert.js）。
+			const rentAdminToken = env.RENT_ADMIN_TOKEN || env.EXAM_ADMIN_TOKEN || env.STATS_TOKEN || "";
+			return handleRentApi(request, { ...env, KV: env.STATS, ADMIN_TOKEN: rentAdminToken, ctx });
 		}
 
 		// ---------- 工作室考核接口（页面由 Astro 构建）----------

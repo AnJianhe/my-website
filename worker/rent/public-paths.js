@@ -22,6 +22,10 @@ export const PUBLIC_RENT_PATHS = [
 	"/rent/api/order/paid-claim",
 	"/rent/api/order/request",
 	"/rent/api/health",
+	// 设备侧租约状态（?device= + Bearer 设备 token 自鉴权），代理/设备用来查租约是否
+	// 仍有效。客户页不会 fetch 它，所以 public-paths.test.mjs 的「客户页比对」覆盖不到，
+	// 白名单漏加会线上 404；测试里单独钉了一条。
+	"/rent/api/lease",
 	"/rent/api/promo",
 	"/rent/api/stock",
 	"/rent/api/receipt",

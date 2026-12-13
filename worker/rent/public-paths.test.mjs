@@ -39,3 +39,11 @@ test("设备回传接口仍然放行（机器人要靠它上报心跳/交付/重
 		assert.ok(PUBLIC_RENT_PATHS.includes(p), p + " 不在白名单里，机器人会调不通");
 	}
 });
+
+test("设备侧租约接口 /rent/api/lease 放行（客户页不 fetch 它，客户页比对覆盖不到）", () => {
+	// lease 是完整的现役实现（worker/rent/index.js 的 GET /lease），设备/代理用
+	// ?device= + Bearer 设备 token 自鉴权。客户页里没有它的 fetch，所以上面
+	// 「客户页比对」不会自动发现漏加；漏了线上就是 404「请使用博客管理后台」。
+	// 白名单只控制「入口是否 404」，不代表接口不需要鉴权 —— 鉴权在 lease 内部做。
+	assert.ok(PUBLIC_RENT_PATHS.includes("/rent/api/lease"), "/rent/api/lease 不在白名单里，设备侧查租约状态会 404");
+});
