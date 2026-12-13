@@ -23,9 +23,13 @@
 #   ./reset-macos.sh            # dry-run：打印计划，退出 0
 #   ./reset-macos.sh --apply    # 真正清理；先做安全检查，任一失败即不删除、非零退出
 #   ./reset-macos.sh --dry-run  # 同上 dry-run
+#   ./reset-macos.sh --apply --wipe-user-data
+#                               # 连租客的 文稿/下载/桌面/影片/音乐/图片 一起清。
+#                               # 默认**不清**：这台机器可能老板自己在用，误删就是丢真实数据。
 #
 # 环境变量：
 #   RESET_TARGET_USER  期望的租客账户名，默认 rent（仅 --apply 校验）
+#   RESET_WIPE_USER_DATA=1  等价于 --wipe-user-data（LaunchAgent 传不了参数时用）
 #
 # 输出：stdout 最后一行永远是单行 JSON：
 #   {"passed":bool,"items":[...],"reason":"..."}
@@ -57,6 +61,9 @@ EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
 ALLOW_BLOCKED=0
+# 是否连租客的文稿/下载/桌面等文件一起清。默认 0：只清登录态与会话，
+# 因为这台机器也可能是老板自己在用，误删就是丢真实数据。
+WIPE_USER_DATA=0
 # /Users/Shared 下不属于当前账户的条目：是 App/系统级共享资源，不是租客数据，跳过但列出来
 SHARED_SKIPPED=()
 # 删掉后又被系统自动重建的空壳（securityd 重建 login keychain、containermanagerd 重建 Safari 容器）：
@@ -387,6 +394,19 @@ collect_candidates() {
 	add_candidate "$home/.git-credentials"
 	add_candidate "$home/.netrc"
 
+	# 租客自己的文件（文稿/下载/桌面/影片/音乐/图片）。
+	# 默认**不动**：机器可能是老板自己在用，误删就是丢真实数据。
+	# 只有显式加 --wipe-user-data（或 RESET_WIPE_USER_DATA=1）才纳入清理范围，
+	# 后台能看到这些路径出现在 items 里，知道这轮确实连文件一起清了。
+	if [ "${WIPE_USER_DATA:-0}" = "1" ]; then
+		add_candidate "$home/Documents"
+		add_candidate "$home/Downloads"
+		add_candidate "$home/Desktop"
+		add_candidate "$home/Movies"
+		add_candidate "$home/Music"
+		add_candidate "$home/Pictures"
+	fi
+
 	# /Users/Shared 的直接子项（保留目录本身；「SC Info」是 App Store 元数据，跳过）
 	if [ -d "/Users/Shared" ] && [ ! -L "/Users/Shared" ]; then
 		for entry in /Users/Shared/* /Users/Shared/.[!.]*; do
@@ -692,20 +712,20 @@ main() {
 	local arg
 	for arg in "$@"; do
 		case "$arg" in
-			"" | --dry-run) MODE="dry-run"
-# 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
-RESET_VERSION="reset-2026-12-13" ;;
+			"" | --dry-run) MODE="dry-run" ;;
 			--apply) MODE="apply" ;;
 			--allow-blocked) ALLOW_BLOCKED=1 ;;
+			--wipe-user-data) WIPE_USER_DATA=1 ;;
 			--inspect) MODE="inspect" ;;
 			*)
-				printf '未知参数：%s（只接受 --dry-run / --apply / --allow-blocked）\n' "$arg" >&2
+				printf '未知参数：%s（只接受 --dry-run / --apply / --allow-blocked / --wipe-user-data）\n' "$arg" >&2
 				emit_fail 2 "未知参数"
 				;;
 		esac
 	done
 	# 环境变量兜底：LaunchAgent 里没法传参数时用
 	if [ "${RESET_ALLOW_BLOCKED:-0}" = "1" ]; then ALLOW_BLOCKED=1; fi
+	if [ "${RESET_WIPE_USER_DATA:-0}" = "1" ]; then WIPE_USER_DATA=1; fi
 
 	if [ "$MODE" = "apply" ]; then
 		run_apply

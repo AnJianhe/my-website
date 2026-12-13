@@ -238,3 +238,50 @@ test('AI 工具只清登录态与会话，不删整个目录', () => {
   assert.ok(!/add_candidate "\$home\/\.claude"$/m.test(text));
   assert.ok(!/add_candidate "\$home\/\.dsh"$/m.test(text));
 });
+test('默认不清租客的文稿/下载/桌面（老板自己用机器时不能被误删）', { skip: skipNoBash }, (t) => {
+  const ctx = createHome(t);
+  for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
+    writeFile(path.join(ctx.home, dir, 'tenant-note.txt'), 'tenant data\n');
+  }
+  const run = runReset(ctx, []);
+  assert.equal(run.result.status, 0, run.output);
+  const parsed = parseResult(run);
+  for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
+    assert.equal(
+      parsed.items.some((item) => item.endsWith('/' + dir) || item.includes('/' + dir + '/')),
+      false,
+      `默认不该把 ${dir} 列为清理项：\n${parsed.items.join('\n')}`,
+    );
+    assert.equal(fs.existsSync(path.join(ctx.home, dir, 'tenant-note.txt')), true, `${dir} 下的文件被删了`);
+  }
+  assertSentinelsExist(ctx);
+});
+
+test('--wipe-user-data 才把文稿/下载/桌面纳入清理计划，且仍然保留代理配置', { skip: skipNoBash }, (t) => {
+  const ctx = createHome(t);
+  for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
+    writeFile(path.join(ctx.home, dir, 'tenant-note.txt'), 'tenant data\n');
+  }
+  const run = runReset(ctx, ['--wipe-user-data']);
+  assert.equal(run.result.status, 0, run.output);
+  const parsed = parseResult(run);
+  for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
+    assert.ok(
+      parsed.items.some((item) => item.endsWith('/' + dir)),
+      `${dir} 应该在清理计划里：\n${parsed.items.join('\n')}`,
+    );
+  }
+  assert.equal(parsed.items.some((item) => item.includes('.rent-agent')), false, '代理配置仍受保护');
+  // dry-run 不删除任何东西
+  assert.equal(fs.existsSync(path.join(ctx.home, 'Documents', 'tenant-note.txt')), true);
+  assertSentinelsExist(ctx);
+});
+
+test('RESET_WIPE_USER_DATA=1 等价于 --wipe-user-data（LaunchAgent 传不了参数时）', { skip: skipNoBash }, (t) => {
+  const ctx = createHome(t);
+  writeFile(path.join(ctx.home, 'Documents', 'tenant-note.txt'), 'tenant data\n');
+  const run = runReset(ctx, [], { RESET_WIPE_USER_DATA: '1' });
+  assert.equal(run.result.status, 0, run.output);
+  const parsed = parseResult(run);
+  assert.ok(parsed.items.some((item) => item.endsWith('/Documents')));
+});
