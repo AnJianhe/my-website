@@ -15,6 +15,7 @@ import { dispatchAlert, shouldAlert } from "./alert.js";
 import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
+import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
 import { checkSendLimit, issueCode, verifyCode, verifyTicket } from "./otp.js";
@@ -561,6 +562,12 @@ async function handle(request, env) {
 		}
 		order.status = reserved ? "reserved" : "pending";
 		await putOrder(kv, order);
+		// 没抢到机器就进排队表：只记先后顺序，不自动分配（预定单还没付清，不能押库存）。
+		if (reserved) {
+			const queueJob = enqueueOrder(env, { orderId: id }).catch(() => null);
+			if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(queueJob);
+			else await queueJob;
+		}
 		// 核销优惠码：预定还没付款，先不占用，等真正成交再核销
 		if (promo && !reserved) await consumePromo(kv, promo);
 		// 邮件通知：用 waitUntil 异步发，不拖慢下单响应，也不让发信失败影响订单

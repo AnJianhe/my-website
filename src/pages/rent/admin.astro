@@ -397,6 +397,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
         color: var(--ink-3);
     }
 
+    /* 预定单的排队位置：只是一句顺序提示，不做成按钮，避免误以为能点 */
+    :global(.admin-queue-badge) {
+        display: inline-flex;
+        align-items: center;
+        padding: 0 var(--s-2);
+        height: 26px;
+        border-radius: 999px;
+        border: 1px dashed var(--line);
+        font-size: var(--ft-5);
+        color: var(--ink-3);
+        white-space: nowrap;
+        cursor: default;
+    }
+
     /* ---------- 一次性设备凭据：全页唯一的「先看你」块 ---------- */
     :global(.admin-credential) {
         margin-top: var(--s-3);
@@ -1327,6 +1341,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const statusText = STATUS_LABEL[o.status] || o.status || '未知';
             const money = Number(o.amount || 0).toLocaleString('zh-CN');
             const actions = [];
+            // 没货时的排队位置：只显示先后，不代表已经锁位
+            const queuePosition = o.status === 'reserved' ? queuePositions.get(o.id) : 0;
+            if (queuePosition) {
+                actions.push('<span class="admin-queue-badge" title="按订单创建先后排序；付清并经人工确认后才会分配机器">排队第 ' + queuePosition + ' 位</span>');
+            }
 
             actions.push(
                 '<button type="button" data-action="paid" data-id="' + escape(o.id) + '">'
@@ -2161,6 +2180,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             throw last;
         }
         let orders = [];
+        // 预定单的排队位置：orderId -> 第几位；读不到就当作没有队列信息
+        let queuePositions = new Map();
         let devices = [];
         let machinePrices = null; // 机器租金价目（不含会员费），回本只按这个算
         // 输入与显示固定使用上海时间，不依赖管理员浏览器的本地时区。
@@ -2336,6 +2357,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (!Array.isArray(orderData.orders) || !Array.isArray(deviceData.devices)) throw new Error('接口数据格式不符合约定');
                 orders = orderData.orders;
                 devices = deviceData.devices;
+                try {
+                    const queueData = await api('queue');
+                    queuePositions = new Map((queueData.queue || []).map((item) => [item.orderId, item.position]));
+                } catch { queuePositions = new Map(); }
                 try {
                     const expData = await api('expenses');
                     expenses = Array.isArray(expData.expenses) ? expData.expenses : [];

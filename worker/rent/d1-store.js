@@ -301,6 +301,7 @@ export async function forgetOrder(env, orderId) {
 			db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?2 WHERE id = ?1 AND order_id = ?3").bind(deviceId, at, orderId),
 		);
 	}
+	statements.push(db.prepare("DELETE FROM queue WHERE order_id = ?1").bind(orderId));
 	statements.push(db.prepare("DELETE FROM orders WHERE id = ?1").bind(orderId));
 	await db.batch(statements);
 	return { deviceId, forgotten: true };
