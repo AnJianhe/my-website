@@ -206,7 +206,10 @@ test("订单带 resetRequiredAt 时如实渲染「已要求重置 / 交付前需
 		resetRequiredAt: 1800000000000,
 	});
 	assert.match(html, /<dt>重置状态<\/dt>/);
-	assert.match(html, /已要求重置（未完成）/);
-	assert.match(html, /交付前需完成重置/);
+	// 文案改成「交付前需完成重置（尚未交付）」：旧文案「已要求重置（未完成）」在交付完成后也会一直显示，
+	// 和旁边的「凭据已上报」自相矛盾。断言同步更新，但仍然不允许出现「已隔离干净」这种结论性措辞。
+	assert.match(html, /交付前需完成重置（尚未交付）/);
 	assert.doesNotMatch(html, /已隔离干净/);
 });
+
+test("订单已交付完成时不再提示重置未完成", () => { 	const html = renderOrderCard({ ...baseOrder, resetRequiredAt: 1800000000000, deliveryState: "done" }); 	assert.doesNotMatch(html, /重置状态/); });
