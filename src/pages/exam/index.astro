@@ -10,9 +10,13 @@ import {
 } from "../../../worker/exam/config.js";
 
 const title = "工作室入组考核";
-const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` : CONTACT_EMAIL;
+const contact = CONTACT_PHONE
+	? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}`
+	: CONTACT_EMAIL;
 const phone = String(CONTACT_PHONE || "");
-const contactHref = phone ? `tel:${phone.replace(/\s/g, "")}` : `mailto:${CONTACT_EMAIL}`;
+const contactHref = phone
+	? `tel:${phone.replace(/\s/g, "")}`
+	: `mailto:${CONTACT_EMAIL}`;
 const minutesFrom = TIME_OPTIONS[0];
 const minutesTo = TIME_OPTIONS[TIME_OPTIONS.length - 1];
 ---

@@ -3,7 +3,12 @@ import fs from "node:fs";
 import path from "node:path";
 import RentLayout from "@/layouts/RentLayout.astro";
 // 价目表与后端共用同一份，避免页面显示的价格和下单接口算出来的对不上
-import { DURATIONS, PLATFORMS, planLabel, priceFor } from "../../worker/rent/pricing.js";
+import {
+	DURATIONS,
+	PLATFORMS,
+	planLabel,
+	priceFor,
+} from "../../worker/rent/pricing.js";
 
 const title = "Mac mini M6 租赁";
 
@@ -31,7 +36,13 @@ const machines = DURATIONS.map((d) => {
 });
 
 // 全部 45 个组合，交给前端做级联选择和实时报价
-const combos: Array<{ p: string; t: string; m: number; price: number; label: string }> = [];
+const combos: Array<{
+	p: string;
+	t: string;
+	m: number;
+	price: number;
+	label: string;
+}> = [];
 for (const p of PLATFORMS) {
 	for (const t of p.tiers) {
 		for (const d of DURATIONS) {
@@ -59,7 +70,8 @@ const channels = [
 /** 找到 public/posts 下实际存在的收款码（png / jpg / webp 都认） */
 const qrSrc = (base) => {
 	for (const ext of ["png", "jpg", "jpeg", "webp"]) {
-		if (fs.existsSync(path.join(pub, `${base}.${ext}`))) return `/posts/${base}.${ext}`;
+		if (fs.existsSync(path.join(pub, `${base}.${ext}`)))
+			return `/posts/${base}.${ext}`;
 	}
 	return null;
 };
@@ -70,10 +82,18 @@ for (const f of fs.readdirSync(pub)) {
 	const m = /^qr-(alipay|wechat)-(.+)\.(png|jpe?g|webp)$/i.exec(f);
 	if (m) qrMap[`${m[1].toLowerCase()}:${m[2]}`] = `/posts/${f}`;
 }
-const anyQr = channels.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-any`) })).filter((c) => c.src);
+const anyQr = channels
+	.map((c) => ({ ...c, src: qrSrc(`qr-${c.key}-any`) }))
+	.filter((c) => c.src);
 
 // 交给浏览器的数据（选择项、45 个价格、收款码位置）
-const clientData = { platforms: PLATFORMS, durations: DURATIONS, combos, qrMap, anyQr };
+const clientData = {
+	platforms: PLATFORMS,
+	durations: DURATIONS,
+	combos,
+	qrMap,
+	anyQr,
+};
 
 const rateText = RATE.toFixed(2);
 ---
