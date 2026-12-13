@@ -2554,6 +2554,8 @@ const rateText = RATE.toFixed(2);
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
                             document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
                             document.getElementById("uploadDeposit").style.display = d.paid || closed || dep || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
+                            // 「我用完了（退租）」只对已到账的订单有意义：未付款的单点了也只会被服务端拒绝
+                            document.getElementById("finishRent").style.display = d.paid && !closed && !d.finishedAt ? "" : "none";
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
                             lkMsg(d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
