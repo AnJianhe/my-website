@@ -583,7 +583,15 @@ async function handle(request, env) {
 			order.stockUnverified = true;
 		}
 		order.status = reserved ? "reserved" : "pending";
-		await putOrder(kv, order);
+		try {
+			await putOrder(kv, order);
+		} catch (error) {
+			// D1 已经把这台设备认领给这单了，但 KV 没写下订单。不补偿的话：
+			// 台账里查不到这单 → 滞留释放跳过、到期释放也选不中 → 设备永久占死。
+			// 这里立刻把 D1 的占用还回去，宁可让客户重试，也不留隐形占用。
+			await releaseDevice(env, id).catch(() => null);
+			return json({ ok: false, error: "下单未完成，请重试；如已重复提交请联系客服核对" }, 503);
+		}
 		// 没抢到机器就进排队表：只记先后顺序，不自动分配（预定单还没付清，不能押库存）。
 		if (reserved) {
 			const queueJob = enqueueOrder(env, { orderId: id }).catch(() => null);
