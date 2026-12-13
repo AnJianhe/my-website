@@ -337,6 +337,19 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 只修改订单邮箱，不触发邮件或交付。KV 读改写不是原子操作，须与所有订单写入串行并人工核对。
+		if (path === "order-email") {
+			if (Object.keys(body).some((key) => key !== "id" && key !== "email")) return fail("只允许修改邮箱");
+			const id = body.id;
+			if (!idOk(id)) return fail("订单号格式不对");
+			if (typeof body.email !== "string") return fail("邮箱格式不对");
+			const email = body.email.trim();
+			if (email.length > 120 || !/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email)) return fail("邮箱格式不对");
+			const order = await read(kv, "ord:" + id);
+			if (!order || typeof order !== "object" || Array.isArray(order) || order.id !== id) return fail("没有这个订单", 404);
+			await kv.put("ord:" + id, JSON.stringify({ ...order, email }));
+			return json({ ok: true, id, email, notice: NOTICE });
+		}
 		// 交付编排：管理员发起一次交付（刷新 UU 验证码），设备心跳会领取待办。
 		// 只写交付编号和状态，不写明文验证码；重复发起由 startDelivery 拒绝。
 		if (path === "delivery-start") {
