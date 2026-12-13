@@ -7,6 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
+import { syncDeviceLedger } from "./d1-store.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
@@ -750,6 +751,21 @@ export async function handleRentAdmin(request, env) {
 			const expiresAt = addMonths(Math.max(order.expiresAt, Date.now()), months); if (expiresAt === null) return fail("到期时间超出范围");
 			order.expiresAt = expiresAt; order.months += months; order.renewals = [...renewals, { id: requestId, months, expiresAt }]; await save();
 			return json({ ok: true, order: safeOrder(order), duplicate: false, notice: NOTICE });
+		} else if (path === "sync-devices-d1") {
+			// 把 KV 设备台账镜像进 D1。只写 D1，不改 KV、不改订单。
+			// 不跑这一步时 D1 的 devices 是空的，下单认领永远抢不到机器，所有新单都会变成预定单。
+			if (me.role !== "admin") return fail("只有 admin 能同步 D1 台账", 403);
+			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.d1sync");
+			const mappings = await list(kv, "dev:", "http.rent.admin.devices.d1sync");
+			const mapById = new Map(mappings.filter((r) => r.key.slice(4) !== "index").map((r) => [r.key.slice(4), r.value]));
+			const entries = inventory.map((r) => ({
+				deviceId: r.key.slice("rent:inventory:".length),
+				inventory: r.value,
+				mapping: mapById.get(r.key.slice("rent:inventory:".length)) || {},
+			}));
+			const result = await syncDeviceLedger(env, entries);
+			if (!result) return fail("这台环境没有绑定 D1", 503);
+			return json({ ok: true, ...result, notice: NOTICE });
 		} else return fail("接口不存在", 404);
 		return json({ ok: true, order: safeOrder(order), notice: NOTICE });
 	} catch { return fail("服务暂不可用，请人工核对写入结果后再重试", 503); }
