@@ -133,7 +133,7 @@ const rateText = RATE.toFixed(2);
                         </span>
                     </div>
                     <div class="stat">
-                        <span class="stat-label">机器总数</span>
+                        <span class="stat-label" id="stockTotalLabel">机器总数</span>
                         <span class="stat-line">
                             <b id="stockTotal" class="stat-num stat-num--sm num">—</b>
                             <span class="stat-unit">台</span>
@@ -1852,7 +1852,7 @@ const rateText = RATE.toFixed(2);
             fillTiers();
             refreshQuote();
 
-            // ---- 实时库存 ----
+            // ---- 库存参考 ----
             function fmtBeijing(ts) {
                 if (!ts) return "";
                 var d = new Date(ts + 8 * 3600000);
@@ -1874,6 +1874,7 @@ const rateText = RATE.toFixed(2);
                             var el = document.getElementById(id);
                             if (el) el.textContent = v;
                         };
+                        set("stockTotalLabel", "机器总数");
                         if (d.stale) {
                             ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
                             set("stockNote", "库存数据已过期，无法反映当前情况；实际可用情况和交付须经人工核验。");
@@ -1881,6 +1882,22 @@ const rateText = RATE.toFixed(2);
                             set("startDateHint", "请选择期望开始日期，实际可用情况和交付须经人工核验。");
                             var staleBar = document.getElementById("soldOutBar");
                             if (staleBar) staleBar.classList.add("hidden");
+                            set("submitHint", "提交后请联系客服核验库存及交付");
+                            return;
+                        }
+                        if (d.cached) {
+                            // 缓存只展示带采集时间的历史台账，不推断当前使用、退租或可租情况。
+                            var cachedTime = Number(d.serverTime);
+                            var validTime = Number.isFinite(cachedTime) && cachedTime > 0 && cachedTime <= Date.now();
+                            var historicalTotal = Number.isInteger(d.total) && d.total >= 0 ? String(d.total) : "—";
+                            set("stockTotalLabel", "历史机器总数");
+                            set("stockTotal", validTime ? historicalTotal : "—");
+                            ["stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) { set(id, "—"); });
+                            set("stockNote", "展示的是缓存台账，不代表当前库存；库存及交付须经人工核实。");
+                            set("stockUpdated", validTime ? "缓存数据采集于 " + fmtBeijing(cachedTime) + "（北京时间）" : "缓存数据采集时间未知");
+                            set("startDateHint", "请选择期望开始日期，库存及交付须经人工核实。");
+                            var cacheBar = document.getElementById("soldOutBar");
+                            if (cacheBar) cacheBar.classList.add("hidden");
                             set("submitHint", "提交后请联系客服核验库存及交付");
                             return;
                         }
