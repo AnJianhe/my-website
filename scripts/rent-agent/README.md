@@ -106,6 +106,24 @@ tail -f ~/.rent-agent/rent-agent.log
 launchctl unload ~/.rent-agent/com.cathe.rentagent.plist
 ```
 
+### 6. 关掉自动休眠（租出去的机器必须做）
+
+心跳是每 5 分钟一次，靠 launchd 定时触发。**Mac 一睡，launchd 就不会按时跑**，
+表现就是后台看到「最后一次心跳停在几小时前」，交付待办一直没人领 —— 客户在等凭据，机器却在睡觉。
+
+```bash
+sudo pmset -a sleep 0 disksleep 0 displaysleep 10   # 系统/硬盘不休眠，屏幕照常 10 分钟关
+sudo pmset -g                                      # 确认 sleep 0 disksleep 0
+```
+
+显示器可以关（省电），但系统不能睡。要恢复默认：
+
+```bash
+sudo pmset -a sleep 10 disksleep 10 displaysleep 10
+```
+
+临时不让它睡（手动跑交付时）：`caffeinate -dimsu -t 3600`。
+
 ## 交付流程（心跳驱动）
 
 交付不是定时任务，也没有独立进程：**管理员在后台发起交付后，设备下一次心跳（≤ 5 分钟）才会拿到待办**。

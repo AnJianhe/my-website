@@ -130,6 +130,7 @@ curl.exe -sS --noproxy '*' -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" 
    （后台设备卡片里可以改部署状态）
 3. **机器要在线**：15 分钟一次的巡夜会在「有单/有待交付」的机器掉线时告警
 4. **UU 得有人登录过**：UU 远程目前没有无界面登录，机器重装或登出后需要人工登一次
+5. **机器不能自动休眠**：心跳靠 launchd 定时跑，Mac 一睡就不再上报，交付待办也没人领；sudo pmset -a sleep 0 disksleep 0（详见 scripts/rent-agent/README.md）
 5. **看交付结果**：`ord:<订单号>.deliveryState = done` + 客户邮箱收到凭据；
    发信失败时 `deliveryMailState = failed`，后台可以重发
 
