@@ -9,6 +9,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 <div id="loading" class="rent-loading">检查权限…</div>
 
                 <div id="panel" class="hidden">
+                    <!-- 角色差异：admin 与 rent_admin 都能看订单 / 设备 / 优惠码 / 快照列表；
+                         「检查漂移」「同步到 D1」「立即检查到期」「下载完整快照」「抹除信息」只有 admin
+                         能做，后端对这几项一律 403，页面用 data-admin-only 标记后按角色隐藏入口。 -->
                     <header class="admin-head">
                         <div class="admin-head-row">
                             <h1 id="rent-title" class="admin-title">租赁管理</h1>
@@ -33,7 +36,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         </div>
                         <p class="text-xs text-75 mb-2">列表加载失败（KV 列表额度用尽）时用这里：只读这一单，不走列表。</p>
                         <div class="flex flex-wrap gap-2 items-center">
-                            <input id="qo-order" class="input" placeholder="16 位订单号" maxlength="16" style="max-width:220px" />
+                            <input id="qo-order" class="input" placeholder="16 位订单号" aria-label="订单号（16 位小写十六进制）" maxlength="16" style="max-width:220px" />
                             <button id="qo-view" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">查看</button>
                             <button id="qo-paid" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">确认到账</button>
                             <button id="qo-bind" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">绑定设备</button>
@@ -55,7 +58,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <div class="admin-block-head">
                                 <h2 id="admin-h-drift" class="admin-block-title">对账（KV ↔ D1）</h2>
                                 <span class="admin-block-actions">
-                                    <button id="rent-drift-check" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="只读检查，不改任何数据；每天 0 点 cron 也会自动跑一次">检查漂移</button>
+                                    <button id="rent-drift-check" type="button" data-admin-only="1" class="admin-btn admin-btn--ghost admin-btn--sm" title="只读检查，不改任何数据；每天 0 点 cron 也会自动跑一次">检查漂移</button>
                                 </span>
                             </div>
                             <div id="rent-drift" class="admin-funnel" role="status">还没检查。点「检查漂移」看看 KV 和 D1 有没有对不上。</div>
@@ -76,8 +79,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <div class="admin-block-head">
                                 <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
                                 <span class="admin-block-actions">
-                                    <button id="rent-sync-d1" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="把这份设备台账写进 D1；不同步时新订单会一律变成预定单">同步到 D1</button>
-                                    <button id="rent-expiry-check" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="立刻核对到期订单：D1 找候选 + KV 复核，过期超过 24 小时才释放；cron 也会自动跑">立即检查到期</button>
+                                    <button id="rent-sync-d1" type="button" data-admin-only="1" class="admin-btn admin-btn--ghost admin-btn--sm" title="把这份设备台账写进 D1；不同步时新订单会一律变成预定单">同步到 D1</button>
+                                    <button id="rent-expiry-check" type="button" data-admin-only="1" class="admin-btn admin-btn--ghost admin-btn--sm" title="立刻核对到期订单：D1 找候选 + KV 复核，过期超过 24 小时才释放；cron 也会自动跑">立即检查到期</button>
                                     <button id="rent-add-device" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">新增设备</button>
                                 </span>
                             </div>
@@ -95,16 +98,18 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             </div>
                             <div class="admin-panel">
                                 <div class="rent-toolbar">
-                                    <input id="ordSearch" type="search" placeholder="搜订单号 / 姓名 / 微信 / 邮箱 / 设备号" autocomplete="off" />
-                                    <select id="ordStatus">
+                                    <input id="ordSearch" type="search" placeholder="搜订单号 / 姓名 / 微信 / 邮箱 / 设备号" aria-label="搜索订单号 / 姓名 / 微信 / 邮箱 / 设备号" autocomplete="off" />
+                                    <select id="ordStatus" aria-label="按订单状态筛选">
                                         <option value="">全部状态</option>
                                         <option value="pending">待付款</option>
                                         <option value="paid">已到账</option>
                                         <option value="reserved">预定（缺货）</option>
                                         <option value="expired">已到期</option>
+                                        <option value="refunded">已退款</option>
+                                        <option value="cancelled">已取消</option>
                                     </select>
-                                    <select id="ordPlan"><option value="">全部套餐</option></select>
-                                    <select id="ordRange">
+                                    <select id="ordPlan" aria-label="按套餐筛选"><option value="">全部套餐</option></select>
+                                    <select id="ordRange" aria-label="按下单时间筛选">
                                         <option value="">全部时间</option>
                                         <option value="today">今天</option>
                                         <option value="7d">近 7 天</option>
@@ -112,13 +117,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                         <option value="thisMonth">本月</option>
                                         <option value="lastMonth">上月</option>
                                     </select>
-                                    <select id="ordSort">
+                                    <select id="ordSort" aria-label="订单排序方式">
                                         <option value="created-desc">下单时间 ↓</option>
                                         <option value="created-asc">下单时间 ↑</option>
                                         <option value="amount-desc">金额 ↓</option>
                                         <option value="expires-asc">到期时间 ↑</option>
                                     </select>
-                                    <select id="ordArchive">
+                                    <select id="ordArchive" aria-label="归档筛选">
                                         <option value="active">未归档</option>
                                         <option value="all">全部（含归档）</option>
                                         <option value="archived">只看归档</option>
@@ -141,22 +146,22 @@ import RentLayout from "@/layouts/RentLayout.astro";
                                 <div class="promo-form">
                                     <label class="rent-field">
                                         <span>类型</span>
-                                        <select id="promo-kind">
+                                        <select id="promo-kind" aria-label="优惠码类型">
                                             <option value="fixed">固定金额</option>
                                             <option value="percent">百分比</option>
                                         </select>
                                     </label>
                                     <label class="rent-field">
                                         <span>面额</span>
-                                        <input id="promo-value" type="number" min="1" value="99" />
+                                        <input id="promo-value" aria-label="优惠码面额" type="number" min="1" value="99" />
                                     </label>
                                     <label class="rent-field">
                                         <span>可用次数</span>
-                                        <input id="promo-uses" type="number" min="1" value="1" />
+                                        <input id="promo-uses" aria-label="优惠码可用次数" type="number" min="1" value="1" />
                                     </label>
                                     <label class="rent-field">
                                         <span>前缀</span>
-                                        <input id="promo-prefix" value="XMAS" maxlength="6" />
+                                        <input id="promo-prefix" aria-label="优惠码前缀" value="XMAS" maxlength="6" />
                                     </label>
                                     <button id="promo-create" type="button" class="admin-btn admin-btn--primary">生成优惠码</button>
                                 </div>
@@ -239,12 +244,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
 
                             <label class="rent-field">
                                 <span>设备编号（6–64 位字母/数字/下划线/横线）</span>
-                                <input id="bind-device" placeholder="mini-01" autocomplete="off" />
+                                <input id="bind-device" aria-label="设备编号" placeholder="mini-01" autocomplete="off" />
                             </label>
 
                             <label class="rent-field">
                                 <span>实际交付时间</span>
-                                <input id="bind-time" type="datetime-local" step="60" />
+                                <input id="bind-time" aria-label="实际交付时间（北京时间）" type="datetime-local" step="60" />
                             </label>
 
                             <div class="rent-dialog-quick">
@@ -1292,6 +1297,16 @@ import RentLayout from "@/layouts/RentLayout.astro";
         return h;
     }
 
+    // 按当前角色显示/隐藏 data-admin-only 入口：后端只允许 admin 的操作对 rent_admin 一律隐藏，避免点了 403。
+    // 静态按钮在 initAuth 里调用一次；订单卡片里的「抹除信息」是动态渲染的，每次重绘后再调用。
+    function applyAdminOnlyVisibility() {
+        if (!root) return;
+        const admin = root.dataset.adminRole === 'admin';
+        for (const node of root.querySelectorAll('[data-admin-only="1"]')) {
+            node.style.display = admin ? '' : 'none';
+        }
+    }
+
     // 先鉴权：只有 admin / rent_admin 可以看面板；未登录去登录页，其他角色回博客。
     async function initAuth() {
         root = el('rentRoot');
@@ -1304,10 +1319,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
             let response = null;
             let data = null;
             for (let attempt = 0; attempt < 3; attempt++) {
-                
-                response = await fetch('/api/auth/me', { headers: authHeaders({ accept: 'application/json' }), cache: 'no-store' });
-                
-                try { data = await response.json(); } catch { data = null; }
+                // 网络挂起时 fetch 可能一直不返回，页面就永远停在「检查权限…」；照 api() 的写法加 8 秒超时
+                const controller = new AbortController();
+                const timer = setTimeout(() => controller.abort(), 8000);
+                try {
+                    response = await fetch('/api/auth/me', { headers: authHeaders({ accept: 'application/json' }), cache: 'no-store', signal: controller.signal });
+                    try { data = await response.json(); } catch (e) { data = null; }
+                } catch (error) {
+                    // 超时 / 断网：不当作「未登录」去跳登录页，交给外层 catch 渲染「重试」按钮
+                    throw new Error('权限检查超时或网络错误');
+                } finally {
+                    clearTimeout(timer);
+                }
+                // 如果超时发生在读响应体阶段，fetch 不会 reject，这里补一道判断，别把超时当未登录
+                if (controller.signal.aborted) throw new Error('权限检查超时或网络错误');
                 if (response.ok && data && data.ok && data.user) break;
                 if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
             }
@@ -1321,6 +1346,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 return;
             }
             root.dataset.adminRole = role;
+            // 后端只允许 admin 的操作（对账 / 同步 D1 / 到期释放 / 下载快照 / 抹除信息）在页面一并隐藏，
+            // 否则 rent_admin 点了只会拿到 403；用内联 display 覆盖 .admin-btn 自带的 inline-flex。
+            applyAdminOnlyVisibility();
             if (loading) loading.classList.add('hidden');
             el('panel').classList.remove('hidden');
             // 数据加载单独兜底：失败不能伪装成「权限检查失败」
@@ -1354,14 +1382,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
         root.dataset.rentReady = '1';
         const status = document.getElementById('rent-status');
         const content = document.getElementById('rent-content');
-        const escape = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        // rent_admin 看不到「检查漂移」按钮，把「点按钮」的说明换成角色差异，免得找不着入口
+        if (root.dataset.adminRole !== 'admin') {
+            const driftBox = document.getElementById('rent-drift');
+            if (driftBox) driftBox.textContent = '对账（检查漂移）只有 admin 能用（后端 403），rent_admin 不显示这个入口。';
+        }
+        // 统一转义：属性与文本都过一遍；不用 ??（Safari < 13.4 会整段 SyntaxError）
+        const escape = (value) => String(value == null ? '' : value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
         const date = value => {
             if (!value) return '—';
             const d = new Date(value);
             return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('zh-CN', {timeZone:'Asia/Shanghai'});
         };
 
-        const STATUS_LABEL = { pending: '待付款', paid: '已到账', reserved: '预定（缺货）', refunded: '已退款' };
+        const STATUS_LABEL = { pending: '待付款', paid: '已到账', reserved: '预定（缺货）', refunded: '已退款', cancelled: '已取消' };
 
         /** 一条订单 = 一张卡片；状态用左侧色条 + 徽章区分 */
         function orderCard(o) {
@@ -1395,12 +1429,21 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
             }
             actions.push('<button type="button" data-action="deposit-review" data-id="' + escape(o.id) + '">定金核账</button>');
+            // 定金退还拆成独立按钮：以前混在「定金核账」的确认弹窗里，管理员按老习惯回车就会把台账写成「已退还」。
+            // 是否真有已确认定金前端不总知道，先渲染（终态单和测试单除外），点了再查一次状态。
+            if (o.status !== 'refunded' && o.status !== 'cancelled' && o.isTest !== true) {
+                actions.push('<button type="button" data-action="deposit-refund" data-id="' + escape(o.id) + '">标记定金已退还</button>');
+            }
             actions.push('<button type="button" data-action="edit-email" data-id="' + escape(o.id) + '">编辑邮箱</button>');
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
             actions.push('<button type="button" data-action="tag" data-id="' + escape(o.id) + '">标签</button>');
             actions.push('<button type="button" data-action="archive" data-id="' + escape(o.id) + '">'
                 + (o.archived === true ? '取消归档' : '归档') + '</button>');
             actions.push('<button type="button" data-action="export" data-id="' + escape(o.id) + '">导出信息</button>');
+            // 个人信息删除（个保法）：后端只允许 admin，且要 confirmOrderId；是否显示由 data-admin-only 按角色控制
+            if (o.anonymizedAt !== true) {
+                actions.push('<button type="button" data-action="anonymize" data-admin-only="1" data-id="' + escape(o.id) + '">抹除信息</button>');
+            }
             if (o.status === 'paid' && o.isTest !== true) {
                 actions.push('<button type="button" data-action="invoice" data-id="' + escape(o.id) + '">'
                     + (o.invoiceNo || o.invoiceTitle ? '改发票信息' : '登记开票') + '</button>');
@@ -1470,7 +1513,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + (Number(o.compensation && o.compensation.days) > 0
                     ? '<span class="oc-badge" style="background:#38b48b;border-color:#38b48b;color:#fff" title="确认收款超过 ' + escape(String(Number(o.compensation.hours) || 12)) + ' 小时，已按协议补 1 天">补 ' + escape(String(Number(o.compensation.days))) + ' 天</span>'
                     : '')
-                + (o.refundEligibleAt ? '<span class="oc-badge" style="background:#e8a33d;border-color:#e8a33d;color:#fff" title="确认收款超过 24 小时，客户按协议可要求退款">可退款</span>' : '')
+                + (o.refundEligibleAt && o.status === 'paid' ? '<span class="oc-badge" style="background:#e8a33d;border-color:#e8a33d;color:#fff" title="确认收款超过 24 小时，客户按协议可要求退款">可退款</span>' : '')
                 + (o.resetPending === true ? '<span class="oc-badge" title="租期结束已回收，下次交付前必须清空数据">待清理</span>' : '')
                 + (Array.isArray(o.tags) ? o.tags.map((t) => '<span class="oc-tag">' + escape(t) + '</span>').join('') : '')
                 + '<button type="button" class="oc-tl-toggle" data-action="timeline" data-id="' + escape(o.id) + '">时间线</button>'
@@ -2045,12 +2088,14 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 box.innerHTML = '<p class="biz-empty">还没有快照。每天定时任务会自动生成一份，也可以点上面「立即生成快照」。</p>';
                 return;
             }
+            // 下载完整快照后端只允许 admin（其他角色 403）；rent_admin 这边连按钮都不渲染
+            const canDownload = root.dataset.adminRole === 'admin';
             box.innerHTML = '<table class="biz-table"><thead><tr><th>日期</th><th>条目</th><th>大小</th><th></th></tr></thead><tbody>'
                 + list.map((s) => '<tr>'
                     + '<td>' + escape(s.day) + '</td>'
                     + '<td class="biz-num">' + escape(String(s.count)) + '</td>'
                     + '<td class="biz-num">' + (Number(s.bytes) / 1024).toFixed(0) + ' KB</td>'
-                    + '<td><button type="button" data-action="snap-download" data-id="' + escape(s.day) + '">下载</button></td>'
+                    + '<td>' + (canDownload ? '<button type="button" data-action="snap-download" data-id="' + escape(s.day) + '">下载</button>' : '') + '</td>'
                     + '</tr>').join('')
                 + '</tbody></table>';
         }
@@ -2212,6 +2257,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             box.innerHTML = list.length
                 ? list.map(orderCard).join('')
                 : '<div class="rent-empty">' + (orders.length ? '没有符合筛选条件的订单' : '还没有订单') + '</div>';
+            // 订单卡片是 innerHTML 重绘的，动态渲染的 data-admin-only 入口要在每次重绘后重新按角色隐藏
+            applyAdminOnlyVisibility();
         }
         // cookie 写不进去的设备（部分手机浏览器）用登录时存的 token 兜底
         async function api(path, body) {
@@ -2467,7 +2514,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<ul class="text-xs text-75" style="margin:0;padding-left:18px">' + rows + '</ul>';
         }
 
+        // 并发去重：刷新按钮 / 90 秒自动刷新 / visibilitychange / 各操作后都会调 load()，
+        // 一次 load 要发 4+ 次 KV list，重复触发会叠加；进行中时只记一次「跑完再补一遍」。
+        let loadInFlight = false;
+        let loadQueued = false;
         async function load() {
+            if (loadInFlight) { loadQueued = true; return; }
+            loadInFlight = true;
+            try { await loadOnce(); }
+            finally {
+                loadInFlight = false;
+                if (loadQueued) { loadQueued = false; load(); }
+            }
+        }
+        async function loadOnce() {
             status.textContent = '正在读取租赁数据…';
             // 访问统计只给 admin 看；rent_admin 连面板都不显示，也不发请求
             const statsSection = document.getElementById('rent-stats-section');
@@ -2687,6 +2747,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
             msg.className = 'text-sm min-h-5 mb-2';
             document.getElementById('bind-device').value = '';
             document.getElementById('bind-time').value = toLocalInputValue(Date.now());
+            // 「今天 09:00」在 9 点前还是未来时间，提交必被「交付时间不能是未来」拒绝；提前禁用并说明原因
+            const nineBtn = document.getElementById('bind-today-9');
+            if (nineBtn) {
+                const tooEarly = new Date().getHours() < 9;
+                nineBtn.disabled = tooEarly;
+                nineBtn.title = tooEarly ? '现在还没到 09:00，填 9 点会变成未来时间；请用「现在」' : '把交付时间填成今天 09:00';
+            }
             const wrap = document.getElementById('bind-months-wrap');
             if (order.plan === 'custom') {
                 wrap.classList.remove('hidden');
@@ -2756,20 +2823,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         status.textContent = text; toast(text, 'ok'); return;
                     }
                     if (rec.status === 'confirmed') {
-                        const text = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认');
+                        // 「定金核账」只做核对，不再顺手问退还：退还改成卡片上独立的「标记定金已退还」按钮
+                        const text = '定金已人工确认 ¥' + rec.amount + '；预计交付：' + (rec.estimatedDelivery || '待确认') + '。要退还请点订单卡片上的「标记定金已退还」。';
                         status.textContent = text;
-                        // 客户不租了：这里只记账「已退还」，不会自动转账
-                        if (!confirm(text + '\n\n要把这笔定金标记为「已退还」吗？\n（只记账，不会自动退钱；整单确认到账时会自动标成「已抵扣」）')) return;
-                        const refundRef = prompt('退款凭据备注（勿填完整支付账号）', '');
-                        if (refundRef === null) return;
-                        path = 'deposit-refund'; body = {id, reference: refundRef.trim()};
-                        toast(text, 'ok');
-                        try {
-                            const done = await api(path, body);
-                            const msg = '定金 ¥' + done.deposit.amount + ' 已标记退还' + (done.duplicate ? '（之前已记过）' : '') + '。';
-                            status.textContent = msg; toast(msg, 'ok');
-                            await load();
-                        } catch (error) { status.textContent = '定金退还记账失败：' + error.message; toast('定金退还记账失败：' + error.message, 'error'); }
+                        toast('定金已确认，尚未退还；退还需用独立的「标记定金已退还」按钮', 'ok');
                         return;
                     }
                     const receipt = await api('deposit-receipt?id=' + encodeURIComponent(id));
@@ -2792,6 +2849,24 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     if (!confirm('确认已人工核实订单 ' + id + ' 收到定金 ¥' + amount + '？此操作不会将整单标为已支付。')) return;
                     path = 'deposit-confirm'; body = {id, receivedAmount:Number(amount), reference:reference.trim(), estimatedDelivery:estimate.trim() || null};
                 } catch (error) { status.textContent = '定金核账失败：' + error.message; return; }
+            } else if (button.dataset.action === 'deposit-refund') {
+                // 定金退还只记账、不转账；必须「已确认」+ 原样输入订单号 + 备注必填，避免回车误点把台账写成「已退还」
+                let dep = null;
+                try {
+                    dep = (await api('deposit?id=' + encodeURIComponent(id))).deposit;
+                } catch (error) { status.textContent = '读取定金状态失败：' + (error.message || '未知错误'); return; }
+                if (!dep) { toast('该订单没有定金记录', 'warn'); return; }
+                if (dep.status === 'refunded') { toast('这笔定金已经标记为已退还，无需重复记账', 'ok'); return; }
+                if (dep.status === 'applied') { toast('定金已在整单里抵扣，不能再标退还', 'warn'); return; }
+                if (dep.status !== 'confirmed') { toast('只有已人工确认的定金才能标记退还，当前状态：' + (dep.status || '未知'), 'warn'); return; }
+                const typed = prompt('把订单 ' + id + ' 的定金 ¥' + dep.amount + ' 标记为「已退还」？\n只记账，不会自动退钱，实际退款要你自己在支付宝操作。\n\n请原样输入订单号确认：', '');
+                if (typed === null) return;
+                if (typed.trim() !== id) { status.textContent = '订单号不一致，已取消。'; toast('订单号不一致，已取消', 'warn'); return; }
+                const reference = prompt('退款凭据备注（必填，勿填完整支付账号）', '');
+                if (reference === null) return;
+                if (!reference.trim()) { status.textContent = '备注为空，已取消退还记账。'; toast('备注不能为空，已取消退还记账', 'warn'); return; }
+                path = 'deposit-refund';
+                body = { id, reference: reference.trim() };
             } else if (button.dataset.action === 'edit-email') {
                 if (!order) return;
                 const input = prompt('修改订单邮箱（只保存邮箱，不发送邮件）', order.email || '');
@@ -2972,7 +3047,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 return;
             } else if (button.dataset.action === 'anonymize') {
-                if (!confirm('确认抹除订单 ' + id + ' 的个人信息？\n会清空姓名/联系方式/邮箱/IP/备注/凭据/发票抬头。\n金额和时间保留，用于对账报税。\n此操作不可恢复。')) return;
+                // 后端按 body.confirmOrderId 校验；这是不可恢复操作，要求原样输入订单号二次确认
+                const typed = prompt('抹除订单 ' + id + ' 的个人信息？\n会清空姓名/联系方式/邮箱/IP/备注/凭据/发票抬头，金额和时间保留用于对账。\n此操作不可恢复。\n\n请原样输入订单号确认：', '');
+                if (typed === null) return;
+                if (typed.trim() !== id) { status.textContent = '订单号不一致，已取消。'; toast('订单号不一致，已取消', 'warn'); return; }
                 path = 'anonymize';
                 body = { id, confirmOrderId: id };
             } else if (button.dataset.action === 'tag') {
@@ -3001,7 +3079,23 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 return;
             } else if (button.dataset.action === 'snap-download') {
-                window.location.href = '/api/admin/rent/snapshot?day=' + encodeURIComponent(id);
+                // 之前用 window.location.href 导航过去，403 时整页变成 JSON；改成 fetch 取 blob 再触发下载，失败只 toast
+                if (root.dataset.adminRole !== 'admin') { toast('只有 admin 能下载完整快照', 'warn'); return; }
+                try {
+                    const response = await fetch('/api/admin/rent/snapshot?day=' + encodeURIComponent(id), { headers: authHeaders(), cache: 'no-store' });
+                    if (!response.ok) throw new Error(response.status === 403 ? '只有 admin 能下载完整快照' : '下载失败 (' + response.status + ')');
+                    const blob = await response.blob();
+                    const link = document.createElement('a');
+                    link.href = URL.createObjectURL(blob);
+                    link.download = 'rent-snapshot-' + id + '.json';
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                    setTimeout(function () { URL.revokeObjectURL(link.href); }, 0);
+                    toast('快照已开始下载', 'ok');
+                } catch (error) {
+                    toast('下载快照失败：' + error.message, 'error');
+                }
                 return;
             } else if (button.dataset.action === 'timeline') {
                 const card = button.closest('.order-card');
@@ -3051,6 +3145,9 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (path === 'delivery-start') {
                     status.textContent = '已发起交付。Mac 代理会在下次心跳（最多 5 分钟）刷新验证码并给客户发邮件；状态变「已交付」后凭据会显示在订单卡片里。';
                 }
+                if (path === 'deposit-refund') {
+                    status.textContent = '定金已标记退还' + (result && result.duplicate ? '（之前已记过，未重复记账）' : '') + '。只记账，不会自动转账，实际退款请在支付宝操作。';
+                }
                 if (path === 'delivery-fail') {
                     status.textContent = '已标记这次交付失败，可以重新发起。旧验证码可能已经失效。';
                 }
@@ -3070,6 +3167,21 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     const message = '标记测试单失败：' + (error.message || '未知错误');
                     status.textContent = message;
                     alert(message);
+                } else if (path === 'delivery-start' && error.httpStatus === 409 && /待交付任务/.test(String(error.message || ''))) {
+                    // 前端看不到设备待办 dly:，后端只能靠 409 判重；把原因说清楚，并让卡片露出「标记交付失败」用于恢复
+                    const target = orders.find((x) => x.id === id);
+                    if (target) { target.deliveryState = 'pending'; renderOrders(); }
+                    const message = '这台设备已有待交付任务（可能是上一次发起没走完），本次没有重复发起。可以点这张卡上的「标记交付失败」清掉待办，再重新发起交付。';
+                    status.textContent = message;
+                    toast(message, 'warn');
+                } else if (path === 'anonymize') {
+                    // 抹除失败时明确说明「没有改动」，避免管理员以为已经删掉个人信息
+                    status.textContent = '抹除失败：' + (error.message || '未知错误') + '。订单信息没有改动，可核对后重试。';
+                    toast('抹除失败：' + (error.message || '未知错误'), 'error');
+                } else if (path === 'deposit-refund') {
+                    // 定金退还失败时说明台账没改动，避免管理员再点一次造成重复记账
+                    status.textContent = '定金退还记账失败：' + (error.message || '未知错误') + '。台账没有改动，请核对定金状态后重试。';
+                    toast('定金退还记账失败：' + (error.message || '未知错误'), 'error');
                 } else {
                     status.textContent = '操作未确认：' + error.message + '。交付绑定响应中断时凭据可能已生成但无法再次查看，请人工核对，不要自动重试。续期的待确认请求已保存在本浏览器，可用原请求编号重试；请勿跨浏览器重复操作。';
                 }
@@ -3094,6 +3206,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
             bindTime.value = toLocalInputValue(Date.now());
         });
         document.getElementById('bind-today-9').addEventListener('click', () => {
+            // 9 点前点这个快捷按钮会被「交付时间不能是未来」拒绝，兜底填「现在」，不让用户白提交
+            const now = new Date();
+            if (now.getHours() < 9) {
+                bindTime.value = toLocalInputValue(Date.now());
+                return;
+            }
             const d = new Date();
             d.setHours(9, 0, 0, 0);
             bindTime.value = toLocalInputValue(d.getTime());
@@ -3148,19 +3266,20 @@ import RentLayout from "@/layouts/RentLayout.astro";
         const HISTORY_KEY = 'rent-search-history';
         function readHistory() {
             try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').filter((s) => typeof s === 'string'); }
-            catch { return []; }
+            catch (e) { return []; }
         }
         function writeHistory(list) {
             try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, 8))); }
-            catch { /* 隐私模式忽略 */ }
+            catch (e) { /* 隐私模式忽略 */ }
         }
         function renderHistory() {
             const box = document.getElementById('ordHistory');
             if (!box) return;
             const items = readHistory();
             if (!items.length) { box.innerHTML = ''; return; }
+            // 以前只转义 < 和 "，& > ' 能穿进 innerHTML/属性；统一走页面已有的 escape()（属性和文本都过）
             box.innerHTML = '<span>最近搜过：</span>'
-                + items.map((s) => '<button type="button" data-q="' + s.replace(/"/g, '') + '">' + s.replace(/</g, '&lt;') + '</button>').join('');
+                + items.map((s) => '<button type="button" data-q="' + escape(s) + '">' + escape(s) + '</button>').join('');
             for (const btn of box.querySelectorAll('button')) {
                 btn.addEventListener('click', () => {
                     if (ordSearch) ordSearch.value = btn.dataset.q || '';
