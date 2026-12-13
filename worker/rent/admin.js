@@ -12,6 +12,7 @@ import { auditDrift } from "./drift.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
+import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -233,6 +234,29 @@ async function readFunnel(kv) {
  * 到了「确认到账」这步，旧代码看到 deviceId 就当成「已经分配过」直接返回，
  * 结果到期时间没写、交付任务没发起、客户永远收不到凭据——后台却显示一切正常。
  */
+/**
+ * 把「超 12 小时才确认收款」的补偿写进订单，同时只写一次。
+ * 协议承诺的是 1 天使用时间，所以补在 expiresAt 上（调用方已经加过），
+ * 这里只记录凭证，方便后台和客户查单页显示、也防止重复补。
+ */
+function applyLateConfirmCompensation(order, comp, now) {
+	if (!comp || comp.days <= 0) {
+		if (comp && comp.refundEligible && !order.refundEligibleAt) {
+			// 超过 24 小时仍未确认：客户按协议可以选择退款，后台要能看见这条
+			order.refundEligibleAt = now;
+		}
+		return;
+	}
+	order.compensation = {
+		days: comp.days,
+		hours: Math.round(comp.hours),
+		reason: "late-confirm",
+		at: now,
+	};
+	order.lateConfirmDays = (Number(order.lateConfirmDays) || 0) + comp.days;
+	if (comp.refundEligible) order.refundEligibleAt = now;
+}
+
 async function completePreboundAssignment(env, kv, order) {
 	const deviceId = order.deviceId;
 	const months = Number(order.months);
@@ -249,12 +273,14 @@ async function completePreboundAssignment(env, kv, order) {
 	const now = Date.now();
 	const alreadyStarted = Number(order.deliveredAt) > 0 && Number(order.expiresAt) > 0;
 	const deliveredAt = alreadyStarted ? Number(order.deliveredAt) : now;
-	const expiresAt = alreadyStarted ? Number(order.expiresAt) : addMonths(now, months);
+	const comp = alreadyStarted ? { days: 0, hours: 0, refundEligible: false } : lateConfirmCompensation(order, now);
+	const expiresAt = alreadyStarted ? Number(order.expiresAt) : addMonths(now, months) + comp.days * DAY_MS;
 	if (!Number.isFinite(expiresAt) || expiresAt <= deliveredAt) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	try {
 		order.deviceTokenHash = device.tokenHash;
 		order.deliveredAt = deliveredAt;
 		order.expiresAt = expiresAt;
+		if (!alreadyStarted) applyLateConfirmCompensation(order, comp, now);
 		await kv.put("ord:" + order.id, JSON.stringify(order));
 		const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
 		history.push({ orderId: order.id, name: order.name || "", at: now });
@@ -289,7 +315,8 @@ async function autoAssignAfterPayment(env, kv, order) {
 	const months = Number(order.months);
 	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	const now = Date.now();
-	const expiresAt = addMonths(now, months);
+	const comp = lateConfirmCompensation(order, now);
+	const expiresAt = addMonths(now, months) + comp.days * DAY_MS;
 	if (expiresAt === null) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	const picked = await assignDeviceToOrder(env, { orderId: order.id, deliveredAt: now, expiresAt });
 	if (!picked || !picked.ok) return { ok: false, reason: ASSIGN_REASONS[picked?.reason] || picked?.reason || "分配失败" };
@@ -304,6 +331,7 @@ async function autoAssignAfterPayment(env, kv, order) {
 		order.deviceTokenHash = device.tokenHash;
 		order.deliveredAt = now;
 		order.expiresAt = expiresAt;
+		applyLateConfirmCompensation(order, comp, now);
 		await kv.put("ord:" + order.id, JSON.stringify(order));
 		const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
 		history.push({ orderId: order.id, name: order.name || "", at: now });
