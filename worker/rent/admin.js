@@ -731,6 +731,38 @@ export async function handleRentAdmin(request, env) {
 			if (!result.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
 			return json({ ok: true, ...result, notice: NOTICE });
 		}
+		// 下面三个不对应具体订单，必须放在订单号守卫之前；
+		// 之前它们在守卫后面，导致后台「检查漂移 / 立即到期释放 / 同步 D1 台账」全被 400 挡死。
+		if (path === "drift") {
+			// 只读对账：把 KV 与 D1 的偏差摆出来，不自动"纠正"，避免误把有效订单的机器放跑。
+			if (me.role !== "admin") return fail("只有 admin 能查看对账结果", 403);
+			const drift = await auditDrift(env);
+			if (!drift.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
+			return json({ ok: true, ...drift, notice: NOTICE });
+		}
+		if (path === "expiry-release") {
+			// 手动触发一次到期释放：cron 每 4 小时一次，这里让管理员立刻核对结果。
+			// 条件与 cron 完全一致（D1 候选 + KV 复核 + 24 小时宽限期），手动点不会放宽。
+			if (me.role !== "admin") return fail("只有 admin 能触发到期释放", 403);
+			const result = await releaseExpiredRentals(env);
+			if (!result.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
+			return json({ ok: true, ...result, notice: NOTICE });
+		}
+		if (path === "sync-devices-d1") {
+			// 把 KV 设备台账镜像进 D1。只写 D1，不改 KV、不改订单。
+			if (me.role !== "admin") return fail("只有 admin 能同步 D1 台账", 403);
+			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.d1sync");
+			const mappings = await list(kv, "dev:", "http.rent.admin.devices.d1sync");
+			const mapById = new Map(mappings.filter((r) => r.key.slice(4) !== "index").map((r) => [r.key.slice(4), r.value]));
+			const entries = inventory.map((r) => ({
+				deviceId: r.key.slice("rent:inventory:".length),
+				inventory: r.value,
+				mapping: mapById.get(r.key.slice("rent:inventory:".length)) || {},
+			}));
+			const result = await syncDeviceLedger(env, entries);
+			if (!result) return fail("这台环境没有绑定 D1", 503);
+			return json({ ok: true, ...result, notice: NOTICE });
+		}
 		const id = body.id;
 		if (!idOk(id)) return fail("缺少有效订单号");
 		const order = await read(kv, "ord:" + id);
@@ -1040,35 +1072,6 @@ export async function handleRentAdmin(request, env) {
 			// 续期后把 D1 的到期时间一起改掉：否则到期释放那一轮会先把这单挑出来，再靠 KV 纠正，白跑一趟
 			await updateOrderExpiry(env, id, expiresAt).catch(() => null);
 			return json({ ok: true, order: safeOrder(order), duplicate: false, notice: NOTICE });
-		} else if (path === "drift") {
-			// 只读对账：把 KV 与 D1 的偏差摆出来，不自动"纠正"，避免误把有效订单的机器放跑。
-			if (me.role !== "admin") return fail("只有 admin 能查看对账结果", 403);
-			const drift = await auditDrift(env);
-			if (!drift.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
-			return json({ ok: true, ...drift, notice: NOTICE });
-
-		} else if (path === "expiry-release") {
-			// 手动触发一次到期释放：cron 每 4 小时一次，这里让管理员立刻核对结果。
-			// 条件与 cron 完全一致（D1 候选 + KV 复核 + 24 小时宽限期），手动点不会放宽。
-			if (me.role !== "admin") return fail("只有 admin 能触发到期释放", 403);
-			const result = await releaseExpiredRentals(env);
-			if (!result.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
-			return json({ ok: true, ...result, notice: NOTICE });
-		} else if (path === "sync-devices-d1") {
-			// 把 KV 设备台账镜像进 D1。只写 D1，不改 KV、不改订单。
-			// 不跑这一步时 D1 的 devices 是空的，下单认领永远抢不到机器，所有新单都会变成预定单。
-			if (me.role !== "admin") return fail("只有 admin 能同步 D1 台账", 403);
-			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.d1sync");
-			const mappings = await list(kv, "dev:", "http.rent.admin.devices.d1sync");
-			const mapById = new Map(mappings.filter((r) => r.key.slice(4) !== "index").map((r) => [r.key.slice(4), r.value]));
-			const entries = inventory.map((r) => ({
-				deviceId: r.key.slice("rent:inventory:".length),
-				inventory: r.value,
-				mapping: mapById.get(r.key.slice("rent:inventory:".length)) || {},
-			}));
-			const result = await syncDeviceLedger(env, entries);
-			if (!result) return fail("这台环境没有绑定 D1", 503);
-			return json({ ok: true, ...result, notice: NOTICE });
 		} else return fail("接口不存在", 404);
 		return json({ ok: true, order: safeOrder(order), notice: NOTICE });
 	} catch { return fail("服务暂不可用，请人工核对写入结果后再重试", 503); }
