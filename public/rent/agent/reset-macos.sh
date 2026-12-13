@@ -51,6 +51,8 @@ HOME_RAW="${HOME:-}"
 HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
+# 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
+RESET_VERSION="reset-2026-12-13"
 EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
@@ -166,14 +168,14 @@ json_shared_skipped() {
 emit_result() {
 	local passed="$1" reason="$2"
 	EMITTED=1
-	printf '{"passed":%s,"items":%s,"blocked":%s,"sharedSkipped":%s,"recreated":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_shared_skipped)" "$(json_recreated)" "$(json_escape "$reason")"
+	printf '{"passed":%s,"items":%s,"blocked":%s,"sharedSkipped":%s,"recreated":%s,"scriptVersion":"%s","reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_shared_skipped)" "$(json_recreated)" "$RESET_VERSION" "$(json_escape "$reason")"
 }
 
 # 兜底：任何意外退出都要保证 stdout 最后一行是合法 JSON。
 on_exit() {
 	if [ "${EMITTED:-0}" -eq 0 ]; then
 		EMITTED=1
-		printf '{"passed":false,"items":[],"reason":"脚本异常终止"}\n'
+		printf '{"passed":false,"items":[],"scriptVersion":"%s","reason":"脚本异常终止"}\n' "$RESET_VERSION"
 	fi
 }
 trap on_exit EXIT
@@ -690,7 +692,9 @@ main() {
 	local arg
 	for arg in "$@"; do
 		case "$arg" in
-			"" | --dry-run) MODE="dry-run" ;;
+			"" | --dry-run) MODE="dry-run"
+# 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
+RESET_VERSION="reset-2026-12-13" ;;
 			--apply) MODE="apply" ;;
 			--allow-blocked) ALLOW_BLOCKED=1 ;;
 			--inspect) MODE="inspect" ;;
