@@ -79,6 +79,51 @@
 | 需要交付给下一位租客时，交付前强制清空数据 | 重置闸门 `resetRequiredAt` + `rst:<设备>` |
 | 数据清空后无法恢复 | `reset-macos.sh` 只删登录态/会话/凭据/历史，不动 `src/` 等业务文件，且默认 `--dry-run` |
 
+---
+
+## 5.5 自动化巡检与通知（谁在替你盯着）
+
+后台那两个按钮 + 几条 cron，就是「不用一直盯着也出事会被叫醒」的那套东西。
+
+**后台两个只读按钮（`/rent/admin/`）**
+
+| 按钮 | 接口 | 回答什么 |
+|---|---|---|
+| 现在能不能接单 | `POST /api/admin/rent/preflight` | 可用机器几台 / 这些机器心跳是否新鲜 / 有没有卡住的交付 / 有没有「已到账但没机器」/ UU 登录态只能人工确认 |
+| 检查漂移 | `POST /api/admin/rent/drift` | KV 与 D1 的 8 类不一致（只报告，不自动改） |
+
+**cron 分工（`worker/index.js` `scheduled`）**
+
+| 频率 | 任务 | 说明 |
+|---|---|---|
+| 每 15 分钟 | 告警升级 `escalateAlerts` | P1 超过 30 分钟没人确认就升级 |
+| 每 15 分钟 | 机器掉线巡夜 `watchOfflineDevices` | **有单或有待交付**的机器超过 30 分钟没心跳 → P2 告警，每台每天一次；空闲机掉线不打扰 |
+| 每 4 小时 | 客户到期提醒 `notifyExpiringOrders` | 7 / 3 / 1 天各一封，按订单去重 |
+| 每 4 小时 | 到期回收 `releaseExpiredRentals` | 过 24 小时宽限期 → 释放设备、作废远程凭据、标待清理 |
+| 每 4 小时 | 收款待确认提醒 `notifyUnconfirmedPayments` | 客户说付了、等满 10 小时还没确认 → 汇总提醒（超 12 小时的点名） |
+| 每 4 小时 | 催款 `notifyPendingOrders` | 下单超 24 小时没付款 → 汇总提醒 |
+| 每 4 小时 | 排队清理 `pruneQueue` | 订单已不存在 / 已到账 / 躺过 7 天的预定单移出队列 |
+| 每天 0 点（UTC） | 快照 + 漂移对账 | 快照留档；漂移只写日志告警 |
+
+**告警走到哪**：`alert.js` 的邮件通道收件人是 `env.ALERT_EMAIL || OWNER_EMAIL`（`notify.js` 里的运维邮箱）。
+线上只配了 `RESEND_API_KEY`，所以**兜底给运维本人**——以前没配 `ALERT_EMAIL` 时所有告警都是静默的，已修。
+
+**状态字段速查（订单上）**
+
+| 字段 | 含义 |
+|---|---|
+| `deliveryState` / `deliveryId` | 交付走到哪一步（`pending` / `done` / 失败重试） |
+| `resetRequiredAt` + `rst:<设备>` | 重置闸门：设备必须在这之后、用同一个交付号跑过重置 |
+| `resetPending` / `resetPendingReason` | 租期结束（到期 / 退租 / 退款）后待清理；下次交付成功时自动收掉 |
+| `credentialsRevokedAt` | 远程凭据作废时间（到期回收、退款、客户退租都会写） |
+| `compensation` / `lateConfirmDays` / `refundEligibleAt` | 12 小时补偿与 24 小时退款资格 |
+| `finishedAt` / `finishedBy` | 客户自助「我用完了」 |
+
+**定金台账（`deposit:<订单号>`）**
+
+`pending_review`（客户传了截图，待人工核对）→ `confirmed`（人工已核对金额）→
+`applied`（整单确认到账，自动抵扣）/ `refunded`（客户不租了，人工先在收款账户退钱，再在这里记账）。
+已抵扣的不能再标退还；重复操作幂等。定金退还**只记账不转账**。
 > 注意：重置脚本默认**不删**租客主目录下的 `Documents / Downloads / Desktop / Movies / Music / Pictures`。
 > 要连文件一起清，需要显式加 `--wipe-user-data`，或在 `~/.rent-agent/rent-agent.env` 里写 `RESET_WIPE_USER_DATA=1`。
 > 这是有意的默认值：机器可能自己也在用，默认开等于默认删真实数据。明细见 `scripts/rent-agent/README.md`。
@@ -121,6 +166,8 @@ curl.exe -sS --noproxy '*' -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" 
 ## 8. 交付前 checklist（给操作的人）
 
 一笔订单从「客户说付了」到「客户拿到 UU 验证码」，操作上只做这几步：
+
+0. **先点「现在能不能接单」**：它会直说缺哪一项（没有已验收就绪的机器 / 机器心跳太旧 / 有卡住的交付 / 已到账没机器）
 
 1. **核对到账**：后台订单卡片点「确认收款」（定金、全款截图分开看；个人收款码没有回调，只能人看）
    - 到账后系统会自动分配机器 + 发起交付，不需要再点别的
