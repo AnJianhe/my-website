@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { handleRentAdmin } from "./admin.js";
+import { handleRentApi } from "./index.js";
+import { createHash } from "node:crypto";
+
+const sha256 = (value) => createHash("sha256").update(String(value)).digest("hex");
 import { lateConfirmCompensation, paidEvidenceAt, DAY_MS } from "./late-confirm.js";
 
 const SCHEMA = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
@@ -69,7 +73,7 @@ function makeEnv(orderExtra = {}) {
 			return { keys: keys.slice(start, end).map((name) => ({ name })), list_complete: end === keys.length, cursor: String(end) };
 		},
 	};
-	return { env: { STATS: kv, RENT_DB: makeD1() }, kv };
+	return { env: { KV: kv, STATS: kv, RENT_DB: makeD1(), RESEND_API_KEY: "test" }, kv };
 }
 
 
@@ -92,6 +96,14 @@ test("付款证据时间取最早的那个时间戳", () => {
 	assert.equal(paidEvidenceAt({ paidClaimedAt: now - 3 * HOUR, receiptAt: now - 5 * HOUR }), now - 5 * HOUR);
 	assert.equal(paidEvidenceAt({ paidClaimedAt: 0, receiptAt: now - 5 * HOUR }), now - 5 * HOUR);
 	assert.equal(paidEvidenceAt({}), 0, "没有任何证据就是 0，不能瞎补");
+});
+
+test("只上传了全款截图没点「我已付款」，也要算证据", () => {
+	const now = 1_800_000_000_000;
+	assert.equal(paidEvidenceAt({ fullReceiptAt: now - 2 * HOUR }), now - 2 * HOUR);
+	assert.equal(paidEvidenceAt({ fullReceiptAt: now - 2 * HOUR, paidClaimedAt: now - 14 * HOUR }), now - 14 * HOUR);
+	const result = lateConfirmCompensation({ fullReceiptAt: now - 13 * HOUR }, now);
+	assert.equal(result.days, 1, "只传了截图、超 12 小时确认的也要补天");
 });
 
 test("12 小时内确认：不补天", () => {
@@ -159,4 +171,27 @@ test("超 24 小时确认：除了补天，还要标出退款资格给后台看"
 	const order = JSON.parse(kv.data.get("ord:" + ORDER));
 	assert.equal(order.compensation.days, 1);
 	assert.ok(order.refundEligibleAt > 0, "超过 24 小时要标退款资格");
+});
+
+test("上传全款截图会记下 fullReceiptAt（12 小时规则要用的证据）", async () => {
+	const { env, kv } = makeEnv({ status: "reserved" });
+	const ticket = "e".repeat(32);
+	kv.data.set("tkt-v2:" + ORDER, JSON.stringify({
+		hash: sha256(ticket),
+		emailHash: sha256("buyer@example.test"),
+		exp: Date.now() + 600000,
+	}));
+	const res = await handleRentApi(new Request("https://x.test/rent/api/receipt", {
+		method: "POST",
+		headers: { "content-type": "application/json", origin: "https://x.test" },
+		body: JSON.stringify({
+			stage: "full", orderNo: ORDER, ticket,
+			dataUrl: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
+		}),
+	}), env);
+	const body = await res.json();
+	assert.equal(res.status, 200, JSON.stringify(body));
+	const order = JSON.parse(kv.data.get("ord:" + ORDER));
+	assert.ok(order.fullReceiptAt > 0, "要记下客户声称付全款的时间");
+	assert.equal(order.status, "reserved", "收图不改订单状态");
 });

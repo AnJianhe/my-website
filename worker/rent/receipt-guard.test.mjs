@@ -71,6 +71,11 @@ test("全款截图只接受有效且绑定当前邮箱的 v2 票据，不改变�
  kv.data.set("tkt-v2:"+ORDER,JSON.stringify(expired));
  assert.equal((await post("/receipt",body,{KV:kv})).status,200);
  assert.equal(JSON.parse(kv.data.get("rcpt:"+ORDER)).dataUrl,body.dataUrl);
- assert.equal(kv.data.get("ord:"+ORDER),ord); assert.equal(kv.data.get("deposit:"+ORDER),dep); assert.equal(kv.data.get("deposit-receipt:existing"),"original");
+ // 收图只允许记一个「客户声称已付全款」的时间戳（12/24 小时补偿规则的证据），
+ // 订单状态、金额、邮箱、定金台账一律不动。
+ const after = JSON.parse(kv.data.get("ord:"+ORDER));
+ assert.ok(after.fullReceiptAt > 0, "要记下客户声称付全款的时间");
+ assert.deepEqual({...after, fullReceiptAt: 0}, {...order, fullReceiptAt: 0});
+ assert.equal(kv.data.get("deposit:"+ORDER),dep); assert.equal(kv.data.get("deposit-receipt:existing"),"original");
  assert.equal((await post("/receipt",body,{KV:kv})).status,409);
 });
