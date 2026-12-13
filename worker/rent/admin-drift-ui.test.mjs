@@ -10,7 +10,7 @@ const DRIFT = readFileSync(new URL("./drift.js", import.meta.url), "utf8");
 test("后台有「检查漂移」入口，并且真的调 drift 接口", () => {
 	assert.match(PAGE, /id="rent-drift-check"/);
 	assert.match(PAGE, /id="rent-drift"/);
-	assert.match(PAGE, /await api\('drift'\)/);
+	assert.match(PAGE, /await api\('drift', \{\}\)/, 'drift 是 POST 接口，必须带 body');
 	assert.match(PAGE, /function renderDrift\(result\)/);
 });
 
@@ -50,5 +50,7 @@ test("页面用到的字段名和 drift.js 的返回一致（防止改名后静�
 test("对账只报告不自动改：页面不提供任何写入动作", () => {
 	// 按钮只调 GET 类接口（api('drift') 不带 body），不出现 drift 相关的写操作
 	assert.doesNotMatch(PAGE, /api\('drift-fix'\)/);
-	assert.doesNotMatch(PAGE, /api\('drift'[^)]*,\s*\{/);
+	// 带空 body 只是为了走 POST；对账接口本身只读（服务端不写任何一边）
+	assert.match(PAGE, /await api\('drift', \{\}\)/);
+	assert.doesNotMatch(PAGE, /api\('drift', \s*\{[^}]/);
 });

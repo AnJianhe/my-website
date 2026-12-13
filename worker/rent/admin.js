@@ -9,6 +9,7 @@ import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
 import { assignDeviceToOrder, forgetOrder, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
 import { auditDrift } from "./drift.js";
+import { preflight } from "./preflight.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
@@ -708,6 +709,13 @@ export async function handleRentAdmin(request, env) {
 			await kv.put(key, JSON.stringify(rec));
 			return json({ ok: true, device: { ...rec, status: "unknown" }, notice: NOTICE });
 		}
+		// 接单预检（只读）：现在能不能接单 —— 可用机器 / 在线 / 待交付 / 已到账没机器 / UU 登录态提示。
+		// 放在订单号守卫之前：它不对应任何一单。
+		if (path === "preflight") {
+			const result = await preflight(env);
+			if (!result.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
+			return json({ ok: true, ...result, notice: NOTICE });
+		}
 		const id = body.id;
 		if (!idOk(id)) return fail("缺少有效订单号");
 		const order = await read(kv, "ord:" + id);
@@ -1019,6 +1027,7 @@ export async function handleRentAdmin(request, env) {
 			const drift = await auditDrift(env);
 			if (!drift.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
 			return json({ ok: true, ...drift, notice: NOTICE });
+
 		} else if (path === "expiry-release") {
 			// 手动触发一次到期释放：cron 每 4 小时一次，这里让管理员立刻核对结果。
 			// 条件与 cron 完全一致（D1 候选 + KV 复核 + 24 小时宽限期），手动点不会放宽。
