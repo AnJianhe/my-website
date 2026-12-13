@@ -166,9 +166,16 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 	const order = await readRecord(kv, ORDER_PREFIX + record.orderId);
 	if (!order || order.id !== record.orderId) return fail("找不到对应订单", 404);
 	if (order.deviceId !== deviceId) return fail("设备归属校验失败", 409);
-	// 终态闸门：退款、取消、已释放（到期）的单绝不能再完成交付——否则客户既拿到退款又拿到验证码。
+	// 终态闸门：退款、取消、到期/退租释放的单绝不能再完成交付——否则客户既拿到退款又拿到验证码。
+	// 以前只看 releasedAt 一个字段，这个字段被两件事共用：到期释放（真终态）和未付款滞留释放
+	// （只是把设备收回去，订单还活着，客户随时可以再付款）。结果「滞留释放 → 客户付款 → 交付」
+	// 被永久 409，客户永远收不到凭据。
+	// 现在按真正的终态字段判断：status / credentialsRevokedAt / refundedAt / finishedAt；
+	// releasedAt 只有在不是滞留释放（没有 holdReleasedAt）时才算终态。
+	const terminated = !!(order.credentialsRevokedAt || order.refundedAt || order.finishedAt);
 	if (order.status !== "paid") return fail("订单状态不允许交付（可能已退款或已取消）", 409);
-	if (order.releasedAt) return fail("这单已经释放（到期或已退款），不能交付", 409);
+	if (terminated) return fail("这单已终结（退款、退租或租期结束），不能交付", 409);
+	if (order.releasedAt && !order.holdReleasedAt) return fail("这单已经释放（到期或已退款），不能交付", 409);
 
 	if (record.state === "done") {
 		// 幂等分支：只有内容完全一致才算重复成功
