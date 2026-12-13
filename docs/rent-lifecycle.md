@@ -79,6 +79,10 @@
 | 需要交付给下一位租客时，交付前强制清空数据 | 重置闸门 `resetRequiredAt` + `rst:<设备>` |
 | 数据清空后无法恢复 | `reset-macos.sh` 只删登录态/会话/凭据/历史，不动 `src/` 等业务文件，且默认 `--dry-run` |
 
+> 注意：重置脚本默认**不删**租客主目录下的 `Documents / Downloads / Desktop / Movies / Music / Pictures`。
+> 要连文件一起清，需要显式加 `--wipe-user-data`，或在 `~/.rent-agent/rent-agent.env` 里写 `RESET_WIPE_USER_DATA=1`。
+> 这是有意的默认值：机器可能自己也在用，默认开等于默认删真实数据。明细见 `scripts/rent-agent/README.md`。
+
 ---
 
 ## 6. 自己怎么验一遍
