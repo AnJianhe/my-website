@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { syncDeviceLedger } from "./d1-store.js";
+import { assignDeviceToOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
@@ -212,6 +212,64 @@ async function readFunnel(kv) {
 			approximate: true,
 		},
 	};
+}
+
+/**
+ * 确认到账后的自动分配。
+ *
+ * 顺序是「D1 先原子占设备 → 再写 KV 台账 → 再发起交付」，每一步失败都要把上一步还回去：
+ *   · D1 没抢到 → 直接退回人工，KV 一点没动；
+ *   · 设备没有 token（还没下发） → 释放 D1 占用；
+ *   · KV 写失败 → 释放 D1 占用并把订单恢复成未分配。
+ * 宁可退回人工，也不要出现「机器被占着、订单却没有设备号」这种两边都不认的状态。
+ */
+const ASSIGN_REASONS = {
+	no_d1: "D1 未绑定",
+	no_ready_device: "没有 ready 且空闲的设备",
+	device_unavailable: "指定设备当前不可分配",
+	device_without_token: "设备还没有下发 token",
+	kv_write_failed: "台账写入失败",
+	bad_expiry: "订单租期无效，算不出到期时间",
+};
+
+async function autoAssignAfterPayment(env, kv, order) {
+	if (order.isTest === true) return { ok: false, reason: "测试单不参与自动分配" };
+	if (order.deviceId) return { ok: false, reason: "这单已经绑定过设备" };
+	const months = Number(order.months);
+	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
+	const now = Date.now();
+	const expiresAt = addMonths(now, months);
+	if (expiresAt === null) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
+	const picked = await assignDeviceToOrder(env, { orderId: order.id, deliveredAt: now, expiresAt });
+	if (!picked || !picked.ok) return { ok: false, reason: ASSIGN_REASONS[picked?.reason] || picked?.reason || "分配失败" };
+	const deviceId = picked.deviceId;
+	const device = await read(kv, "dev:" + deviceId);
+	if (!device || typeof device !== "object" || !device.tokenHash) {
+		await releaseDevice(env, order.id).catch(() => null);
+		return { ok: false, reason: ASSIGN_REASONS.device_without_token };
+	}
+	try {
+		order.deviceId = deviceId;
+		order.deviceTokenHash = device.tokenHash;
+		order.deliveredAt = now;
+		order.expiresAt = expiresAt;
+		await kv.put("ord:" + order.id, JSON.stringify(order));
+		const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
+		history.push({ orderId: order.id, name: order.name || "", at: now });
+		await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId: order.id, claimedAt: now, assignments: history }));
+		await rememberDevice(kv, deviceId);
+	} catch {
+		await releaseDevice(env, order.id).catch(() => null);
+		order.deviceId = "";
+		order.deviceTokenHash = "";
+		order.deliveredAt = 0;
+		order.expiresAt = 0;
+		try { await kv.put("ord:" + order.id, JSON.stringify(order)); } catch { /* 留给人工核对 */ }
+		return { ok: false, reason: ASSIGN_REASONS.kv_write_failed };
+	}
+	let deliveryStarted = false;
+	try { deliveryStarted = (await startDelivery(kv, order.id)).ok === true; } catch { deliveryStarted = false; }
+	return { ok: true, deviceId, deliveryStarted };
 }
 
 export async function handleRentAdmin(request, env) {
@@ -720,9 +778,21 @@ export async function handleRentAdmin(request, env) {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			if (body.status === "paid") {
-				// KV 不提供强一致的原子绑定；确认到账不自动分配设备或发起交付。
+				// 到账后在 D1 事务里原子分配一台机器，再发起交付；分配不了就退回人工，绝不半占着设备。
+				const assigned = await autoAssignAfterPayment(env, kv, order);
 				await sendCustomerStatus(env, order, "paid");
-				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，设备分配和交付待人工处理。", notice: NOTICE });
+				if (assigned.ok) {
+					return json({
+						ok: true, order: safeOrder(order), autoDelivered: true,
+						deliveryStarted: assigned.deliveryStarted, deviceId: assigned.deviceId,
+						manualActionRequired: !assigned.deliveryStarted,
+						message: assigned.deliveryStarted
+							? "已确认到账，已分配 " + assigned.deviceId + " 并发起交付。"
+							: "已确认到账，已分配 " + assigned.deviceId + "，但交付任务没发起成功，请点「发起交付」重试。",
+						notice: NOTICE,
+					});
+				}
+				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
 			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);

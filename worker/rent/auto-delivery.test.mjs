@@ -45,7 +45,7 @@ function seedPaidPendingOrder(kv) {
 	kv.data.set("dev:" + DEVICE, JSON.stringify({ tokenHash: "fixed-hash", orderId: "" }));
 }
 
-test("确认到账：记录付款但不自动分配或发起交付", async (t) => {
+test("确认到账：没有 D1 时只记录付款，退回人工分配", async (t) => {
 	t.mock.method(console, "log", () => {});
 	const mails = [];
 	t.mock.method(globalThis, "fetch", async (_url, init) => { mails.push(JSON.parse(init.body)); return new Response("{}", { status: 200 }); });
@@ -56,7 +56,8 @@ test("确认到账：记录付款但不自动分配或发起交付", async (t) =
 	const body = await res.json();
 	assert.equal(res.status, 200, JSON.stringify(body));
 	assert.equal(body.manualActionRequired, true);
-	assert.match(body.message, /待人工处理/);
+	assert.match(body.message, /D1 未绑定/);
+	assert.match(body.message, /人工处理/);
 	assert.equal(body.autoDelivered, false);
 	assert.equal(body.deliveryStarted, false);
 	const order = JSON.parse(e.KV.data.get("ord:" + ORDER));

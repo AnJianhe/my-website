@@ -1563,8 +1563,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const order = orders.find((o) => o.id === id);
             if (!order) return;
             if (!confirm('确认订单 ' + id + ' 已收到 ¥' + Number(order.amount || 0).toLocaleString('zh-CN') + '？请先在收款账户核实。')) return;
-            await api('paid', { id, status: 'paid' });
-            toast('已确认到账：' + id, 'ok');
+            const result = await api('paid', { id, status: 'paid' });
+            if (result && result.autoDelivered && result.deliveryStarted) toast('已确认到账，分配 ' + result.deviceId + ' 并已发起交付', 'ok');
+            else if (result && result.autoDelivered) toast('已确认到账，分配 ' + result.deviceId + '，请手动发起交付', 'warn');
+            else toast((result && result.message) || '已确认到账，需人工分配设备', 'warn');
             const row = document.querySelector('button[data-unpaid-pay="' + id + '"]');
             const line = row && row.closest('div');
             if (line) line.remove();
@@ -2846,8 +2848,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 toast('操作完成', 'ok');
                 await load();
-                if (path === 'paid' && result && result.deliveryStarted) {
-                    status.textContent = '已确认到账并自动发起交付。Mac 会在下次心跳（≤5 分钟）刷新验证码并给客户发邮件。';
+                if (path === 'paid' && result) {
+                    if (result.autoDelivered && result.deliveryStarted) {
+                        status.textContent = '已确认到账，已自动分配 ' + result.deviceId + ' 并发起交付。Mac 会在下次心跳（≤5 分钟）刷新验证码并给客户发邮件。';
+                        toast('已分配 ' + result.deviceId + '，交付已发起', 'ok');
+                    } else if (result.autoDelivered) {
+                        status.textContent = '已确认到账并分配 ' + result.deviceId + '，但交付没发起成功，请点「发起交付」重试。';
+                        toast('已分配 ' + result.deviceId + '，交付未发起', 'warn');
+                    } else {
+                        status.textContent = result.message || '已记录到账，设备需人工分配。';
+                        toast(result.message || '已记录到账，需人工分配设备', 'warn');
+                    }
                 }
                 if (path === 'delivery-start') {
                     status.textContent = '已发起交付。Mac 代理会在下次心跳（最多 5 分钟）刷新验证码并给客户发邮件；状态变「已交付」后凭据会显示在订单卡片里。';
