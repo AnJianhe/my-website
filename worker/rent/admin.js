@@ -666,17 +666,56 @@ export async function handleRentAdmin(request, env) {
 			order.archived = body.archived !== false;
 			order.archivedAt = order.archived ? Date.now() : 0;
 			await save();
-		} else if (path === "mark-test" || path === "delete-test") {
-			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可标记或删除", 409);
-			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt || (await list(kv, "dev:", "http.rent.admin.order-test")).some((r) => r.value === id || (r.value && typeof r.value === "object" && r.value.orderId === id))) return fail("已绑定或交付设备的订单禁止标记或删除", 409);
-			if (path === "mark-test") {
+			} else if (path === "mark-test") {
+				// 只打标记、不动任何业务数据；已付款/已交付的单也能标记，
+				// 之后要么归档，要么走「清理测试单」并留下审计快照。
 				if (body.isTest !== true && body.isTest !== false) return fail("请明确指定测试标记");
-				order.isTest = body.isTest; await save();
-			} else {
+				order.isTest = body.isTest;
+				order.isTestAt = body.isTest === true ? Date.now() : 0;
+				order.isTestBy = body.isTest === true ? (me.name || me.email || "admin") : "";
+				await save();
+			} else if (path === "delete-test") {
+				// 老接口：只允许删「从没付过款、没绑过设备」的单，保持原样。
+				if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可删除；已付款测试单请用「清理测试单」", 409);
+				if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt) return fail("已绑定或交付设备的订单禁止删除", 409);
 				if (order.isTest !== true || body.confirmOrderId !== id) return fail("只允许删除明确标记的测试订单，且须确认订单号", 409);
-				await kv.delete("ord:" + id); return json({ ok: true, notice: NOTICE });
-			}
-		} else if (path === "paid") {
+				await kv.delete("ord:" + id);
+				return json({ ok: true, notice: NOTICE });
+			} else if (path === "purge-test") {
+				// 清理已付款/已交付的测试单：先留审计快照，再按顺序收拾引用。
+				// 只清「订单」这一侧，不重置任何设备 token，也不动真实客户数据。
+				if (order.isTest !== true) return fail("只能清理明确标记为测试的订单", 409);
+				if (body.confirmOrderId !== id) return fail("请原样输入订单号确认", 409);
+				const at = Date.now();
+				const deviceId = typeof order.deviceId === "string" ? order.deviceId : "";
+				// 审计：整单快照留 1 年，事后能查清删了什么
+				await kv.put("del:" + id + ":" + at, JSON.stringify({ order, deviceId, at, by: me.name || me.email || "admin" }), { expirationTtl: 365 * 24 * 3600 });
+				const removed = [];
+				if (deviceId) {
+					if (deviceOk(deviceId)) {
+						const dly = await read(kv, "dly:" + deviceId);
+						if (dly && dly.orderId === id) { await kv.delete("dly:" + deviceId); removed.push("dly:" + deviceId); }
+						const dev = await read(kv, "dev:" + deviceId);
+						if (dev && typeof dev === "object" && dev.orderId === id) {
+							// 保留 tokenHash 与 assignments 历史，只把占用释放掉
+							await kv.put("dev:" + deviceId, JSON.stringify({ ...dev, orderId: "", claimedAt: 0 }));
+							removed.push("dev:" + deviceId + ".orderId");
+						}
+					}
+				}
+				// 定金：先取出凭证引用，再删记录和截图
+				const dep = await read(kv, "deposit:" + id);
+				if (dep) {
+					if (dep.receiptRef) {
+						const rkey = "deposit-receipt:" + dep.receiptRef;
+						if (await read(kv, rkey)) { await kv.delete(rkey); removed.push(rkey); }
+					}
+					await kv.delete("deposit:" + id);
+					removed.push("deposit:" + id);
+				}
+				await kv.delete("ord:" + id);
+				return json({ ok: true, id, deviceId, removed, auditKey: "del:" + id + ":" + at, notice: NOTICE });
+			} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			if (body.status === "paid") {

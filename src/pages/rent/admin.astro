@@ -1355,6 +1355,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             actions.push('<button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>');
             if (o.isTest === true) {
                 actions.push('<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>');
+                actions.push('<button type="button" data-action="purge-test" data-id="' + escape(o.id) + '">清理测试单（含已付款）</button>');
             } else {
                 actions.push('<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>');
             }
@@ -2647,6 +2648,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } else if (button.dataset.action === 'mark-test') {
                 if (!confirm('确认订单 ' + id + ' 是测试单？标记后才可删除。')) return;
                 path = 'mark-test'; body = {id, isTest:true};
+            } else if (button.dataset.action === 'purge-test') {
+                if (!order || order.isTest !== true) return;
+                const typed = prompt('清理订单 ' + id + '：会先写一条保留 1 年的审计快照，然后删除订单、释放设备占用、删掉交付待办和定金记录（不重置设备 token）。\n\n请原样输入订单号确认：', '');
+                if (typed === null) return;
+                if (typed.trim() !== id) { status.textContent = '订单号不一致，已取消。'; toast('订单号不一致，已取消', 'warn'); return; }
+                path = 'purge-test'; body = {id, confirmOrderId:id};
             } else if (button.dataset.action === 'delete') {
                 if (!order || order.isTest !== true || !confirm('确定删除测试单 ' + id + '？此操作不可撤销。')) return;
                 path = 'delete-test'; body = {id, confirmOrderId:id};
@@ -2851,6 +2858,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     status.textContent = '订单邮箱已保存，未发送邮件。请刷新并核对邮箱。';
                 }
                 if (path === 'mark-test') alert('已标记为测试单：' + id);
+                if (path === 'purge-test') { status.textContent = '测试单已清理，审计快照已保存。'; toast('测试单已清理，审计快照已保存', 'ok'); }
             }
             catch (error) {
                 if (path === 'order-email') {
