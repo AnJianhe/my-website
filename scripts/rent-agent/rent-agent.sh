@@ -3,12 +3,13 @@
 #
 # 每 5 分钟做两件事：
 #   1. 上报运行指标（CPU/内存/磁盘/流量/连接数/进程名），服务器判断有没有异常使用；
-#   2. 心跳响应里带交付待办（delivery）时，刷新一次 UU 远程验证码并回传给服务器，
-#      由服务器落订单后发给客户。没有待办时只做第 1 件事，行为和以前完全一致。
+#   2. 心跳响应里带交付待办（delivery）时，先做客户隔离重置并上报结果，
+#      通过后才刷新一次 UU 远程验证码并回传给服务器，由服务器落订单后发给客户。
+#      没有待办时只做第 1 件事，行为和以前完全一致。
 #
 # 用法：
 #   ./rent-agent.sh            # 跑一次
-#   ./rent-agent.sh --dry-run  # 只打印指标 payload，不发请求、不碰 UU 凭据
+#   ./rent-agent.sh --dry-run  # 只打印指标 payload，不发请求、不跑重置、不碰 UU 凭据
 #
 # 环境变量（写在 rent-agent.env 里，权限 600）：
 #   RENT_DEVICE_ID    设备编号，例如 mini-01（必须和服务端设备台账一致）
@@ -16,14 +17,19 @@
 #   RENT_API_BASE     默认 https://mycathe.com
 #   UUYC_CLI          可选，uuyc-cli 路径，默认 /usr/local/bin/uuyc-cli
 #                     （只给非标准安装路径和隔离测试用，正常部署不需要设）
+#   RESET_SCRIPT      可选，客户隔离重置脚本路径，默认与本脚本同目录的
+#                     reset-macos.sh（只给隔离测试/特殊部署用）
 #
-# 依赖：curl、jq（brew install jq）；交付时需要 uuyc-cli（UU 远程自带）
+# 依赖：curl、jq（brew install jq）；交付时需要 uuyc-cli（UU 远程自带）；
+#       交付前需要同目录的 reset-macos.sh（bash 3.2 兼容，无需 jq/python）
 #
 # 安全边界（改脚本前先读 README）：
 #   · 协助 ID 和验证码只在本次进程内存和请求体里出现，绝不写日志、stderr、文件；
 #   · 凭据只经 stdin 交给 jq 和 curl，不出现在命令行参数里（ps 看不到）；
-#   · dry-run 不执行交付，也不读取任何 UU 凭据；
-#   · 找不到 uuyc-cli、CLI 失败、凭据无效都只记固定事件，不影响指标上报。
+#   · 重置结果上报/交付响应体一律不写日志，日志里只有固定事件名；
+#   · dry-run 在发心跳、跑重置、读任何 UU 凭据之前就退出；
+#   · 重置未通过/上报失败、找不到 uuyc-cli、CLI 失败、凭据无效都只记固定事件，
+#     只放弃本次交付，不影响指标上报的退出码。
 
 set -uo pipefail
 
@@ -39,8 +45,11 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 RENT_API_BASE="${RENT_API_BASE:-https://mycathe.com}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
-# 代理版本：服务端据此判断 Mac 上是不是已经换成能处理交付任务的新脚本（2 = 支持交付）
-AGENT_VERSION="2"
+RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
+# 代理版本：3 = 交付前必须先完成客户隔离重置并上报（reset-macos.sh）
+AGENT_VERSION="3"
+# 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
+RESET_SCRIPT_VERSION="reset-macos-1"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 die() { log "错误：$*"; exit 1; }
@@ -124,12 +133,77 @@ is_hex16() {
 }
 
 # ---------- 交付 ----------
-# 一次交付：assist id → reset-code（只调一次）→ 回传凭据（同一份凭据最多再试 2 次）。
+# 一次交付：客户隔离重置 → 上报重置结果 → assist id → reset-code（只调一次）
+#   → 回传凭据（同一份凭据最多再试 2 次）。
+# 重置未通过或重置结果上报失败时直接放弃本次交付：不碰 UU 凭据、不回传凭据。
 # 任何一步失败都只记固定事件；reset-code 之后失败才提示人工处理，绝不打印凭据。
 run_delivery() {
 	local delivery_id="$1"
-	local assist_json reset_json assist_id code
-	local device_esc assist_esc code_esc payload resp rc attempt ok
+	local reset_out reset_json reset_passed reset_reason reset_items
+	local reset_script_ok reset_resp reset_rc reset_ok reset_passed_json
+	local device_esc reason_esc payload
+	local assist_json reset_code_json assist_id code assist_esc code_esc
+	local attempt ok resp rc
+
+	# 0. 客户隔离重置：必须在碰 UU 凭据之前完成，并把结果上报给服务端。
+	reset_script_ok=1
+	if [[ ! -f "$RESET_SCRIPT" || ! -x "$RESET_SCRIPT" ]]; then
+		reset_script_ok=0
+		reset_json='{"passed":false,"items":[],"reason":"reset script missing"}'
+		log "交付：找不到客户隔离重置脚本，放弃本次交付"
+	else
+		# 只捕获 stdout；stderr 不合并进来，最后一行才是重置 JSON。
+		reset_out="$("$RESET_SCRIPT" --apply 2>/dev/null)"
+		reset_json="$(printf '%s\n' "$reset_out" | tail -n 1)"
+	fi
+
+	reset_passed="$(json_field "$reset_json" '.passed')"
+	reset_reason="$(json_field "$reset_json" '.reason')"
+	[[ -n "$reset_reason" ]] || reset_reason="reset result invalid"
+	reset_reason="${reset_reason:0:200}"
+	reset_items="$(printf '%s' "$reset_json" | jq -c '.items' 2>/dev/null)"
+	case "$reset_items" in
+		\[*) ;;
+		*) reset_items='[]' ;;
+	esac
+	case "$reset_passed" in
+		true) reset_passed_json='true' ;;
+		*) reset_passed_json='false' ;;
+	esac
+
+	# 上报重置结果。值只经 stdin 交给 jq 和 curl，命令行参数里只有设备号 / 交付编号；
+	# 请求体和响应都不写日志。
+	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
+	reason_esc="$(printf '%s' "$reset_reason" | json_string)"
+	if [[ -z "$device_esc" || -z "$reason_esc" ]]; then
+		log "交付：重置结果上报失败，放弃本次交付"
+		return 0
+	fi
+	payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"passed\":$reset_passed_json,\"items\":$reset_items,\"reason\":$reason_esc,\"agentVersion\":\"$AGENT_VERSION\",\"scriptVersion\":\"$RESET_SCRIPT_VERSION\"}"
+	reset_resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+		-X POST \
+		-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
+		-H "Content-Type: application/json" \
+		--data-binary @- \
+		"${RENT_API_BASE}/rent/api/device/reset" 2>/dev/null)"
+	reset_rc=$?
+	reset_ok=0
+	if [[ $reset_rc -eq 0 && -n "$reset_resp" ]] && printf '%s' "$reset_resp" | grep -q '"ok":true'; then
+		reset_ok=1
+	fi
+
+	if [[ $reset_ok -ne 1 ]]; then
+		log "交付：重置结果上报失败，放弃本次交付"
+		return 0
+	fi
+	if [[ "$reset_passed" != "true" ]]; then
+		# 脚本缺失对应的固定事件在上面已经记过，这里不重复。
+		if [[ $reset_script_ok -eq 1 ]]; then
+			log "交付：客户隔离重置未通过，放弃本次交付"
+		fi
+		return 0
+	fi
+	log "交付：客户隔离重置已通过，继续交付"
 
 	if [[ ! -x "$UUYC_CLI" ]]; then
 		log "交付：找不到可用的 uuyc-cli，跳过本次交付"
@@ -148,21 +222,20 @@ run_delivery() {
 	fi
 
 	# 2. 刷新验证码：只调一次，失败不重试（重试会不停刷新凭据）
-	if ! reset_json="$("$UUYC_CLI" assist reset-code --json 2>/dev/null)"; then
+	if ! reset_code_json="$("$UUYC_CLI" assist reset-code --json 2>/dev/null)"; then
 		log "交付：刷新验证码失败，跳过本次交付"
 		return 0
 	fi
-	code="$(json_field "$reset_json" '.data.code')"
+	code="$(json_field "$reset_code_json" '.data.code')"
 	if [[ -z "$code" || ${#code} -gt 64 ]]; then
 		log "交付：验证码无效，跳过本次交付"
 		return 0
 	fi
 
 	# 3. 回传凭据。值只经 stdin 进 jq、进 curl，命令行参数里只有设备号 / 交付编号。
-	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
 	assist_esc="$(printf '%s' "$assist_id" | json_string)"
 	code_esc="$(printf '%s' "$code" | json_string)"
-	if [[ -z "$device_esc" || -z "$assist_esc" || -z "$code_esc" ]]; then
+	if [[ -z "$assist_esc" || -z "$code_esc" ]]; then
 		log "交付：凭据编码失败，跳过本次交付"
 		return 0
 	fi

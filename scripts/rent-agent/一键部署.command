@@ -7,12 +7,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 DEST="$HOME/.rent-agent"
 PLIST="$HOME/Library/LaunchAgents/com.cathe.rentagent.plist"
 AGENT="$HERE/rent-agent.sh"
+RESET="$HERE/reset-macos.sh"
 
 fail() { printf '\n%s\n' "$1"; exit 1; }
 printf 'Mac mini 上报代理部署\n当前账户：%s\n安装目录：%s\n\n' "$(whoami)" "$DEST"
 printf '%s\n' '此脚本会采集并上报设备运行指标及进程名；收到后台交付待办时，会读取一次 UU 协助 ID 和验证码并回传服务器（用于发给租客），不读取屏幕、文件或剪贴板。'
+printf '%s\n' '交付前会运行同目录的 reset-macos.sh 清理该租客账户的用户级数据（部分隔离，默认 dry-run，只有交付时才真正清理；系统级残留不在范围内）。'
 printf '%s\n' '协助 ID 和验证码不会写进日志或文件。请先确认已告知使用者；设备 token 不要发到聊天或放在 U 盘。'
 [[ -f "$AGENT" ]] || fail '找不到同文件夹中的 rent-agent.sh。'
+[[ -f "$RESET" ]] || fail '找不到同文件夹中的 reset-macos.sh（交付前客户隔离重置需要它）。'
 command -v jq >/dev/null 2>&1 || fail '缺少 jq。请先安装 Homebrew 和 jq（brew install jq），然后重新运行。本脚本不会自动安装依赖。'
 command -v python3 >/dev/null 2>&1 || fail '缺少 python3（用于安全生成 launchd 配置），请安装后重试。'
 SERVICE="gui/$(id -u)/com.cathe.rentagent"
@@ -45,6 +48,8 @@ IFS= read -r ANSWER
 mkdir -m 700 "$DEST"
 cp "$AGENT" "$DEST/rent-agent.sh"
 chmod 700 "$DEST/rent-agent.sh"
+cp "$RESET" "$DEST/reset-macos.sh"
+chmod 700 "$DEST/reset-macos.sh"
 printf 'RENT_DEVICE_ID=%s\nRENT_DEVICE_TOKEN=%s\nRENT_API_BASE=https://mycathe.com\n' "$DEVICE_ID" "$DEVICE_TOKEN" > "$DEST/rent-agent.env"
 chmod 600 "$DEST/rent-agent.env"
 unset DEVICE_TOKEN

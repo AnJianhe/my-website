@@ -1,0 +1,545 @@
+#!/bin/bash
+# reset-macos.sh —— 交付前清理上一租客的「用户级」数据（默认 dry-run）
+#
+# 用途：在一台即将交给新租客的 Mac 上，用租客账户（默认 rent）运行一次，
+#   清理该账户下可枚举的用户级残留数据，**降低上一租客的数据残留**。
+#
+# 这不是、也不应被描述为「保证隔离 / 彻底清除」：
+#   · 只清理当前账户可枚举的用户级文件，不清理系统级残留（/Library、
+#     /Applications、系统日志、其他账户、系统级偏好等），不做整盘擦除，
+#     不碰 recovery 分区、SMC/NVRAM；
+#   · 不注销当前会话，不结束正在运行的浏览器/应用，也不重启/关机；
+#   · keychain 只删除条目、保留 ~/Library/Keychains 目录本身；删除是「部分」
+#     的：账户可能仍处于登录状态，登录态/keychain 可能被系统进程持有或部分
+#     恢复，不保证清干净；
+#   · 永久保留 ~/.rent-agent（代理脚本、配置 rent-agent.env、日志）和
+#     ~/Library/LaunchAgents/com.cathe.rentagent.plist，以及脚本自身目录；
+#   · /Users/Shared 只删除其直接子项（保留目录本身）。其中 macOS 管理的
+#     「SC Info」是 App Store 元数据、不属于租客数据，跳过不删；
+#   · 默认 dry-run：只打印计划，不删除、不移动任何文件；
+#   · 仅支持 macOS；非 Darwin 一律拒绝，--apply 不执行任何删除。
+#
+# 用法：
+#   ./reset-macos.sh            # dry-run：打印计划，退出 0
+#   ./reset-macos.sh --apply    # 真正清理；先做安全检查，任一失败即不删除、非零退出
+#   ./reset-macos.sh --dry-run  # 同上 dry-run
+#
+# 环境变量：
+#   RESET_TARGET_USER  期望的租客账户名，默认 rent（仅 --apply 校验）
+#
+# 输出：stdout 最后一行永远是单行 JSON：
+#   {"passed":bool,"items":[...],"reason":"..."}
+# items 是已清理（--apply）或计划清理（dry-run）的纯文本路径，最多 48 条，
+# 超出时追加一条「其余 N 项省略」；不含任何凭据、token 或 rent-agent.env 内容。
+# 依赖：只用 macOS 自带的 bash + coreutils，不需要 jq / python / node。
+#
+# 安全边界：
+#   · 只删「校验过的租客主目录内的白名单路径」或「/Users/Shared 的直接子项」；
+#   · 永远不删主目录本身、/Users/Shared 本身，不跟随符号链接（删链接本身，
+#     绝不删链接指向的目标），rm -rf 不带尾部斜杠；
+#   · 每项删除前用 cd -P 校验父目录的真实路径仍在租客主目录（或 /Users/Shared）内；
+#   · 不调用 kill / killall / taskkill / sudo / launchctl bootout / shutdown /
+#     reboot / logout，不重启、不注销任何东西；
+#   · 删完后重新检查所有原本存在的路径，有残留即 passed:false 并非零退出。
+
+set -uo pipefail
+
+TARGET_USER="${RESET_TARGET_USER:-rent}"
+EXPECTED_HOME="/Users/${TARGET_USER}"
+SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || SCRIPT_DIR=""
+HOME_RAW="${HOME:-}"
+HOME_NORM=""
+HOME_RESOLVED=""
+MODE="dry-run"
+EMITTED=0
+ITEMS=()
+CANDIDATES=()
+FAIL_REASON=""
+HOME_INVALID=""
+
+# ---------- JSON 输出 ----------
+# 转义 JSON 字符串里的 \ 和 "（值只含纯文本路径/固定短语）。
+# 文件名里如果带换行/回车/制表符，就地换成空格，保证最后一行仍是单行合法 JSON。
+json_escape() {
+	local s="$1"
+	s="${s//\\/\\\\}"
+	s="${s//\"/\\\"}"
+	s="${s//$'\n'/ }"
+	s="${s//$'\r'/ }"
+	s="${s//$'\t'/ }"
+	printf '%s' "$s"
+}
+
+# 把 ITEMS 拼成 JSON 数组：最多 48 条真实条目，超出追加「其余 N 项省略」。
+json_items() {
+	local out="" item count limit i
+	count=${#ITEMS[@]}
+	limit=$count
+	i=0
+	while [ "$i" -lt "$limit" ] && [ "$i" -lt 48 ]; do
+		item="${ITEMS[$i]}"
+		if [ "${#item}" -gt 160 ]; then
+			item="${item:0:157}..."
+		fi
+		if [ "$i" -gt 0 ]; then
+			out="$out,"
+		fi
+		out="$out\"$(json_escape "$item")\""
+		i=$((i + 1))
+	done
+	if [ "$count" -gt 48 ]; then
+		if [ "$i" -gt 0 ]; then
+			out="$out,"
+		fi
+		out="$out\"其余 $((count - 48)) 项省略\""
+	fi
+	printf '[%s]' "$out"
+}
+
+emit_result() {
+	local passed="$1" reason="$2"
+	EMITTED=1
+	printf '{"passed":%s,"items":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_escape "$reason")"
+}
+
+# 兜底：任何意外退出都要保证 stdout 最后一行是合法 JSON。
+on_exit() {
+	if [ "${EMITTED:-0}" -eq 0 ]; then
+		EMITTED=1
+		printf '{"passed":false,"items":[],"reason":"脚本异常终止"}\n'
+	fi
+}
+trap on_exit EXIT
+
+emit_fail() {
+	local code="$1" reason="$2"
+	emit_result false "$reason"
+	exit "$code"
+}
+
+# ---------- 主目录校验 ----------
+# 基础校验：dry-run 也用它，只读，不做删除。
+validate_home_basic() {
+	HOME_INVALID=""
+	if [ -z "$HOME_RAW" ]; then
+		HOME_INVALID="主目录无效（HOME 为空）"
+		return 1
+	fi
+	case "$HOME_RAW" in
+		/*) ;;
+		*)
+			HOME_INVALID="主目录无效（HOME 不是绝对路径）"
+			return 1
+			;;
+	esac
+	HOME_NORM="$HOME_RAW"
+	while [ "${#HOME_NORM}" -gt 1 ] && [ "${HOME_NORM%/}" != "$HOME_NORM" ]; do
+		HOME_NORM="${HOME_NORM%/}"
+	done
+	case "$HOME_NORM" in
+		/ | /Users | /Users/Shared)
+			HOME_INVALID="主目录无效（拒绝危险路径）"
+			return 1
+			;;
+	esac
+	return 0
+}
+
+# 物理路径校验（--apply 用）：HOME 不能是解析到别处的符号链接。
+validate_home_resolved() {
+	HOME_INVALID=""
+	if ! HOME_RESOLVED="$(cd -P -- "$HOME_NORM" 2>/dev/null && pwd -P)"; then
+		HOME_INVALID="主目录无效（不可解析）"
+		return 1
+	fi
+	# macOS 的 /Users 与 /System/Volumes/Data/Users 是 firmlink，两种写法都接受。
+	case "$HOME_RESOLVED" in
+		"$HOME_NORM" | "/System/Volumes/Data$HOME_NORM") ;;
+		*)
+			HOME_INVALID="主目录无效（符号链接指向别处）"
+			return 1
+			;;
+	esac
+	return 0
+}
+
+# launchd 启动的进程不保证带 HOME：--apply 时若 HOME 为空，就按账户记录取回
+# 期望主目录（仍然要求账户记录精确等于 /Users/<TARGET_USER>，不放松安全性）。
+resolve_home_for_apply() {
+	local desk_home
+	if [ -n "$HOME_RAW" ]; then
+		return 0
+	fi
+	if ! command -v dscl >/dev/null 2>&1; then
+		FAIL_REASON="租客账户不匹配（无法用 dscl 校验账户）"
+		return 1
+	fi
+	desk_home="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null)"
+	if [ "$desk_home" != "NFSHomeDirectory: $EXPECTED_HOME" ]; then
+		FAIL_REASON="租客账户不匹配（账户主目录记录异常）"
+		return 1
+	fi
+	HOME_RAW="$EXPECTED_HOME"
+	return 0
+}
+
+# ---------- --apply 安全检查 ----------
+check_platform() {
+	local os_name
+	os_name="$(uname -s 2>/dev/null)"
+	if [ "$os_name" != "Darwin" ]; then
+		FAIL_REASON="仅支持 macOS（Darwin），本次未清理"
+		return 1
+	fi
+	return 0
+}
+
+check_account() {
+	local current_user desk_home
+	if [ -z "$TARGET_USER" ]; then
+		FAIL_REASON="租客账户不匹配（租客账户名为空）"
+		return 1
+	fi
+	case "$TARGET_USER" in
+		*[!A-Za-z0-9._-]*)
+			FAIL_REASON="租客账户不匹配（账户名含非法字符）"
+			return 1
+			;;
+	esac
+	current_user="$(id -un 2>/dev/null)"
+	if [ "$current_user" != "$TARGET_USER" ]; then
+		FAIL_REASON="租客账户不匹配（当前账户不是预期租客）"
+		return 1
+	fi
+	if ! command -v dscl >/dev/null 2>&1; then
+		FAIL_REASON="租客账户不匹配（无法用 dscl 校验账户）"
+		return 1
+	fi
+	desk_home="$(dscl . -read "/Users/$TARGET_USER" NFSHomeDirectory 2>/dev/null)"
+	if [ "$desk_home" != "NFSHomeDirectory: $EXPECTED_HOME" ]; then
+		FAIL_REASON="租客账户不匹配（账户主目录记录异常）"
+		return 1
+	fi
+	if [ "$HOME_RAW" != "$EXPECTED_HOME" ]; then
+		FAIL_REASON="租客账户不匹配（HOME 与账户主目录不一致）"
+		return 1
+	fi
+	return 0
+}
+
+# ---------- 计划 / 清理范围 ----------
+# 每项只在存在（含悬空符号链接）时加入候选；不存在就静默跳过。
+add_candidate() {
+	local p="$1"
+	if [ -e "$p" ] || [ -L "$p" ]; then
+		CANDIDATES+=("$p")
+	fi
+}
+
+collect_candidates() {
+	local home="$1"
+	local base entry containers kc
+
+	# 浏览器 profile / 登录态
+	base="$home/Library/Application Support"
+	add_candidate "$base/Google"
+	add_candidate "$base/Chromium"
+	add_candidate "$base/Microsoft Edge"
+	add_candidate "$base/Firefox"
+	add_candidate "$base/BraveSoftware"
+	add_candidate "$base/Arc"
+	add_candidate "$base/Opera"
+	add_candidate "$base/Vivaldi"
+
+	# Safari / WebKit / Cookies
+	add_candidate "$home/Library/Safari"
+	add_candidate "$home/Library/WebKit"
+	add_candidate "$home/Library/Cookies"
+
+	# Safari / Chrome / Edge / Firefox 等容器目录
+	containers="$home/Library/Containers"
+	for entry in \
+		com.apple.Safari \
+		com.apple.Safari.SafeBrowsing \
+		com.apple.SafariServices \
+		com.google.Chrome \
+		com.microsoft.edgemac \
+		org.mozilla.firefox \
+		com.brave.Browser \
+		company.thebrowser.Browser \
+		com.operasoftware.Opera \
+		com.vivaldi.Vivaldi; do
+		add_candidate "$containers/$entry"
+	done
+
+	# Keychain：只删目录里的条目，保留目录本身；目录是符号链接时不跟随、不枚举。
+	kc="$home/Library/Keychains"
+	if [ -d "$kc" ] && [ ! -L "$kc" ]; then
+		for entry in "$kc"/*; do
+			if [ -e "$entry" ] || [ -L "$entry" ]; then
+				CANDIDATES+=("$entry")
+			fi
+		done
+	fi
+
+	# 整目录
+	add_candidate "$home/.ssh"
+	add_candidate "$home/.aws"
+	add_candidate "$home/.config"
+	add_candidate "$home/.claude"
+	add_candidate "$home/.codex"
+
+	# shell / 历史 / 令牌缓存类文件
+	add_candidate "$home/.zsh_history"
+	add_candidate "$home/.zsh_sessions"
+	add_candidate "$home/.bash_history"
+	add_candidate "$home/.bash_sessions"
+	add_candidate "$home/.sh_history"
+	add_candidate "$home/.python_history"
+	add_candidate "$home/.node_repl_history"
+	add_candidate "$home/.lesshst"
+	add_candidate "$home/.viminfo"
+	add_candidate "$home/.git-credentials"
+	add_candidate "$home/.netrc"
+
+	# /Users/Shared 的直接子项（保留目录本身；「SC Info」是 App Store 元数据，跳过）
+	if [ -d "/Users/Shared" ] && [ ! -L "/Users/Shared" ]; then
+		for entry in /Users/Shared/* /Users/Shared/.[!.]*; do
+			if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then
+				continue
+			fi
+			case "$(basename "$entry")" in
+				'SC Info') continue ;;
+			esac
+			CANDIDATES+=("$entry")
+		done
+	fi
+}
+
+# 硬性保护：代理脚本/配置/日志、LaunchAgent plist、脚本自身目录。
+is_protected_path() {
+	local p="$1"
+	case "$p" in
+		"$HOME_NORM/.rent-agent" | "$HOME_NORM/.rent-agent/"*) return 0 ;;
+		"$HOME_NORM/Library/LaunchAgents/com.cathe.rentagent.plist") return 0 ;;
+	esac
+	if [ -n "$SCRIPT_DIR" ]; then
+		case "$p" in
+			"$SCRIPT_DIR" | "$SCRIPT_DIR/"*) return 0 ;;
+		esac
+		# 候选路径是脚本目录的祖先时也保护，避免间接删掉脚本自身所在目录。
+		case "$SCRIPT_DIR" in
+			"$p"/*) return 0 ;;
+		esac
+	fi
+	return 1
+}
+
+# 允许删除的范围：租客主目录内的白名单路径，或 /Users/Shared 的直接子项。
+is_allowed_path() {
+	local p="$1" parent
+	case "$p" in
+		"$HOME_NORM"/*) return 0 ;;
+	esac
+	parent="$(dirname "$p")"
+	if [ "$parent" = "/Users/Shared" ]; then
+		return 0
+	fi
+	return 1
+}
+
+# 删除单项：先校验父目录物理路径，再删；符号链接只删链接本身。
+remove_candidate() {
+	local p="$1" parent phys
+	parent="$(dirname "$p")"
+	if ! phys="$(cd -P -- "$parent" 2>/dev/null && pwd -P)"; then
+		return 1
+	fi
+	case "$phys" in
+		"$HOME_RESOLVED" | "$HOME_RESOLVED"/*) ;;
+		"$HOME_NORM" | "$HOME_NORM"/*) ;;
+		/Users/Shared | /System/Volumes/Data/Users/Shared) ;;
+		*) return 1 ;;
+	esac
+	if is_protected_path "$p"; then
+		return 1
+	fi
+	if ! is_allowed_path "$p"; then
+		return 1
+	fi
+	if [ -L "$p" ]; then
+		rm -f -- "$p" 2>/dev/null || return 1
+	else
+		rm -rf -- "$p" 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+# ---------- 人类可读输出 ----------
+print_banner() {
+	local mode_label="$1"
+	printf '%s\n' '客户隔离重置（macOS 租客账户用户级数据）'
+	printf '%s\n' '说明：只降低上一租客的数据残留，不代表彻底清除或保证隔离。'
+	printf '%s\n' '      系统级残留、recovery 分区、整盘擦除、注销会话、结束运行中的程序、'
+	printf '%s\n' '      账户登录态/keychain 的完全清除都不在能力范围内。'
+	printf '%s\n' "模式：$mode_label"
+	printf '%s\n' "租客账户（期望）：$TARGET_USER"
+	if [ -n "$HOME_RESOLVED" ] && [ "$HOME_RESOLVED" != "$HOME_NORM" ]; then
+		printf '%s\n' "主目录：$HOME_NORM（解析为 $HOME_RESOLVED）"
+	else
+		printf '%s\n' "主目录：$HOME_NORM"
+	fi
+	printf '\n'
+}
+
+print_protected() {
+	printf '\n受保护、不会删除：\n'
+	printf '  %s\n' "$HOME_NORM/.rent-agent"
+	printf '  %s\n' "$HOME_NORM/Library/LaunchAgents/com.cathe.rentagent.plist"
+	if [ -n "$SCRIPT_DIR" ]; then
+		printf '  %s\n' "$SCRIPT_DIR"
+	fi
+}
+
+# ---------- 主流程 ----------
+run_dry_run() {
+	validate_home_basic || emit_fail 5 "$HOME_INVALID"
+
+	# dry-run 也把物理路径解析出来用于提示，但不因解析差异拒绝（只读，不会删除）。
+	if ! HOME_RESOLVED="$(cd -P -- "$HOME_NORM" 2>/dev/null && pwd -P)"; then
+		HOME_RESOLVED=""
+	fi
+
+	print_banner "dry-run（只打印计划，不删除、不移动任何文件）"
+	printf '%s\n' 'dry-run 不校验租客账户；--apply 会校验平台、账户、账户主目录记录和 HOME。'
+	printf '\n'
+
+	collect_candidates "$HOME_NORM"
+	ITEMS=()
+	if [ "${#CANDIDATES[@]}" -gt 0 ]; then
+		ITEMS=("${CANDIDATES[@]}")
+	fi
+
+	if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+		printf '%s\n' '没有发现需要清理的路径。'
+	else
+		printf '将会清理以下 %d 项：\n' "${#CANDIDATES[@]}"
+		local p
+		for p in "${CANDIDATES[@]}"; do
+			printf '  %s\n' "$p"
+		done
+	fi
+
+	print_protected
+	printf '\n备注：不会清理系统级路径、其他账户、recovery 分区；不整盘擦除；\n'
+	printf '%s\n' '      不注销会话、不结束运行中的浏览器/应用；keychain 只删条目、保留目录。'
+	printf '%s\n' '      本模式未删除任何文件。'
+	emit_result false "dry-run（未执行）"
+	exit 0
+}
+
+run_apply() {
+	check_platform || emit_fail 3 "$FAIL_REASON"
+	resolve_home_for_apply || emit_fail 4 "$FAIL_REASON"
+	validate_home_basic || emit_fail 5 "$HOME_INVALID"
+	check_account || emit_fail 4 "$FAIL_REASON"
+	validate_home_resolved || emit_fail 5 "$HOME_INVALID"
+
+	print_banner "apply（会真正删除）"
+	printf '%s\n' '安全检查通过：macOS 平台、租客账户、账户主目录记录、HOME、主目录解析。'
+	printf '\n'
+
+	collect_candidates "$HOME_NORM"
+	print_protected
+
+	if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+		printf '\n没有发现需要清理的路径。\n'
+		emit_result true "清理完成（无待清理项）"
+		exit 0
+	fi
+
+	# 先记下必须保留的东西，删除后回查。
+	local env_file="$HOME_NORM/.rent-agent/rent-agent.env"
+	local agent_dir="$HOME_NORM/.rent-agent"
+	local plist_file="$HOME_NORM/Library/LaunchAgents/com.cathe.rentagent.plist"
+	local env_existed=0 agent_dir_existed=0 plist_existed=0 shared_existed=0
+	[ -e "$env_file" ] && env_existed=1
+	[ -e "$agent_dir" ] && agent_dir_existed=1
+	[ -e "$plist_file" ] && plist_existed=1
+	[ -d "/Users/Shared" ] && shared_existed=1
+
+	printf '\n开始清理（共 %d 项）：\n' "${#CANDIDATES[@]}"
+	local p removed failed
+	removed=0
+	failed=0
+	for p in "${CANDIDATES[@]}"; do
+		if remove_candidate "$p"; then
+			ITEMS+=("$p")
+			removed=$((removed + 1))
+			printf '已清理：%s\n' "$p"
+		else
+			failed=$((failed + 1))
+			printf '清理失败：%s\n' "$p"
+		fi
+	done
+	printf '删除完成：成功 %d 项，失败 %d 项。\n' "$removed" "$failed"
+
+	# 残留校验：原本存在（或本次应删）的路径必须已经不存在。
+	local residual
+	residual=0
+	for p in "${CANDIDATES[@]}"; do
+		if [ -e "$p" ] || [ -L "$p" ]; then
+			residual=$((residual + 1))
+			printf '仍有残留：%s\n' "$p"
+		fi
+	done
+	if [ "$env_existed" -eq 1 ] && { [ ! -e "$env_file" ] || [ -L "$env_file" ]; }; then
+		residual=$((residual + 1))
+		printf '受保护文件异常丢失：%s\n' "$env_file"
+	fi
+	if [ "$agent_dir_existed" -eq 1 ] && [ ! -d "$agent_dir" ]; then
+		residual=$((residual + 1))
+		printf '受保护目录异常丢失：%s\n' "$agent_dir"
+	fi
+	if [ "$plist_existed" -eq 1 ] && { [ ! -e "$plist_file" ] || [ -L "$plist_file" ]; }; then
+		residual=$((residual + 1))
+		printf '受保护文件异常丢失：%s\n' "$plist_file"
+	fi
+	if [ "$shared_existed" -eq 1 ] && [ ! -d "/Users/Shared" ]; then
+		residual=$((residual + 1))
+		printf '共享目录异常丢失：/Users/Shared\n'
+	fi
+
+	if [ "$failed" -gt 0 ] || [ "$residual" -gt 0 ]; then
+		printf '残留校验失败：失败 %d 项，残留 %d 项。\n' "$failed" "$residual"
+		emit_result false "残留校验失败"
+		exit 1
+	fi
+
+	printf '残留校验通过：所有计划删除的路径均已清除。\n'
+	emit_result true "清理完成"
+	exit 0
+}
+
+main() {
+	if [ "$#" -gt 1 ]; then
+		printf '%s\n' '只接受一个参数：--dry-run（默认）或 --apply' >&2
+		emit_fail 2 "未知参数"
+	fi
+	case "${1:-}" in
+		"" | --dry-run) MODE="dry-run" ;;
+		--apply) MODE="apply" ;;
+		*)
+			printf '未知参数：%s（只接受 --dry-run 或 --apply）\n' "$1" >&2
+			emit_fail 2 "未知参数"
+			;;
+	esac
+
+	if [ "$MODE" = "apply" ]; then
+		run_apply
+	else
+		run_dry_run
+	fi
+}
+
+main "$@"

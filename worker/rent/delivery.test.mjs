@@ -9,6 +9,7 @@ import worker from "../index.js";
 import { handleRentAdmin } from "./admin.js";
 import { completeDelivery, failDelivery, MAX_ASSIST_ID, MAX_CODE, startDelivery, takeDelivery } from "./delivery.js";
 import { handleRentApi } from "./index.js";
+import { recordReset } from "./reset.js";
 
 const ORDER_ID = "a1b2c3d4e5f60718";
 const DEVICE_ID = "mini-delivery-01";
@@ -95,6 +96,18 @@ async function deviceLogin(kv, { token = DEVICE_TOKEN, deviceId = DEVICE_ID, ord
 	kv.data.set("dev:" + deviceId, JSON.stringify({ orderId, tokenHash: await sha256Hex(token) }));
 }
 
+/** 交付前必须有的隔离重置：写一条绑定本次 deliveryId 的成功记录。 */
+async function passReset(kv, deliveryId, deviceId = DEVICE_ID) {
+	return recordReset(kv, deviceId, {
+		deliveryId,
+		passed: true,
+		items: ["~/Library/Application Support/Google/Chrome", "~/.ssh", "~/Library/Keychains"],
+		reason: "",
+		scriptVersion: "reset-macos-test",
+		agentVersion: "3",
+	});
+}
+
 // ---------- startDelivery ----------
 
 test("管理员发起交付：写交付编号与 pending，重复发起被拒", async () => {
@@ -172,6 +185,7 @@ test("心跳取待办：单次 KV get，只回编号与订单号，完成后不�
 	assert.equal(gets, 1, "待办查询只能有 1 次 KV get，不能 list");
 	kv.get = get;
 
+	await passReset(kv, deliveryId);
 	await completeDelivery(kv, DEVICE_ID, deliveryId, { assistId: "200000001", code: "654321" });
 	assert.equal(await takeDelivery(kv, DEVICE_ID), null);
 
@@ -187,6 +201,7 @@ test("设备回传凭据：写订单字段，dly 保留 done 审计且不存验�
 	seedOrder(kv);
 	const { deliveryId } = await startDelivery(kv, ORDER_ID);
 
+	await passReset(kv, deliveryId);
 	const result = await completeDelivery(kv, DEVICE_ID, deliveryId, { assistId: "200000001", code: "654321" });
 	assert.equal(result.ok, true);
 	assert.equal(result.duplicate, false);
@@ -242,6 +257,7 @@ test("同一交付重复提交：内容一致幂等成功，内容不同拒绝",
 	seedOrder(kv);
 	const { deliveryId } = await startDelivery(kv, ORDER_ID);
 
+	await passReset(kv, deliveryId);
 	const first = await completeDelivery(kv, DEVICE_ID, deliveryId, { assistId: "200000001", code: "654321" });
 	assert.equal(first.ok, true);
 	assert.equal(first.duplicate, false);
@@ -285,6 +301,7 @@ test("协助 ID / 验证码缺失或超长都拒绝，边界长度可用", async
 	}
 	assert.equal(kv.data.get("ord:" + ORDER_ID), snapshot, "非法输入不能改订单");
 
+	await passReset(kv, deliveryId);
 	const boundary = await completeDelivery(kv, DEVICE_ID, deliveryId, {
 		assistId: "a".repeat(MAX_ASSIST_ID),
 		code: "b".repeat(MAX_CODE),
@@ -320,6 +337,7 @@ test("交付失败后可重新发起，旧 deliveryId 失效", async () => {
 	assert.deepEqual(await takeDelivery(kv, DEVICE_ID), { deliveryId: second.deliveryId, orderId: ORDER_ID });
 
 	// 已完成的交付不能再标记失败
+	await passReset(kv, second.deliveryId);
 	await completeDelivery(kv, DEVICE_ID, second.deliveryId, { assistId: "1", code: "2" });
 	assert.equal((await failDelivery(kv, DEVICE_ID, second.deliveryId, "x")).status, 409);
 });
@@ -398,6 +416,7 @@ test("心跳响应只带交付编号与订单号，不含任何验证码明文",
 	assert.deepEqual(Object.keys(data.delivery).sort(), ["deliveryId", "orderId"]);
 
 	// 完成后待办消失，心跳不再返回 delivery
+	await passReset(kv, deliveryId);
 	await completeDelivery(kv, DEVICE_ID, deliveryId, { assistId: "200000001", code: "654321" });
 	const after = await deviceRequest(kv, "/device/report", { deviceId: DEVICE_ID, metrics: { cpu: 10 } }, "Bearer " + DEVICE_TOKEN);
 	const afterData = await after.json();
@@ -454,6 +473,7 @@ test("设备 token 认证回传成功，响应不含凭据，客户邮件含协�
 				{ waitUntil() {} },
 			);
 
+		await passReset(kv, deliveryId);
 		const res = await call({ deviceId: DEVICE_ID, deliveryId, assistId: "200000001", code: "654321" });
 		assert.equal(res.status, 200);
 		const data = await res.json();

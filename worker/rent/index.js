@@ -14,6 +14,7 @@ import { listKv } from "../kv-list.js";
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
+import { recordReset } from "./reset.js";
 import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
 import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
@@ -289,6 +290,33 @@ async function handle(request, env) {
 
 		if (!code) return json({ ok: false, error: "缺少设备码或运行指标" }, 400);
 		return json({ ok: true, at: Date.now(), ...deliveryField });
+	}
+	// 设备上报交付前的客户隔离重置结果（Mac 上跑完 reset-macos.sh 后调用）。
+	// 认证方式与 /device/delivery 一致：Bearer 设备 token + body.deviceId。
+	// 只接受绑定了当前 pending 交付编号的上报；completeDelivery 会据此放行或拒绝凭据。
+	if (path === "/device/reset" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const body = await readJson(request);
+		const deviceId = String(body?.deviceId || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const raw = await kv.get(DEVICE_PREFIX + deviceId);
+		let rec;
+		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
+		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
+			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		const result = await recordReset(kv, deviceId, {
+			deliveryId: body?.deliveryId,
+			passed: body?.passed,
+			items: body?.items,
+			reason: body?.reason,
+			scriptVersion: body?.scriptVersion,
+			agentVersion: body?.agentVersion,
+		});
+		if (!result.ok) return json({ ok: false, error: result.error }, result.status || 400);
+		return json({ ok: true, deviceId: result.deviceId, deliveryId: result.deliveryId, resetAt: result.resetAt });
 	}
 	// 设备回传交付结果：刷新完 UU 验证码后，把协助 ID 和验证码交上来，服务端转发给客户邮箱
 	if (path === "/device/delivery" && request.method === "POST") {
