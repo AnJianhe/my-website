@@ -55,20 +55,20 @@ function json(data, status = 200) {
 // 展示缓存只保存保守结果；版本化 key 避免命中旧版可售缓存。
 async function cachedStock(request, compute) {
 	const store = typeof caches !== "undefined" && caches.default ? caches.default : null;
-	const key = new Request(new URL(request.url).origin + "/rent/api/stock-display-v2", { method: "GET" });
+	const key = new Request(new URL(request.url).origin + "/rent/api/stock-display-v3", { method: "GET" });
 	if (store) {
 		try {
 			const hit = await store.match(key);
 			if (hit) {
 				const data = await hit.json();
-				return json({ ...data, available: 0, stale: true });
+				return json({ ...data, available: 0, cached: true });
 			}
 		} catch { /* cache unavailable: compute normally */ }
 	}
 	const data = await compute();
 	if (store) {
 		try {
-			const safe = { ...data, available: 0, stale: true };
+			const safe = { ...data, available: 0, cached: true, cachedAt: Date.now() };
 			await store.put(key, new Response(JSON.stringify(safe), {
 				headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300, s-maxage=300" },
 			}));
