@@ -13,6 +13,8 @@
  * 宽限期默认 24 小时：给人工续期、给客户补钱留出余地，避免刚过点就把人踢下去。
  */
 
+import { releaseStaleHolds } from "./d1-store.js";
+
 const DEFAULT_GRACE_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_RUN = 20;
 
@@ -85,5 +87,7 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		console.log("expiry-d1: 已释放到期设备");
 	}
 
-	return { ok: true, checked: rows.length, released, skipped, needsReview };
+	// 顺手把「未付款却占着设备」的滞留释放掉：客户不付款时机器不能一直被押着
+	const holds = await releaseStaleHolds(env, { now }).catch(() => null);
+	return { ok: true, checked: rows.length, released, skipped, needsReview, holdsReleased: holds?.released || 0 };
 }

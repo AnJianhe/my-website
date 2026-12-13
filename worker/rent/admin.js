@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, forgetOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, recordManualBinding, releaseDevice, syncDeviceLedger } from "./d1-store.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
@@ -511,7 +511,9 @@ export async function handleRentAdmin(request, env) {
 			} catch {
 				deliveryStarted = false;
 			}
-			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, deliveryStarted, notice: NOTICE });
+			// 人工绑定同样要落进 D1，否则自动分配会把这台机器再分给下一单
+			const d1Bound = await recordManualBinding(env, { orderId, deviceId, deliveredAt: now, expiresAt }).catch(() => null);
+			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, deliveryStarted, d1Synced: d1Bound ? d1Bound.ok : null, notice: NOTICE });
 		}		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
 		if (path === "delivery-mail") {
 			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
@@ -751,6 +753,8 @@ export async function handleRentAdmin(request, env) {
 				if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt) return fail("已绑定或交付设备的订单禁止删除", 409);
 				if (order.isTest !== true || body.confirmOrderId !== id) return fail("只允许删除明确标记的测试订单，且须确认订单号", 409);
 				await kv.delete("ord:" + id);
+				// D1 侧也要清掉：下单时可能已经认领过设备，留着会变成孤儿占用
+				await forgetOrder(env, id).catch(() => null);
 				return json({ ok: true, notice: NOTICE });
 			} else if (path === "purge-test") {
 				// 清理已付款/已交付的测试单：先留审计快照，再按顺序收拾引用。
