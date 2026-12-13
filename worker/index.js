@@ -30,6 +30,7 @@ import { handleExamApi } from "./exam/index.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
+import { releaseExpiredRentals } from "./rent/expiry-d1.js";
 import { escalateAlerts } from "./rent/alert.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
@@ -253,9 +254,13 @@ export async function scheduled(event, env, ctx) {
 			.then((r) => console.log("rent notify:", { checked: r.checked, sent: r.sent }))
 			.catch((e) => console.error("rent notify failed")),
 	);
-	// 到期仅提醒，设备释放须经人工确认。
-	// 自动纠偏暂时停用：KV 列表截断及并发均可能导致误释放或修改有效订单。
-	// 冲突需人工核查；恢复自动操作前应使用支持原子事务的存储。
+	// 到期释放：D1 找候选 + KV 逐单复核 + D1 原子释放（宽限期 24 小时）。
+	// 之所以能恢复自动释放：旧实现扫 KV 列表，截断/并发会误伤有效订单；现在以 D1 事务为准，且逐单核对 KV 状态。
+	ctx.waitUntil(
+		releaseExpiredRentals(env)
+			.then((r) => { if (r.released || r.needsReview) console.log("rent expiry:", { checked: r.checked, released: r.released, skipped: r.skipped, needsReview: r.needsReview }); })
+			.catch(() => console.error("rent expiry failed")),
+	);
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
 	ctx.waitUntil(
 		notifyPendingOrders(env)

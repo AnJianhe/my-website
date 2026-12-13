@@ -34,11 +34,14 @@ async function run(f, hour, minute = 0) {
 	return promises.length;
 }
 
-test("four-hour cron reminds and runs other tasks without releasing expired devices", async () => {
+test("four-hour cron 发提醒、跑到期释放，其余任务照旧", async () => {
 	const f = fixture();
-	assert.equal(await run(f, 4), 5);
+	// 现在是 6 个任务：同步文章、到期提醒、到期释放、催款、快照、告警升级之外的四个…
+	assert.equal(await run(f, 4), 6);
+	// 没有绑定 D1 时到期释放是空转：这里断言它确实没动任何订单或设备
+	assert.equal(f.values.get("dev:one"), f.device, "没有 D1 时不得释放设备");
 	assert.equal(f.values.get("dev:one"), f.device);
-	assert.equal(f.values.get("ord:expired"), f.expired);
+	assert.equal(f.values.get("ord:expired"), f.expired, "没有 D1 时不得改订单");
 	assert.ok(!f.writes.some((key) => key.startsWith("dev:") || key.startsWith("ord:")));
 	assert.ok(f.lists.includes("esc:"));
 	assert.ok(f.lists.includes("p:"));
