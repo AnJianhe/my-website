@@ -253,8 +253,11 @@ export async function syncDeviceLedger(env, entries) {
 		const previous = before.get(deviceId);
 		if (previous === undefined) created++;
 		else updated++;
-		if (previous !== undefined && previous !== orderId) {
-			conflicts.push({ deviceId, d1OrderId: previous, kvOrderId: orderId });
+		// 只在「D1 认为被占」时算冲突；D1 空闲而 KV 有占用属于正常补录，采纳即可
+		if (previous !== undefined && previous !== "" && previous !== orderId) {
+			// 只上报、不覆写：D1 认为被占、KV 说空闲时，若照着 KV 清空，会让这台设备
+			// 既被当作空闲派单（撞唯一约束失败），又把有效订单的机器从台账里划走。
+			conflicts.push({ deviceId, d1OrderId: previous, kvOrderId: orderId, keptD1: previous !== "" });
 		}
 		statements.push(
 			db.prepare(
@@ -263,8 +266,9 @@ export async function syncDeviceLedger(env, entries) {
 				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
 				 ON CONFLICT(id) DO UPDATE SET
 					token_hash = excluded.token_hash,
-					order_id = excluded.order_id,
-					claimed_at = excluded.claimed_at,
+					-- 占用关系只「补空」不「清空」：D1 已有占用时保持原样，避免台账滞后把有效订单的机器放跑
+					order_id = CASE WHEN devices.order_id = '' THEN excluded.order_id ELSE devices.order_id END,
+					claimed_at = CASE WHEN devices.order_id = '' THEN excluded.claimed_at ELSE devices.claimed_at END,
 					label = excluded.label,
 					model = excluded.model,
 					serial = excluded.serial,
@@ -326,45 +330,75 @@ export async function forgetOrder(env, orderId) {
  * 为什么需要：后台「交付绑定」和旧版 bind 都只写 KV。D1 不知道这笔绑定，
  * 就会出现「KV 说这台机器给了 A，D1 还认为它空闲」——自动分配可能把它再分给 B。
  *
- * 语义：人工绑定的意思是「这台给这单」，所以同一台设备上其它未释放的占用会被关闭。
- * 但绝不从别人手里抢：如果设备在 D1 里已经属于另一笔订单，这条 UPDATE 不会生效（条件里限定）。
+ * 三条不变量（都踩过坑）：
+ *   · 换绑必须先释放本单原来那台，否则旧设备再也找不到、永久占死；
+ *   · 只关闭「本单」在这台设备上的历史记录，别人的 active 记录一概不动——那是别的订单的证据，
+ *     而且关掉它就等于让唯一约束对那单失效；
+ *   · 绝不从别人手里抢：目标设备已属于别的订单时，什么都不改，直接返回冲突。
  */
 export async function recordManualBinding(env, { orderId, deviceId, deliveredAt, expiresAt }) {
 	if (!hasDb(env)) return null;
 	if (typeof orderId !== "string" || typeof deviceId !== "string") return null;
 	const db = env.RENT_DB;
+	const kv = env.STATS || env.KV;
 	const at = Number(deliveredAt) || Date.now();
 	const expiry = Number(expiresAt) || 0;
-	await db.batch([
+	// 没有到期时间的绑定等于"永不过期"，到期释放不会选它 → 设备永久占死。这里直接拒绝。
+	if (!Number.isFinite(expiry) || expiry <= at) return { ok: false, conflict: false, reason: "bad_expiry" };
+
+	// 本单原来挂的设备（可能是下单认领的，也可能是上一次绑定）
+	const before = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
+	const previous = before && typeof before.device_id === "string" ? before.device_id : "";
+
+	if (previous && previous !== deviceId) {
+		// 换绑：先原子释放旧设备（只释放本单占的那台）
+		await db.batch([
+			db.prepare("UPDATE device_assignments SET released_at = ?3 WHERE device_id = ?2 AND order_id = ?1 AND released_at IS NULL").bind(orderId, previous, at),
+			db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?3 WHERE id = ?2 AND order_id = ?1").bind(orderId, previous, at),
+		]);
+		if (kv) {
+			// KV 侧也把旧设备的占用放开，否则台账与 D1 会一直打架
+			try {
+				const raw = await kv.get("dev:" + previous);
+				const rec = raw ? JSON.parse(raw) : null;
+				if (rec && typeof rec === "object" && rec.orderId === orderId) {
+					await kv.put("dev:" + previous, JSON.stringify({ ...rec, orderId: "", releasedAt: at }));
+				}
+			} catch { /* KV 失败不阻塞绑定，交给每日对账 */ }
+		}
+	}
+
+	const statements = [
 		db.prepare("INSERT INTO orders (id, status, created_at) VALUES (?1, 'paid', ?2) ON CONFLICT(id) DO NOTHING").bind(orderId, at),
-		db.prepare("UPDATE device_assignments SET released_at = ?3 WHERE device_id = ?2 AND order_id <> ?1 AND released_at IS NULL").bind(orderId, deviceId, at),
+		// 只关「本单」在这台设备上的旧历史，别碰别人的
+		db.prepare("UPDATE device_assignments SET released_at = ?3 WHERE device_id = ?2 AND order_id = ?1 AND released_at IS NULL").bind(orderId, deviceId, at),
 		db.prepare(
 			"UPDATE devices SET order_id = ?1, claimed_at = CASE WHEN claimed_at = 0 THEN ?3 ELSE claimed_at END, updated_at = ?3 WHERE id = ?2 AND (order_id = '' OR order_id = ?1)",
 		).bind(orderId, deviceId, at),
-		// 只有设备真的归到这单（上面那条 UPDATE 生效了）才写订单，避免订单指向别人的机器
 		db.prepare("UPDATE orders SET device_id = ?2, delivered_at = ?3, expires_at = ?4, status = 'paid' WHERE id = ?1 AND (SELECT order_id FROM devices WHERE id = ?2) = ?1").bind(orderId, deviceId, at, expiry),
 		db.prepare(
 			"INSERT INTO device_assignments (device_id, order_id, assigned_at) SELECT ?2, ?1, ?3 WHERE (SELECT order_id FROM devices WHERE id = ?2) = ?1 AND NOT EXISTS (SELECT 1 FROM device_assignments WHERE device_id = ?2 AND order_id = ?1 AND released_at IS NULL)",
 		).bind(orderId, deviceId, at),
-	]);
+	];
+	await db.batch(statements);
+
 	const saved = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
 	const bound = saved && saved.device_id === deviceId;
-	return { ok: bound === true, deviceId, conflict: bound !== true };
+	return { ok: bound === true, deviceId, previousDeviceId: previous || "", conflict: bound !== true };
 }
 
 /**
  * 未付款订单的设备滞留释放。
  *
  * 背景：下单时如果抢到了机器，D1 会把设备记到这张单上（占住库存，等客户付款）。
- * 但客户可能根本不付款——旧逻辑里没有到期概念，这台机器就会被一张没付钱的单永久占住，
- * 后台也看不出原因（订单还是 pending，设备却不可分配）。
+ * 但客户可能根本不付款——旧逻辑里没有到期概念，这台机器就会被一张没付钱的单永久占住。
  *
  * 规则：订单未付款（status 不是 paid）且占用时间超过 holdMs（默认 2 小时）才释放；
- * 释放前必须复核 KV 订单状态，KV 说已付款或读不到就跳过（fail closed）。
+ * 释放前必须复核 KV 订单状态，KV 说已付款或读不到就跳过（fail closed）；
+ * 释放后 D1 与 KV 两边都要放开，否则台账同步会把设备写回去，变成谁都拆不掉的隐形占用。
  */
 const DEFAULT_HOLD_MS = 2 * 60 * 60 * 1000;
 const MAX_PER_RUN = 20;
-
 export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAULT_HOLD_MS } = {}) {
 	if (!hasDb(env)) return { ok: false, reason: "no_d1" };
 	const kv = env.STATS || env.KV;
@@ -397,6 +431,23 @@ export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAUL
 			db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?2 WHERE id = ?1 AND order_id = ?3").bind(deviceId, at, orderId),
 			db.prepare("UPDATE orders SET device_id = '', released_at = ?2 WHERE id = ?1").bind(orderId, at),
 		]);
+		// KV 侧也必须放开：否则下一轮台账同步会按 KV 把这台设备又写回本单，
+		// 而 orders.device_id 已经是空 —— 这台设备从此既不会被滞留释放（要求 device_id<>''），
+		// 也不会被到期释放（要求 status='paid'）选中，永久隐形占用。
+		try {
+			const draw = await kv.get("dev:" + deviceId);
+			const drec = draw ? JSON.parse(draw) : null;
+			if (drec && typeof drec === "object" && drec.orderId === orderId) {
+				const assignments = Array.isArray(drec.assignments)
+					? drec.assignments.map((a) => (a && a.orderId === orderId && !a.releasedAt ? { ...a, releasedAt: at } : a))
+					: [];
+				await kv.put("dev:" + deviceId, JSON.stringify({ ...drec, orderId: "", releasedAt: at, assignments }));
+			}
+			order.releasedAt = at;
+			await kv.put("ord:" + orderId, JSON.stringify(order));
+		} catch {
+			// KV 写失败：D1 已经释放，台账下次同步前会短暂不一致，交给每日对账
+		}
 		released++;
 		console.log("d1: 释放未付款订单占用的设备");
 	}
