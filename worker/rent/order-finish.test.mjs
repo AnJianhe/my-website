@@ -139,7 +139,7 @@ test("客户页有「我用完了」入口，且不会绕过邮箱验证", async
 	const rent = readFileSync(new URL("../../src/pages/rent.astro", import.meta.url), "utf8");
 	assert.match(rent, /id="finishRent"/);
 	assert.match(rent, /我用完了（退租）/);
-	assert.match(rent, /fetch\("\/rent\/api\/order\/finish"/);
+	assert.match(rent, /rentFetch\("\/rent\/api\/order\/finish"/);
 	assert.match(rent, /if \(!lkTicket\) \{ lkMsg\("请先点「发送验证码」验证邮箱，再操作退租。"/);
 });
 
