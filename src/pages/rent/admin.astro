@@ -61,6 +61,17 @@ import RentLayout from "@/layouts/RentLayout.astro";
                             <div id="rent-drift" class="admin-funnel" role="status">还没检查。点「检查漂移」看看 KV 和 D1 有没有对不上。</div>
                         </section>
 
+                        <!-- 接单预检：把散在 D1 / KV / 交付闸门 / 人工确认里的前提合成一个回答 -->
+                        <section class="admin-block" aria-labelledby="admin-h-preflight">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-preflight" class="admin-block-title">接单预检</h2>
+                                <span class="admin-block-actions">
+                                    <button id="rent-preflight" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="只读检查：可用机器 / 机器在线 / 待交付任务 / 已到账没机器 / UU 登录态">现在能不能接单</button>
+                                </span>
+                            </div>
+                            <div id="rent-preflight-out" class="admin-funnel" role="status">还没检查。点一下看看现在能不能接单。</div>
+                        </section>
+
                         <section class="admin-block" aria-labelledby="admin-h-devices">
                             <div class="admin-block-head">
                                 <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
@@ -3307,6 +3318,38 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 button.disabled = false; button.textContent = label;
             }
         });
+        // 接单预检结果：一个总判断 + 每项的状态
+        function renderPreflight(result) {
+            const box = document.getElementById('rent-preflight-out');
+            if (!box) return;
+            const items = Array.isArray(result && result.items) ? result.items : [];
+            const color = { ok: '#38b48b', warn: '#e8a33d', fail: '#d1495b' };
+            const head = result && result.canTakeOrders
+                ? '<span style="color:#38b48b">可以接单</span>'
+                : '<span style="color:#d1495b">现在不建议接单</span>';
+            box.innerHTML = '<p class="text-sm" style="margin:0 0 6px">' + head
+                + (result && result.ready !== undefined ? '（可用机器 ' + escape(String(result.ready)) + ' 台）' : '')
+                + '</p><ul class="text-xs" style="margin:0;padding-left:18px">'
+                + items.map((item) => '<li style="color:' + (color[item.status] || 'inherit') + '">'
+                    + escape(item.label) + '：' + escape(item.detail) + '</li>').join('')
+                + '</ul>';
+        }
+
+        document.getElementById('rent-preflight').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const label = button.textContent;
+            button.disabled = true; button.textContent = '检查中…';
+            const box = document.getElementById('rent-preflight-out');
+            if (box) box.textContent = '正在检查…';
+            try {
+                const result = await api('preflight', {});
+                renderPreflight(result);
+            } catch (error) {
+                if (box) box.textContent = '预检失败：' + (error && error.message ? error.message : '未知错误');
+            } finally {
+                button.disabled = false; button.textContent = label;
+            }
+        });
         document.getElementById('rent-drift-check').addEventListener('click', async (event) => {
             const button = event.currentTarget;
             const label = button.textContent;
@@ -3314,7 +3357,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const box = document.getElementById('rent-drift');
             if (box) box.textContent = '正在核对…';
             try {
-                const result = await api('drift');
+                // drift 是 POST 接口：不传 body 会变成 GET，后台只会回 404「接口不存在」
+                const result = await api('drift', {});
                 renderDrift(result);
             } catch (error) {
                 if (error && error.httpStatus === 404) {
