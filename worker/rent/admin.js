@@ -3,6 +3,7 @@ import { readDeposit, submitDeposit, confirmDeposit } from "./deposit-kv.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
+import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
@@ -242,12 +243,19 @@ export async function handleRentAdmin(request, env) {
 			const mappings = await list(kv, "dev:", "http.rent.admin.devices.mappings");
 			const byId = new Map(inventory.map((r) => [r.key.slice(15), { inventory: r.value }]));
 			for (const r of mappings) {
-				const id = r.key.slice(4), entry = byId.get(id) || {};
+				const id = r.key.slice(4);
+				// dev:index 是设备索引键，不是设备本身，别把它当成一台机器列出来。
+				if (id === "index") continue;
+				const entry = byId.get(id) || {};
 				entry.mapping = r.value;
 				byId.set(id, entry);
 			}
 			const now = Date.now();
 			return json({ ok: true, devices: [...byId].map(([id, d]) => safeDevice(id, d.inventory, d.mapping, now)), notice: NOTICE });
+		}
+		// 回本只用机器租金算，会员月费是我们自己的硬性支出，不计入回本。
+		if (request.method === "GET" && path === "machine-prices") {
+			return json({ ok: true, machine: MACHINE, notice: NOTICE });
 		}
 		// 租赁转化：只读聚合，只返回 0 天/近 7 天的计数和转化率，不返回事件明细。
 		// 访问统计只给 admin 看，rent_admin 不能看。
