@@ -19,7 +19,7 @@ import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
 import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
-import { checkSendLimit, issueCode, verifyCode, verifyTicket } from "./otp.js";
+import { checkSendLimit, issueCode, releaseSendLimit, verifyCode, verifyTicket } from "./otp.js";
 import { customerDeposit, handleDepositReceipt, readDeposit } from "./deposit-kv.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
@@ -155,6 +155,13 @@ async function track(request, kv) {
 		if (step === "dwell") {
 			const ms = Number(body.ms);
 			if (!Number.isFinite(ms) || ms <= 300 || ms > 3600000) return noContent();
+			// 去重：其它漏斗步骤都有 60 秒 IP 去重，dwell 分支之前漏了。
+			// 这个分支每次都要读改写 dwl:<日期> 的当天聚合，没有去重时同一个 IP 反复发
+			// 就能把「页面停留时长」灌成假数据（也会白耗 KV 写次数）。这里补同样的 60 秒桶。
+			const ip = request.headers.get("cf-connecting-ip") || "";
+			const dedupeKey = trackDedupeKey(ip, "dwell");
+			if (await kv.get(dedupeKey)) return noContent();
+			await kv.put(dedupeKey, "1", { expirationTtl: TRACK_DEDUPE_TTL });
 			const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
 			const dkey = "dwl:" + day;
 			let agg = null;
@@ -184,6 +191,21 @@ async function track(request, kv) {
 	} catch { /* 静默：埋点失败不影响任何业务流程 */ }
 	return noContent();
 }
+/* ---------- 用邮箱找回订单号的频控 ---------- */
+
+// /order/find 每次都要 list 最多 500 个 ord: 键、逐条 get，命中时再发一封信；
+// 之前完全没限流，一个人就能把 KV 读次数和 Resend 日额度（全站共享 100 封/天）打满，
+// 打满之后验证码邮件、交付邮件全部发不出去。这里用与 otp.js 同款的
+// 「UTC 天/小时分桶 + expirationTtl」做软上限；KV 没有 CAS，多区域并发下可能略超，但足以挡住刷接口。
+const FIND_IP_PER_HOUR = 5;
+const FIND_EMAIL_PER_DAY = 3;
+const findDayKey = (now) => new Date(now).toISOString().slice(0, 10);
+const findHourKey = (now) => new Date(now).toISOString().slice(0, 13);
+function readCount(raw) {
+	const n = Number(raw);
+	return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
 function innerPath(pathname) {
 	const base = "/rent/api";
 	if (pathname === base) return "/";
@@ -212,14 +234,17 @@ function parseInstant(value) {
 	}
 	return Date.UTC(y, month - 1, day, hour, minute, second, Number((m[7] || "").padEnd(3, "0"))) - offset * 60000;
 }
-// Modern Asia/Seoul is UTC+09:00; preserve local time and clamp the target day.
+// 业务时间统一按北京时间（Asia/Shanghai, UTC+08:00）算月：保留「交付时的墙上时间」，目标日超出当月天数时夹到月末。
+// 这里曾经写的是 UTC+09:00（首尔），交付时刻落在 UTC 15:00–16:00 且跨月末时，
+// +9 的「本地日期」会比北京时间早一天落到下个月，整月推算就可能差几天（如 2026-02-28T15:30Z 起租 1 个月，
+// +8 得 03-28，+9 得 03-31）。全站其它地方（track 按天分桶等）都用 +8，这里改为一致。
 function addMonths(timestamp, months) {
-	const local = new Date(timestamp + 9 * 3600000);
+	const local = new Date(timestamp + 8 * 3600000);
 	const total = local.getUTCFullYear() * 12 + local.getUTCMonth() + months;
 	const year = Math.floor(total / 12), month = total % 12;
 	if (year < 2000 || year > 9999) return null;
 	const day = Math.min(local.getUTCDate(), new Date(Date.UTC(year, month + 1, 0)).getUTCDate());
-	return Date.UTC(year, month, day, local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds(), local.getUTCMilliseconds()) - 9 * 3600000;
+	return Date.UTC(year, month, day, local.getUTCHours(), local.getUTCMinutes(), local.getUTCSeconds(), local.getUTCMilliseconds()) - 8 * 3600000;
 }
 async function getOrder(kv, id) {
 	const raw = await kv.get(ORDER_PREFIX + id);
@@ -227,6 +252,30 @@ async function getOrder(kv, id) {
 	try { const order = JSON.parse(raw); return order && typeof order === "object" ? order : null; } catch { return null; }
 }
 async function putOrder(kv, order) { await kv.put(ORDER_PREFIX + order.id, JSON.stringify(order)); }
+/**
+ * 客户侧对订单的写入只做「重读 + 最小合并」，绝不拿请求开始时读到的旧对象整单回写。
+ *
+ * 为什么：KV 是最终一致存储，没有 CAS。管理员点「确认到账」/绑定设备与客户点「我已付款」/
+ * 传截图几乎同时发生时，「读整单 → 改两个字段 → 整单 put」会把管理员刚写进去的
+ * status:"paid"、deviceId、deliveredAt、expiresAt、uuCode 全部回滚成旧值（lost update），
+ * 之后滞留释放会把这单当成「未付款占机」收走。
+ * 折中做法：重新读一次最新订单，只允许改 patch 里的字段，再写回；调用方仍应把权威信息
+ * 优先写进独立键（pcl: / rcpt: / fullrcpt:），订单字段只为兼容现有读取方。
+ * onlyIfMissing：只补「订单上还没有」的字段，避免把管理员/更早一次留下的时间戳覆盖掉。
+ */
+async function updateOrderFields(kv, id, patch, { onlyIfMissing = false } = {}) {
+	const fresh = await getOrder(kv, id);
+	if (!fresh || fresh.id !== id) return null; // 订单已被删除或损坏：不动它
+	let changed = false;
+	for (const [key, value] of Object.entries(patch)) {
+		if (onlyIfMissing && Number(fresh[key]) > 0) continue;
+		if (fresh[key] === value) continue;
+		fresh[key] = value;
+		changed = true;
+	}
+	if (changed) await putOrder(kv, fresh);
+	return fresh;
+}
 function publicOrder(order) {
 	const { deviceTokenHash, ...rest } = order;
 	return rest;
@@ -459,10 +508,17 @@ async function handle(request, env) {
 				const ip = request.headers.get("cf-connecting-ip") || "";
 				const limit = await checkSendLimit(kv, o, { ip });
 				if (!limit.ok) return json({ ok: false, error: "操作过于频繁，请稍后重试。" }, 429);
-				const issued = await issueCode(kv, o, { ip });
+				// 发码和退额度用同一个 now：跨天/跨小时时不会因为两次取时间不同而退错桶。
+				const issuedAt = Date.now();
+				const issued = await issueCode(kv, o, { ip, now: issuedAt });
 				const mail = await sendOrderCodeMail(env, o, issued.code);
 				if (!mail.sent) {
 					await kv.delete("otp:" + no);
+					// 发信失败必须把刚占用的「邮箱每天 5 次 / 全局每天 60 次 / IP 每小时 10 次」退回去。
+					// releaseSendLimit 早就写好了却一直没人调用：Resend 一抖，额度就被白吃掉，
+					// 打满之后所有客户都不能查单、传截图、退租（Resend 日额度全站共享）。
+					// 订单间隔计数（otlr:）故意保留，避免客户连点刷发信。
+					try { await releaseSendLimit(kv, o, { ip, now: issuedAt }); } catch { /* 退额度失败不改变对外提示 */ }
 					return json({ ok: false, error: "验证码未发送，请稍后重试。" }, 503);
 				}
 				return json({ ok: true, message: "验证码已发送至下单邮箱，请查收。" });
@@ -473,7 +529,12 @@ async function handle(request, env) {
 			// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
 			const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
 			const showCredential = o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
-			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: Number(o.compensation?.days) || 0, refundEligible: !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
+			// 补偿天数 / 退款资格只对「还在履约中的已付款订单」展示：
+			// 订单已退款（status="refunded"）或已取消之后，refundEligibleAt 还留在订单上，
+			// 客户页会同时显示「已退款」和「按协议你可以要求退款」，自相矛盾；
+			// 补偿天数同理（退款之后这 N 天使用时间已经没有意义），一并按 status==="paid" 收口。
+			const showAdjustment = o.status === "paid";
+			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
@@ -487,7 +548,29 @@ async function handle(request, env) {
 		// 无论有没有命中，都回同一句话，不泄露某个邮箱是否存在订单。
 		const reply = { ok: true, message: "如果这个邮箱有订单，订单号已发到该邮箱，请连同垃圾邮件箱一起查看。" };
 		if (!env.RESEND_API_KEY) return json(reply);
+		// 频控：同 IP 每小时 5 次、同邮箱每天 3 次。命中后直接 429，既不去 list 订单也不发信。
+		// 429 文案不区分「这个邮箱有没有订单」，不会变成邮箱枚举工具。
+		const now = Date.now();
+		const ip = request.headers.get("cf-connecting-ip") || "";
+		const emailKey = "fndd:" + (await hashToken(email)) + ":" + findDayKey(now);
+		const emailCount = readCount(await kv.get(emailKey));
+		if (emailCount >= FIND_EMAIL_PER_DAY) return json({ ok: false, error: "操作过于频繁，请稍后再试。" }, 429);
+		let ipKey = "";
+		let ipCount = 0;
+		if (ip) {
+			ipKey = "fndp:" + ip + ":" + findHourKey(now);
+			ipCount = readCount(await kv.get(ipKey));
+			if (ipCount >= FIND_IP_PER_HOUR) return json({ ok: false, error: "操作过于频繁，请稍后再试。" }, 429);
+		}
+		// 先记额度再干活：软上限，多区域并发时可能略微超发，但不会让额度和实际发信量脱钩太多。
+		await kv.put(emailKey, String(emailCount + 1), { expirationTtl: 86400 });
+		if (ipKey) await kv.put(ipKey, String(ipCount + 1), { expirationTtl: 3600 });
 		try {
+			// 已知限制：这里只 list 一页（limit 500，不跟进 cursor / list_complete）。
+			// KV list 按 key 字典序返回，而订单号是随机 16 位，所以订单数超过 500 之后，
+			// 排在后面的订单会「随机查不到」——接口话术不变（避免泄露邮箱是否存在订单），
+			// 但确实会静默漏掉。彻底解决要把订单表迁到 D1，按 email 建索引查询；
+			// 在迁移之前，别把「没收到邮件」当成「这个邮箱没有订单」。
 			const listed = await listKv(kv, "http.rent.order.find", { prefix: "ord:", limit: 500 });
 			const found = [];
 			for (const key of listed.keys) {
@@ -642,13 +725,24 @@ async function handle(request, env) {
 		if (!order || order.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
 		if (order.status === "paid") return json({ ok: true, alreadyPaid: true, message: "这单已经确认到账了，不用重复提交。" });
 		const now = Date.now();
+		// 客户侧只写独立键 pcl:<订单号>，以它作为「客户说已付款」的权威记录；
+		// 不再拿请求开头读到的旧订单对象整单写回 —— 管理员同时点「确认到账」/绑定设备时，
+		// 旧对象会把 status/deviceId/deliveredAt/expiresAt/uuCode 一起回滚（lost update）。
+		let previous = null;
+		try { previous = JSON.parse((await kv.get("pcl:" + no)) || "null"); } catch { previous = null; }
+		const prevAt = Math.max(Number(order.paidClaimedAt) || 0, Number(previous?.at) || 0);
 		// 同一单 10 分钟内只提醒一次，避免客户连点刷屏
-		if (Number.isFinite(order.paidClaimedAt) && now - order.paidClaimedAt < 10 * 60 * 1000) {
+		if (prevAt && now - prevAt < 10 * 60 * 1000) {
 			return json({ ok: true, duplicate: true, message: "已经收到你的付款提醒，我核对到账后会联系你。" });
 		}
-		order.paidClaimedAt = now;
-		order.paidClaimCount = (Number(order.paidClaimCount) || 0) + 1;
-		await putOrder(kv, order);
+		const count = Math.max(Number(order.paidClaimCount) || 0, Number(previous?.count) || 0) + 1;
+		await kv.put("pcl:" + no, JSON.stringify({ at: now, count }));
+		// 兼容现有读取方（late-confirm.js 的 12/24 小时补偿、后台待确认列表只读订单字段，
+		// 且它们不在本次改动范围内）：重读最新订单，只补「订单上还不存在」的时间戳，
+		// 不碰其它任何字段，所以并发写回不会再覆盖管理员的修改。
+		try {
+			await updateOrderFields(kv, no, { paidClaimedAt: now, paidClaimCount: count }, { onlyIfMissing: true });
+		} catch { /* 兼容字段写失败不影响「已收到提醒」这个结果 */ }
 		// 只发给管理员：金额和订单号，不带任何凭据或客户隐私
 		try {
 			await dispatchAlert(env, "P1", "[客户已付款] 订单 " + no, [
@@ -689,6 +783,10 @@ async function handle(request, env) {
 		order.uuCode = "";
 		order.uuPass = "";
 		order.uuUpdatedAt = 0;
+		// 与到期回收（expiry-d1.js）、退款（admin.js）保持一致：作废远程凭据时要留时间戳。
+		// docs/rent-lifecycle.md 明确写「到期回收、退款、客户退租都会写」，之前这里漏了，
+		// 后台和排查时无法判断这单的 UU 凭据是什么时候作废的。
+		order.credentialsRevokedAt = now;
 		if (order.deviceId) {
 			const deviceId = order.deviceId;
 			order.deviceId = "";
@@ -743,10 +841,12 @@ async function handle(request, env) {
 		await kv.put("rcpt:" + receiptOrder.id, JSON.stringify({ orderId: receiptOrder.id, dataUrl: receiptBody.dataUrl, at: receiptAt, size: receiptBody.dataUrl.length }));
 		// 记下「客户声称已付全款」的时间：协议里 12/24 小时的补偿规则要靠它当证据
 		// （支付宝个人码没有回调，我们只能拿客户自己留下的最早证据）。写失败不影响收图。
-		if (!Number(receiptOrder.fullReceiptAt)) {
-			receiptOrder.fullReceiptAt = receiptAt;
-			try { await kv.put("ord:" + receiptOrder.id, JSON.stringify(receiptOrder)); } catch { /* 记账失败不影响收图 */ }
-		}
+		// 权威记录写独立键 fullrcpt:<订单号>；订单上的 fullReceiptAt 只为兼容现有读取方
+		// （后台页面、late-confirm.js），用「重读 + 最小合并」补，绝不拿旧对象整单回写。
+		try { await kv.put("fullrcpt:" + receiptOrder.id, String(receiptAt)); } catch { /* 证据键失败不影响收图 */ }
+		try {
+			await updateOrderFields(kv, receiptOrder.id, { fullReceiptAt: receiptAt }, { onlyIfMissing: true });
+		} catch { /* 记账失败不影响收图 */ }
 		// KV 最终一致：这里只能尽力避免重复写，结果不确定时提示人工核对。
 		return json({ ok: true, message: "已收到截图，待人工核对到账；请勿重复付款。" });
 	}
