@@ -782,6 +782,15 @@ export async function handleRentAdmin(request, env) {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			if (body.status === "paid") {
+				// 重复点「确认到账」时订单早就分配过了：直接说清楚，别让人误以为分配失败。
+				if (order.deviceId) {
+					return json({
+						ok: true, order: safeOrder(order), autoDelivered: true,
+						deliveryStarted: order.deliveryState === "pending" || order.deliveryState === "done",
+						deviceId: order.deviceId, manualActionRequired: false,
+						message: "这单已经分配到 " + order.deviceId + "，没有重复分配。", notice: NOTICE,
+					});
+				}
 				// 到账后在 D1 事务里原子分配一台机器，再发起交付；分配不了就退回人工，绝不半占着设备。
 				const assigned = await autoAssignAfterPayment(env, kv, order);
 				await sendCustomerStatus(env, order, "paid");

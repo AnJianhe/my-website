@@ -164,3 +164,18 @@ test("测试单即使到账也不自动分配", async () => {
 	assert.match(body.message, /测试单/);
 	assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM devices WHERE order_id <> ''").get().n, 0);
 });
+
+test("重复确认到账：不重复分配，直接说明已分配到哪台", async () => {
+	const { kv, d1, env } = setup();
+	await markPaid(env);
+	const deviceAfterFirst = d1.sqlite.prepare("SELECT order_id FROM devices WHERE id=?").get(DEVICE).order_id;
+	const second = await (await markPaid(env)).json();
+	assert.equal(second.autoDelivered, true);
+	assert.equal(second.deviceId, DEVICE);
+	assert.match(second.message, /没有重复分配/);
+	assert.equal(d1.sqlite.prepare("SELECT order_id FROM devices WHERE id=?").get(DEVICE).order_id, deviceAfterFirst);
+	assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM device_assignments").get().n, 1);
+	assert.equal(d1.sqlite.prepare("SELECT COUNT(*) AS n FROM orders WHERE id=?").get(ORDER).n, 1);
+	const order = JSON.parse(kv.data.get("ord:" + ORDER));
+	assert.equal(order.deviceId, DEVICE);
+});
