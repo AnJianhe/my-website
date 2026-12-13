@@ -7,7 +7,8 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, forgetOrder, recordManualBinding, releaseDevice, syncDeviceLedger } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
+import { auditDrift } from "./drift.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
@@ -849,7 +850,15 @@ export async function handleRentAdmin(request, env) {
 			if (renewals.length >= 100 || !Number.isInteger(order.months)) return fail("续期记录已达上限或租期无效", 409);
 			const expiresAt = addMonths(Math.max(order.expiresAt, Date.now()), months); if (expiresAt === null) return fail("到期时间超出范围");
 			order.expiresAt = expiresAt; order.months += months; order.renewals = [...renewals, { id: requestId, months, expiresAt }]; await save();
+			// 续期后把 D1 的到期时间一起改掉：否则到期释放那一轮会先把这单挑出来，再靠 KV 纠正，白跑一趟
+			await updateOrderExpiry(env, id, expiresAt).catch(() => null);
 			return json({ ok: true, order: safeOrder(order), duplicate: false, notice: NOTICE });
+		} else if (path === "drift") {
+			// 只读对账：把 KV 与 D1 的偏差摆出来，不自动"纠正"，避免误把有效订单的机器放跑。
+			if (me.role !== "admin") return fail("只有 admin 能查看对账结果", 403);
+			const drift = await auditDrift(env);
+			if (!drift.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
+			return json({ ok: true, ...drift, notice: NOTICE });
 		} else if (path === "expiry-release") {
 			// 手动触发一次到期释放：cron 每 4 小时一次，这里让管理员立刻核对结果。
 			// 条件与 cron 完全一致（D1 候选 + KV 复核 + 24 小时宽限期），手动点不会放宽。

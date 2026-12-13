@@ -403,6 +403,21 @@ export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAUL
 	return { ok: true, checked: rows.length, released, skipped };
 }
 
+/**
+ * 只改 D1 里这单的到期时间。
+ *
+ * 续期是在 KV 上做的（order.expiresAt），D1 若不同步，到期释放那一轮会先把这单挑出来、
+ * 再发现 KV 说还没到期而跳过——不算错误，但白跑一趟，而且后台看到的两边到期时间不一致。
+ */
+export async function updateOrderExpiry(env, orderId, expiresAt) {
+	if (!hasDb(env)) return null;
+	const expiry = Number(expiresAt);
+	if (typeof orderId !== "string" || !Number.isFinite(expiry) || expiry <= 0) return { ok: false, reason: "bad_input" };
+	const info = await env.RENT_DB.prepare("UPDATE orders SET expires_at = ?2 WHERE id = ?1").bind(orderId, expiry).run();
+	const changes = Number(info?.meta?.changes) || 0;
+	return { ok: changes === 1, changed: changes, reason: changes === 1 ? "" : "order_not_in_d1" };
+}
+
 /** 只读：D1 里当前可租台数（用于对账，不直接对外展示）。 */
 export async function countAvailable(env) {
 	if (!hasDb(env)) return null;

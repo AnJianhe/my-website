@@ -31,6 +31,7 @@ import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
 import { releaseExpiredRentals } from "./rent/expiry-d1.js";
+import { auditDrift } from "./rent/drift.js";
 import { escalateAlerts } from "./rent/alert.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { EXAM_BASE } from "./exam/config.js";
@@ -267,6 +268,14 @@ export async function scheduled(event, env, ctx) {
 			.then((r) => console.log("rent pending:", { checked: r.checked, sent: r.sent }))
 			.catch((e) => console.error("rent pending failed")),
 	);
+	// 每天 UTC 0 点：KV 与 D1 漂移检查（只报告，不自动纠正——哪边为准要看具体场景）
+	if (new Date(event.scheduledTime).getUTCHours() === 0) {
+		ctx.waitUntil(
+			auditDrift(env)
+				.then((r) => { if (r.ok && r.total > 0) console.log("rent drift:", { total: r.total, checked: r.checked }); })
+				.catch(() => console.error("rent drift failed")),
+		);
+	}
 	// 数据快照：每天一份，保留 30 天，防手滑改坏单条数据
 	ctx.waitUntil(
 		makeSnapshot(env)
