@@ -144,7 +144,10 @@ const title = "连不上？先自查";
                     html += row("你的时区", (Intl.DateTimeFormat().resolvedOptions().timeZone || "未知"), "");
                     html += row("当前时间", new Date().toLocaleString("zh-CN"), "");
                     html += row("浏览器", (navigator.userAgent || "").slice(0, 60), "");
-                    html += row("网络类型", (navigator.connection && navigator.connection.effectiveType) || "浏览器不提供", "");
+                    // navigator.connection 还没进 TS 的 lib.dom 类型；用 Reflect.get 读，
+                    // 既不会让 astro check 报 ts2339，浏览器里也照常能取到（取不到就是 undefined）
+                    var netConn = Reflect.get(navigator, "connection");
+                    html += row("网络类型", (netConn && netConn.effectiveType) || "浏览器不提供", "");
                     if (!res.ok) {
                         html += row("结论", "你的网络可能被限制了访问本站，换网络或关掉代理再试", "diag-bad");
                     } else if (ms > 3000) {
