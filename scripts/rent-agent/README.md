@@ -187,6 +187,21 @@ sudo rm -rf /Users/Shared/UURemote
 
 **放行开关（谨慎）**：确实只剩受系统保护的项时，可以加 `--allow-blocked`（或设 `RESET_ALLOW_BLOCKED=1`）让它 `passed:true`——但 `blocked` 里会如实列出哪些没删，后台也看得到，这不是"清干净了"的证据。默认不开。
 
+**要不要连租客的文件一起清（默认不清）**：默认只清登录态、会话、凭据和历史，**不动**租客主目录下的
+`Documents / Downloads / Desktop / Movies / Music / Pictures`。要连文件一起清，用：
+
+```bash
+# 临时一次
+./reset-macos.sh --apply --wipe-user-data
+
+# 或者让代理每次交付都带上（写进 rent-agent.env，代理会自动继承）
+echo 'RESET_WIPE_USER_DATA=1' >> ~/.rent-agent/rent-agent.env
+```
+
+为什么默认不开：这台机器可能你自己也在用，默认开等于默认删真实数据。开启前先确认
+`/Users/<租客账户>` 里的东西确实只是租客的。开启后这些路径会出现在重置结果的 `items` 里，后台看得见。
+
+
 ## 它上报什么、不上报什么
 
 | 上报 | 不上报 |
