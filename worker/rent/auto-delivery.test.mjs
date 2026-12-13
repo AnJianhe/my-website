@@ -67,9 +67,13 @@ test("确认到账：没有 D1 时只记录付款，退回人工分配", async (
 	assert.equal(order.deliveryState, undefined);
 	assert.equal(e.KV.data.get("dev:" + DEVICE), beforeDevice);
 	assert.equal(e.KV.data.has("dly:" + DEVICE), false);
-	assert.equal(mails.length, 1);
-	assert.doesNotMatch(mails[0].subject, /交付信息/);
-	assert.match(mails[0].text, /确认到账/);
+	// 一封给客户确认到账，一封给运维报「分配失败」（客户付了钱却没机器，必须有人看见）
+	const customerMails = mails.filter((m) => Array.isArray(m.to) && m.to.includes("buyer@example.test"));
+	assert.equal(customerMails.length, 1);
+	assert.doesNotMatch(customerMails[0].subject, /交付信息/);
+	assert.match(customerMails[0].text, /确认到账/);
+	const alertMail = mails.find((m) => /分配失败/.test(String(m.subject || "")));
+	assert.ok(alertMail, "分配失败应该给运维发一封 P1 告警");
 });
 test("手动绑定设备后同样自动发起交付", async (t) => {
 	t.mock.method(console, "log", () => {});
