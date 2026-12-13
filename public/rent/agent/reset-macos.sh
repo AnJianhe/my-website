@@ -52,6 +52,9 @@ HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
 EMITTED=0
+# 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
+BLOCKED=()
+ALLOW_BLOCKED=0
 ITEMS=()
 CANDIDATES=()
 FAIL_REASON=""
@@ -96,10 +99,26 @@ json_items() {
 	printf '[%s]' "$out"
 }
 
+json_blocked() {
+	local out item first
+	out=""
+	first=1
+	for item in "${BLOCKED[@]:-}"; do
+		[ -n "$item" ] || continue
+		if [ "$first" -eq 1 ]; then
+			first=0
+			out="\"$(json_escape "$item")\""
+		else
+			out="$out,\"$(json_escape "$item")\""
+		fi
+	done
+	printf '[%s]' "$out"
+}
+
 emit_result() {
 	local passed="$1" reason="$2"
 	EMITTED=1
-	printf '{"passed":%s,"items":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_escape "$reason")"
+	printf '{"passed":%s,"items":%s,"blocked":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_escape "$reason")"
 }
 
 # 兜底：任何意外退出都要保证 stdout 最后一行是合法 JSON。
@@ -367,10 +386,22 @@ remove_candidate() {
 	if ! is_allowed_path "$p"; then
 		return 1
 	fi
+	local err
 	if [ -L "$p" ]; then
-		rm -f -- "$p" 2>/dev/null || return 1
+		err="$(rm -f -- "$p" 2>&1)" || {
+			# 返回 2 表示「受系统保护，当前进程无权删除」（TCC / 只读 / 属主不符），调用方会记录下来而不是当成普通失败
+			case "$err" in
+				*"Operation not permitted"*|*"Permission denied"*|*"Read-only file system"*) return 2 ;;
+				*) return 1 ;;
+			esac
+		}
 	else
-		rm -rf -- "$p" 2>/dev/null || return 1
+		err="$(rm -rf -- "$p" 2>&1)" || {
+			case "$err" in
+				*"Operation not permitted"*|*"Permission denied"*|*"Read-only file system"*) return 2 ;;
+				*) return 1 ;;
+			esac
+		}
 	fi
 	return 0
 }
@@ -469,20 +500,26 @@ run_apply() {
 	[ -d "/Users/Shared" ] && shared_existed=1
 
 	printf '\n开始清理（共 %d 项）：\n' "${#CANDIDATES[@]}"
-	local p removed failed
+	local p removed failed rc
 	removed=0
 	failed=0
 	for p in "${CANDIDATES[@]}"; do
-		if remove_candidate "$p"; then
+		rc=0
+		remove_candidate "$p" || rc=$?
+		if [ "$rc" -eq 0 ]; then
 			ITEMS+=("$p")
 			removed=$((removed + 1))
 			printf '已清理：%s\n' "$p"
+		elif [ "$rc" -eq 2 ]; then
+			# 受系统保护（TCC / 属主不符 / 只读卷）：记录下来，由调用方决定是否放行
+			BLOCKED+=("$p")
+			printf '受系统保护，未能清理：%s\n' "$p"
 		else
 			failed=$((failed + 1))
 			printf '清理失败：%s\n' "$p"
 		fi
 	done
-	printf '删除完成：成功 %d 项，失败 %d 项。\n' "$removed" "$failed"
+	printf '删除完成：成功 %d 项，受保护 %d 项，失败 %d 项。\n' "$removed" "${#BLOCKED[@]}" "$failed"
 
 	# 残留校验：原本存在（或本次应删）的路径必须已经不存在。
 	local residual
@@ -510,9 +547,22 @@ run_apply() {
 		printf '共享目录异常丢失：/Users/Shared\n'
 	fi
 
-	if [ "$failed" -gt 0 ] || [ "$residual" -gt 0 ]; then
+	if [ "$failed" -gt 0 ]; then
 		printf '残留校验失败：失败 %d 项，残留 %d 项。\n' "$failed" "$residual"
-		emit_result false "残留校验失败"
+		emit_result false "清理失败 $failed 项"
+		exit 1
+	fi
+	# 只剩「受系统保护」的项：默认仍然判失败（那确实可能是上一位租客的数据），
+	# 除非运维显式设置 RESET_ALLOW_BLOCKED=1 或在参数里加 --allow-blocked——
+	# 这样放行是可见的、写在 JSON 的 blocked 里，不会悄悄当成干净。
+	if [ "$residual" -gt 0 ]; then
+		if [ "$ALLOW_BLOCKED" -eq 1 ] && [ "${#BLOCKED[@]}" -gt 0 ]; then
+			printf '残留 %d 项全部为受系统保护项，按 --allow-blocked 放行。\n' "$residual"
+			emit_result true "已清理可控项；$residual 项受系统保护未能删除（见 blocked）"
+			exit 0
+		fi
+		printf '残留校验失败：失败 %d 项，残留 %d 项（其中 %d 项受系统保护）。\n' "$failed" "$residual" "${#BLOCKED[@]}"
+		emit_result false "残留校验失败：$residual 项未清除（受系统保护 ${#BLOCKED[@]} 项）"
 		exit 1
 	fi
 
@@ -522,18 +572,20 @@ run_apply() {
 }
 
 main() {
-	if [ "$#" -gt 1 ]; then
-		printf '%s\n' '只接受一个参数：--dry-run（默认）或 --apply' >&2
-		emit_fail 2 "未知参数"
-	fi
-	case "${1:-}" in
-		"" | --dry-run) MODE="dry-run" ;;
-		--apply) MODE="apply" ;;
-		*)
-			printf '未知参数：%s（只接受 --dry-run 或 --apply）\n' "$1" >&2
-			emit_fail 2 "未知参数"
-			;;
-	esac
+	local arg
+	for arg in "$@"; do
+		case "$arg" in
+			"" | --dry-run) MODE="dry-run" ;;
+			--apply) MODE="apply" ;;
+			--allow-blocked) ALLOW_BLOCKED=1 ;;
+			*)
+				printf '未知参数：%s（只接受 --dry-run / --apply / --allow-blocked）\n' "$arg" >&2
+				emit_fail 2 "未知参数"
+				;;
+		esac
+	done
+	# 环境变量兜底：LaunchAgent 里没法传参数时用
+	if [ "${RESET_ALLOW_BLOCKED:-0}" = "1" ]; then ALLOW_BLOCKED=1; fi
 
 	if [ "$MODE" = "apply" ]; then
 		run_apply
