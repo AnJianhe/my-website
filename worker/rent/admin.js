@@ -12,6 +12,7 @@ import { auditDrift } from "./drift.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
+import { dispatchAlert } from "./alert.js";
 import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
@@ -966,7 +967,22 @@ export async function handleRentAdmin(request, env) {
 						notice: NOTICE,
 					});
 				}
-				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
+				// 自动分配失败 → 主动告警：这单已经收钱却没机器，页面关掉就没人记得了。
+			// 常见原因：没有 deployment_status='ready' 的空闲机器（待验收的设备不会自动分配）。
+			try {
+				await dispatchAlert(env, "P1", "[分配失败] 订单 " + order.id + " 已到账但没有机器", [
+					"确认到账成功，但自动分配没有成功：" + assigned.reason,
+					"订单：" + order.id,
+					"客户：" + (order.name || "") + "　" + (order.planName || ""),
+					"金额：¥" + Number(order.amount || 0).toLocaleString("zh-CN"),
+					"",
+					"要先确认有没有「已验收就绪」的空闲机器；后台设备卡片可以改部署状态。",
+					"到 /rent/admin/ 处理。",
+				]);
+			} catch {
+				// 告警失败不影响「已记录到账」这个结论
+			}
+			return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
 			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
