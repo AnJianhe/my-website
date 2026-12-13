@@ -1,4 +1,5 @@
 import { listKv } from "../kv-list.js";
+import { OWNER_EMAIL } from "./notify.js";
 /**
  * 告警通道。
  *
@@ -170,7 +171,8 @@ async function sendAliyunVoice(env, text) {
 export async function dispatchAlert(env, level, title, lines) {
 	const text = lines.join("\n");
 	const results = {};
-	results.mail = await sendMail(env, env.ALERT_EMAIL, title, text);
+	// 没单独配 ALERT_EMAIL 就发给老板邮箱：线上只有 RESEND_API_KEY，「告警配了但没人收」等于没告警。
+	results.mail = await sendMail(env, env.ALERT_EMAIL || OWNER_EMAIL, title, text);
 	results.bark = await sendBark(env, title, text.slice(0, 200));
 	results.feishu = await sendFeishu(env, title, text);
 	results.telegram = await sendTelegram(env, title, text);

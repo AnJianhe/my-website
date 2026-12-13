@@ -12,6 +12,8 @@ import { listKv } from "../kv-list.js";
  */
 
 const TO_ADDRESS = "2789791910@qq.com";
+/** 老板（运维）邮箱：告警没有单独配 ALERT_EMAIL 时用它兜底，别让告警悄悄发不出去。 */
+export const OWNER_EMAIL = TO_ADDRESS;
 const FROM = { email: "cathe@mycathe.com", name: "CatHe" };
 
 function beijingTime(ts) {
