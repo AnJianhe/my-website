@@ -15,7 +15,9 @@ import { dispatchAlert, shouldAlert } from "./alert.js";
 import { backupStatus, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordMetrics } from "./monitor.js";
-import { notifyNewOrder, sendDeliveryCodeMail } from "./notify.js";
+import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
+import { checkSendLimit, issueCode, verifyCode, verifyTicket } from "./otp.js";
+import { customerDeposit, handleDepositReceipt, readDeposit } from "./deposit-kv.js";
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
@@ -398,10 +400,38 @@ async function handle(request, env) {
 		// 客户可联系客服获取，待引入可靠的邮箱所有权验证后再恢复自助查询。
 		return json(payload);
 	}
-	// KV 的验证码校验缺少强一致性保障，暂停发送、验证与邮箱找回。
-	if ((path === "/order/otp" || path === "/order/otp-verify" || path === "/order/find") && request.method === "POST") {
-		return json({ ok: false, error: "自助订单查询和邮箱验证暂不可用，请联系客服办理。" }, 503);
+	// KV is eventually consistent: concurrent OTP attempts, issuance, deletion and
+	// quota updates are not atomic, so one-time use and limits are best effort only.
+	if ((path === "/order/otp" || path === "/order/otp-verify") && request.method === "POST") {
+		if (!kv || !env.RESEND_API_KEY) return json({ ok: false, error: "验证服务暂不可用" }, 503);
+		const body = await readJson(request);
+		const no = String(body?.no || "").trim().toLowerCase();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "请核对订单号" }, 400);
+		try {
+			const o = await getOrder(kv, no);
+			if (!o || o.id !== no || !o.email || (path === "/order/otp" && String(body?.email || "").trim().toLowerCase() !== String(o.email).trim().toLowerCase())) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
+			if (path === "/order/otp") {
+				const ip = request.headers.get("cf-connecting-ip") || "";
+				const limit = await checkSendLimit(kv, o, { ip });
+				if (!limit.ok) return json({ ok: false, error: "操作过于频繁，请稍后重试。" }, 429);
+				const issued = await issueCode(kv, o, { ip });
+				const mail = await sendOrderCodeMail(env, o, issued.code);
+				if (!mail.sent) {
+					await kv.delete("otp:" + no);
+					return json({ ok: false, error: "验证码未发送，请稍后重试。" }, 503);
+				}
+				return json({ ok: true, message: "验证码已发送至下单邮箱，请查收。" });
+			}
+			const checked = await verifyCode(kv, o, body?.code);
+			if (!checked.ok) return json({ ok: false, error: "验证失败，请核对信息或重新获取验证码。" }, 400);
+			const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_QUERY);
+			// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
+			const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
+			const showCredential = o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
+			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: stock.stale === true, createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
+		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
+	if (path === "/order/find" && request.method === "POST") return json({ ok: false, error: "邮箱找回暂不可用，请联系客服。" }, 503);
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		const body = await readJson(request);
@@ -488,7 +518,8 @@ async function handle(request, env) {
 	}
 	// 旧票据可能由不安全的验证码校验签发，暂不接受任何票据。
 	if (path === "/receipt" && request.method === "POST") {
-		return json({ ok: false, error: "自助上传付款截图暂不可用，请联系客服办理。" }, 503);
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 503);
+        return handleDepositReceipt(request, kv, verifyTicket);
 	}
 	// 库存展示缓存仅返回保守数字，待部署设备须人工验收。
 	if (path === "/stock" && request.method === "GET") {

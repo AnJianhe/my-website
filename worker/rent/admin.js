@@ -1,4 +1,5 @@
 import { listKv } from "../kv-list.js";
+import { readDeposit, submitDeposit, confirmDeposit } from "./deposit-kv.js";
 /** 博客租赁后台。KV 仅最终一致；所有写操作须由管理员串行执行并人工核对，禁止自动锁机或清空数据。 */
 import { currentUser, json } from "../auth.js";
 import { getPromo, listPromos, makeCode, normalizeCode, savePromo } from "./promo.js";
@@ -218,6 +219,20 @@ export async function handleRentAdmin(request, env) {
 		if (me.role !== "admin" && me.role !== "rent_admin") return fail("只有管理员能操作", 403);
 		const url = new URL(request.url), path = url.pathname.slice("/api/admin/rent/".length), kv = env.STATS;
 		if (!kv) return fail("服务端未配置存储", 503);
+		if (request.method === "GET" && path === "deposit-receipt") {
+			const id = url.searchParams.get("id") || "";
+			if (!idOk(id)) return fail("订单号格式不对");
+			const deposit = await readDeposit(kv, id);
+			if (!deposit) return fail("没有定金记录", 404);
+			const receipt = await read(kv, "deposit-receipt:" + deposit.receiptRef);
+			if (!receipt || receipt.orderId !== id) return fail("没有凭证", 404);
+			return json({ ok: true, dataUrl: receipt.dataUrl, at: receipt.at, notice: NOTICE });
+		}
+		if (request.method === "GET" && path === "deposit") {
+			const id = url.searchParams.get("id") || "";
+			if (!idOk(id)) return fail("订单号格式不对");
+			return json({ ok: true, deposit: await readDeposit(kv, id), notice: NOTICE });
+		}
 		if (request.method === "GET" && path === "orders") {
 			const orders = (await list(kv, "ord:", "http.rent.admin.orders")).map((r) => safeOrder(r.value)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 			return json({ ok: true, orders, notice: NOTICE });
@@ -291,6 +306,17 @@ export async function handleRentAdmin(request, env) {
 		if (request.headers.get("origin") !== url.origin) return fail("请求来源不合法", 403);
 		if (!(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")) return fail("需要 JSON 请求");
 		let body; try { body = await request.json(); } catch { return fail("请求格式错误"); }
+		if (path === "deposit-submit" || path === "deposit-confirm") {
+			if (!idOk(body?.id)) return fail("订单号格式不对");
+			const order = await read(kv, "ord:" + body.id);
+			if (!order || order.id !== body.id) return fail("订单不存在", 404);
+			try {
+				const deposit = path === "deposit-submit"
+					? await submitDeposit(kv, order, body.receiptRef)
+					: await confirmDeposit(kv, order, { receivedAmount: body.receivedAmount, reference: body.reference, actor: me.name || me.email || "admin", estimatedDelivery: body.estimatedDelivery });
+				return json({ ok: true, deposit, notice: NOTICE });
+			} catch { return fail("操作未完成，请核对订单、金额和定金状态后重试", 409); }
+		}
 		if (path === "promo") {
 			// 生成优惠码：面额固定额或百分比，可选次数、有效期、前缀
 			const kind = body.kind === "percent" ? "percent" : "fixed";
