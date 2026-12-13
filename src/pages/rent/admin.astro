@@ -1552,7 +1552,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             actions.appendChild(later);
             dialog.append(title, lead, rows, actions);
             dialog.addEventListener('close', () => dialog.remove(), { once: true });
-            document.body.appendChild(dialog);
+            // 付款按钮由 root 委托处理，弹窗必须挂在同一事件冒泡路径上。
+            root.appendChild(dialog);
             dialog.showModal();
         }
         async function payUnpaid(id) {
