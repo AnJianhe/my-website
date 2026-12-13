@@ -21,6 +21,11 @@ function beijingTime(ts) {
 	return new Date(ts + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ") + " (北京时间)";
 }
 
+/** 给运维（老板）自己发一封纯文本邮件；告警/提醒类复用这一个出口。 */
+export async function sendOwnerMail(env, subject, lines) {
+	return send(env, subject, lines);
+}
+
 async function send(env, subject, lines) {
 	if (!env.EMAIL) {
 		console.log("notify: 没有 EMAIL 绑定，跳过");
