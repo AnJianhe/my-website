@@ -71,7 +71,7 @@
 
 | 协议原文（`src/pages/rent/terms.astro`） | 实现 |
 |---|---|
-| 12 小时内确认收款，超时赔 1 天 | `late-confirm.js` + `admin.js` 确认到账时补 `expiresAt += 1 天`，写 `compensation` |
+| 12 小时内确认收款，超时赔 1 天 | `late-confirm.js` + `admin.js` 确认到账时补 `expiresAt += 1 天`，写 `compensation`；`unconfirmed-payment.js` 在客户说付了 10 小时还没确认时先提醒自己一次；后台订单卡片显示「待确认已等 N 小时」，超 12 小时变橙 |
 | 超过 24 小时你可以选择退款 | `refundEligibleAt` 标记，后台卡片显示「可退款」，客户查单页也会提示 |
 | 到期前 7 / 3 / 1 天各发一封提醒 | `notify.js` `notifyExpiringOrders`，按 `nt:exp7/3/1:<订单号>` 去重 |
 | 到期后 24 小时宽限期 | `expiry-d1.js` `DEFAULT_GRACE_MS = 24h` |
