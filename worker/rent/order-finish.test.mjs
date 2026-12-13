@@ -155,6 +155,10 @@ test("客户页有「我用完了」入口，且不会绕过邮箱验证", async
 	assert.match(rent, /if \(!lkTicket\) \{ lkMsg\("请先点「发送验证码」验证邮箱，再操作退租。"/);
 });
 
+test("未付款的订单不显示「我用完了」按钮（点了也只会被拒）", () => {
+	const rent = readFileSync(new URL("../../src/pages/rent.astro", import.meta.url), "utf8");
+	assert.match(rent, /finishRent"\)\.style\.display = d\.paid && !closed && !d\.finishedAt \? "" : "none"/);
+});
 test("用户协议写明了自助退租与清理时机", async () => {
 	const terms = readFileSync(new URL("../../src/pages/rent/terms.astro", import.meta.url), "utf8");
 	assert.match(terms, /我用完了（退租）/);
