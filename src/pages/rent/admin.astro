@@ -1348,10 +1348,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 actions.push('<span class="admin-queue-badge" title="按订单创建先后排序；付清并经人工确认后才会分配机器">排队第 ' + queuePosition + ' 位</span>');
             }
 
-            actions.push(
-                '<button type="button" data-action="paid" data-id="' + escape(o.id) + '">'
-                + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>'
-            );
+            // 已退款/已取消是终态：不能再点「确认到账」（那会把退款单改回已到账并重新分配设备）
+            if (o.status === 'refunded' || o.status === 'cancelled') {
+                actions.push('<span class="admin-queue-badge">' + (o.status === 'refunded' ? '已退款' : '已取消') + '，不可再确认到账</span>');
+            } else {
+                actions.push(
+                    '<button type="button" data-action="paid" data-id="' + escape(o.id) + '">'
+                    + (o.status === 'paid' ? '标为未到账' : '确认到账') + '</button>'
+                );
+            }
             if (o.status === 'paid' && !o.deviceId && o.isTest !== true) {
                 actions.push('<button type="button" class="primary" data-action="bind" data-id="' + escape(o.id) + '">交付绑定</button>');
             }
@@ -1407,9 +1412,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 uuBlock = '<div class="oc-uu missing">UU 凭据还没上报。在 Mac 上跑一次上报脚本，或手工让客户用设备码连接。</div>';
             }
 
-            // 后台订单接口目前不返回重置状态：只有带 resetRequiredAt 的订单才显示，缺省就不渲染，不给旧单编造状态
-            const resetRow = o.resetRequiredAt
-                ? '<div class="oc-meta-row oc-meta-row--wide"><dt>重置状态</dt><dd>已要求重置（未完成），交付前需完成重置</dd></div>'
+            // 只在「要求过重置、但交付还没完成」时提示。交付完成后 resetRequiredAt 会一直留着，
+            // 老条件会让已交付的单永远显示「未完成」，和旁边的「凭据已上报」自相矛盾。
+            const resetRow = o.resetRequiredAt && o.deliveryState !== 'done' && !o.releasedAt
+                ? '<div class="oc-meta-row oc-meta-row--wide"><dt>重置状态</dt><dd>交付前需完成重置（尚未交付）</dd></div>'
                 : '';
 
             return '<article class="order-card' + (o.isTest === true ? ' is-test' : '') + '" data-status="' + escape(o.status || '') + '" data-order="' + escape(o.id) + '">'

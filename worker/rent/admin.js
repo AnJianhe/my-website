@@ -759,6 +759,13 @@ export async function handleRentAdmin(request, env) {
 				deviceId: order.deviceId || "",
 				termsVersion: order.termsVersion || "",
 				agreedAt: order.agreedAt || 0,
+				// 按订单号查看（KV 列表不可用时的兜底）靠这几个字段判断交付到哪一步，之前漏了它们
+				deliveryState: order.deliveryState || "",
+				deliveryId: order.deliveryId || "",
+				deliveryMailState: order.deliveryMailState || "",
+				uuCode: order.uuCode || "",
+				hasCredential: !!(order.uuCode || order.uuPass),
+				releasedAt: order.releasedAt || 0,
 				invoiceTitle: order.invoiceTitle || "",
 				invoiceTaxNo: order.invoiceTaxNo || "",
 				refundedAt: order.refundedAt || 0,

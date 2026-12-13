@@ -647,7 +647,7 @@ async function handle(request, env) {
 		try { receiptOrder = JSON.parse(await kv.get("ord:" + receiptBody.orderNo)); } catch { receiptOrder = null; }
 		if (!receiptOrder || receiptOrder.id !== receiptBody.orderNo || !(await verifyTicket(kv, receiptOrder, receiptBody.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱" }, 401);
 		if (typeof receiptBody.dataUrl !== "string" || receiptBody.dataUrl.length > 1800000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(receiptBody.dataUrl)) return json({ ok: false, error: "截图格式或大小不正确" }, 400);
-		if (receiptOrder.status === "paid" || receiptOrder.status === "cancelled") return json({ ok: false, error: "订单状态不允许提交，请联系客服核对，勿重复付款" }, 409);
+		if (receiptOrder.status === "paid" || receiptOrder.status === "cancelled" || receiptOrder.status === "refunded") return json({ ok: false, error: "订单状态不允许提交，请联系客服核对，勿重复付款" }, 409);
 		if (await kv.get("rcpt:" + receiptOrder.id)) return json({ ok: false, error: "已提交过全款截图，请联系客服核对，勿重复付款" }, 409);
 		await kv.put("rcpt:" + receiptOrder.id, JSON.stringify({ orderId: receiptOrder.id, dataUrl: receiptBody.dataUrl, at: Date.now(), size: receiptBody.dataUrl.length }));
 		// KV 最终一致：这里只能尽力避免重复写，结果不确定时提示人工核对。
