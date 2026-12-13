@@ -145,8 +145,10 @@ test("同步台账：占用关系与 D1 旧值不一致时会报冲突，而不�
 	assert.equal(result.conflicts[0].deviceId, "mac601");
 	assert.equal(result.conflicts[0].d1OrderId, "9".repeat(16));
 	assert.equal(result.conflicts[0].kvOrderId, "");
-	// 以 KV 为准：同步后 D1 也认为它空闲
-	assert.equal(db.sqlite.prepare("SELECT order_id FROM devices WHERE id='mac601'").get().order_id, "");
+	// 不覆写：KV 说空闲、D1 说被占时，保留 D1 的占用（照 KV 清空会让有效订单的机器被放跑，
+	// 而且这台设备会被当成空闲派单、撞唯一约束导致之后所有认领都失败）
+	assert.equal(result.conflicts[0].keptD1, true);
+	assert.equal(db.sqlite.prepare("SELECT order_id FROM devices WHERE id='mac601'").get().order_id, "9".repeat(16));
 });
 
 test("没有绑定 D1 时两个函数都返回 null，调用方可以退回原逻辑", async () => {
