@@ -1432,6 +1432,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<span class="oc-badge">' + escape(statusText) + '</span>'
                 + (o.isTest === true ? '<span class="oc-badge oc-test">测试单</span>' : '')
                 + (o.archived === true ? '<span class="oc-badge oc-test">已归档</span>' : '')
+                // 协议承诺的补偿、以及到期回收后的待清理状态，后台要一眼能看见
+                + (Number(o.compensation && o.compensation.days) > 0
+                    ? '<span class="oc-badge" style="background:#38b48b;border-color:#38b48b;color:#fff" title="确认收款超过 ' + escape(String(Number(o.compensation.hours) || 12)) + ' 小时，已按协议补 1 天">补 ' + escape(String(Number(o.compensation.days))) + ' 天</span>'
+                    : '')
+                + (o.refundEligibleAt ? '<span class="oc-badge" style="background:#e8a33d;border-color:#e8a33d;color:#fff" title="确认收款超过 24 小时，客户按协议可要求退款">可退款</span>' : '')
+                + (o.resetPending === true ? '<span class="oc-badge" title="租期结束已回收，下次交付前必须清空数据">待清理</span>' : '')
                 + (Array.isArray(o.tags) ? o.tags.map((t) => '<span class="oc-tag">' + escape(t) + '</span>').join('') : '')
                 + '<button type="button" class="oc-tl-toggle" data-action="timeline" data-id="' + escape(o.id) + '">时间线</button>'
                 + '</div>'

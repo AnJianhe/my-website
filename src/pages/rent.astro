@@ -2219,6 +2219,19 @@ const rateText = RATE.toFixed(2);
                 } else if (d.expiresAt) {
                     html += '<div class="mt-2 text-sm text-75">已于 ' + fmtBeijing(d.expiresAt) + ' 到期</div>';
                 }
+                // 补偿 / 退款资格 / 待清理：都是我们写进订单的事实，客户应该看得见
+                if (Number(d.compensationDays) > 0) {
+                    html += '<div class="mt-1 text-xs text-75">已按协议补偿 ' + Number(d.compensationDays)
+                        + ' 天使用时间（确认收款超过 12 小时）。</div>';
+                }
+                if (d.refundEligible) {
+                    html += '<div class="mt-1 text-xs" style="color:#e8a33d">确认收款超过 24 小时，'
+                        + '按协议你可以要求退款：回复邮件或微信找我即可。</div>';
+                }
+                if (d.resetPending && d.releasedAt) {
+                    html += '<div class="mt-1 text-xs text-75">机器已回收，数据会在下次交付前清空；'
+                        + '想现在就清掉，可以点下边的「我用完了（退租）」。</div>';
+                }
                 // 快到期或已到期：给一个续费入口
                 var leftDays = d.expiresAt ? Math.ceil((d.expiresAt - now) / 86400000) : null;
                 if (d.paid && (leftDays === null || leftDays <= 30)) {

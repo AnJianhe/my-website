@@ -28,6 +28,7 @@ function setup(response = { ok: true, message: "已通知" }) {
             addEventListener: (type, fn) => { if (type === 'click') handler = fn; },
         },
         fetch: async (url, options) => { requests.push({ url, options }); return { json: async () => response }; },
+        rentFetch: async (url, options) => { requests.push({ url, options }); return { json: async () => response }; },
     };
     vm.runInNewContext(`${beforeBoot}\nfunction boot(d) { ${init[0]}\n${assignment[0]} }\n${listener}\nglobalThis.startOrder = boot;`, context);
     return { context, button, elements, requests, click: () => handler({ target: button }) };

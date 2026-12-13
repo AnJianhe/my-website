@@ -25,11 +25,17 @@ for (const [name, failure] of [
 			},
 		}]));
 		let request = 0;
+		const doFetch = () => ++request === 1
+			? Promise.resolve({ ok: true, json: async () => ({ ok: true, total: 8, inUse: 8, available: 0, nextFreeAt: 1800000000000, pendingDeployment: 2, nextDeploymentAt: 1800100000000 }) })
+			: failure();
 		const context = vm.createContext({
-			document: { getElementById: (id) => elements[id] },
-			fetch: () => ++request === 1
-				? Promise.resolve({ ok: true, json: async () => ({ ok: true, total: 8, inUse: 8, available: 0, nextFreeAt: 1800000000000, pendingDeployment: 2, nextDeploymentAt: 1800100000000 }) })
-				: failure(),
+			document: { getElementById: (id) => elements[id], addEventListener() {} },
+			fetch: doFetch,
+			// 页面里的接口调用已经统一走 rentFetch（带超时封装），这里直接转发给桩 fetch
+			rentFetch: () => doFetch(),
+			AbortController,
+			setTimeout,
+			clearTimeout,
 		});
 		vm.runInContext(stockScript, context);
 		context.loadStock();

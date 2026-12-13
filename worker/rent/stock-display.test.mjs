@@ -7,7 +7,7 @@ const rent = readFileSync(new URL("../../src/pages/rent.astro", import.meta.url)
 const status = readFileSync(new URL("../../src/pages/rent/status.astro", import.meta.url), "utf8");
 async function render(page, data, fail = false) {
  const nodes = new Map();
- const document = { getElementById(id) { if (!nodes.has(id)) nodes.set(id, {textContent:"", innerHTML:"", classList:{add(){},remove(){}}}); return nodes.get(id); } };
+ const document = { getElementById(id) { if (!nodes.has(id)) nodes.set(id, {textContent:"", innerHTML:"", classList:{add(){},remove(){}}}); return nodes.get(id); }, addEventListener() {} };
  const fetch = async () => { if (fail) throw Error("offline"); return {ok:true, json:async()=>data}; };
  let script;
  if (page === 'rent') {
@@ -21,7 +21,7 @@ async function render(page, data, fail = false) {
  } else {
   script = status.slice(status.lastIndexOf('<script>') + 8, status.lastIndexOf('</script>'));
  }
- vm.runInNewContext(script, {document, fetch, Date, Number, String, Error});
+ vm.runInNewContext(script, {document, fetch, rentFetch: (url, init) => fetch(url, init), AbortController, setTimeout, clearTimeout, Date, Number, String, Error});
  await new Promise(resolve => setImmediate(resolve));
  return nodes;
 }

@@ -798,6 +798,15 @@ export async function handleRentAdmin(request, env) {
 				invoiceTaxNo: order.invoiceTaxNo || "",
 				refundedAt: order.refundedAt || 0,
 				refundAmount: order.refundAmount || 0,
+				// 协议补偿与到期回收状态：导出对账时要能看出这单补过天、凭据是否已作废
+				compensationDays: Number(order.compensation?.days) || 0,
+				compensationHours: Number(order.compensation?.hours) || 0,
+				refundEligibleAt: order.refundEligibleAt || 0,
+				resetPending: order.resetPending === true,
+				resetPendingReason: order.resetPendingReason || "",
+				credentialsRevokedAt: order.credentialsRevokedAt || 0,
+				finishedAt: order.finishedAt || 0,
+				finishedBy: order.finishedBy || "",
 				exportedAt: Date.now(),
 			};
 			return json({ ok: true, data: payload, notice: NOTICE });
