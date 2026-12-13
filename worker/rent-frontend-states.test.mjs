@@ -35,3 +35,18 @@ test("客户页：续费按 plan 字段填回平台/档位/月数，不再靠中
 test("客户页：创建备份要带上邮箱验证票据", () => {
 	assert.match(rent, /body: JSON\.stringify\(\{ orderId: orderNo, ticket: lkTicket \}\)/);
 });
+
+test("客户页：定金与全款截图是两个独立入口，付了定金不会落到全款槽", () => {
+	// 真实事故：客户付了定金、点了唯一的「上传已付款截图」，截图进全款槽，
+	// 后台「定金核账」看不到，只能人工去 KV 里翻。
+	assert.match(rent, /id="uploadDeposit"/);
+	assert.match(rent, /id="uploadFull"/);
+	assert.match(rent, /document\.getElementById\("uploadDeposit"\)\.addEventListener\("click", function \(\) \{/);
+	// 定金按钮把 stage 设成 deposit，全款按钮设成 full，互不覆盖
+	const depositHandler = rent.slice(rent.indexOf('document.getElementById("uploadDeposit").addEventListener'));
+	const fullHandlerAt = rent.indexOf('document.getElementById("uploadFull").addEventListener');
+	assert.ok(depositHandler.length > 0);
+	assert.ok(fullHandlerAt > 0);
+	assert.match(depositHandler.slice(0, 400), /lkStage = "deposit"/);
+	assert.match(rent.slice(fullHandlerAt, fullHandlerAt + 400), /lkStage = "full"/);
+});

@@ -209,7 +209,10 @@ const rateText = RATE.toFixed(2);
                     <p class="warn">付款截图提交后需人工核账，不代表到账或锁位；如已付款请勿重复付款，遇到问题请联系客服。</p>
                     <div class="result-actions">
                         <button id="payDeposit" type="button" class="btn btn-outline">付定金</button>
-                        <button id="uploadFull" type="button" class="btn btn-primary">上传已付款截图</button>
+                        <!-- 定金和全款必须是两个入口：共用一个「上传已付款截图」时，客户付了定金点它，
+                             截图会落在全款槽里，后台「定金核账」永远看不到这笔定金。 -->
+                        <button id="uploadDeposit" type="button" class="btn btn-primary">上传定金截图</button>
+                        <button id="uploadFull" type="button" class="btn">上传全款截图</button>
                     </div>
                     <p class="hint">定金金额以订单核验结果为准；是否抵扣以人工核对为准，不代表已经锁位。</p>
 
@@ -2474,6 +2477,7 @@ const rateText = RATE.toFixed(2);
                             document.getElementById("payDeposit").style.display = d.paid || closed || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
                             document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
+                            document.getElementById("uploadDeposit").style.display = d.paid || closed || dep || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
                             lkMsg(d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
@@ -2494,12 +2498,20 @@ const rateText = RATE.toFixed(2);
                     lkMsg("请扫码付定金 ¥" + (lkOrder.deposit) + "，付完把截图传上来。", "text-(--primary)");
                 });
 
+                document.getElementById("uploadDeposit").addEventListener("click", function () {
+                    if (!lkOrder) return;
+                    lkStage = "deposit";
+                    renderQrInto(document.getElementById("lkQr"), lkOrder.deposit);
+                    document.getElementById("lkUpload").classList.remove("hidden");
+                    lkMsg("请先扫码付定金 ¥" + (lkOrder.deposit || 0) + "，付完把这张截图传上来。", "text-(--primary)");
+                });
+
                 document.getElementById("uploadFull").addEventListener("click", function () {
                     if (!lkOrder) return;
                     lkStage = "full";
                     document.getElementById("lkQr").innerHTML = "";
                     document.getElementById("lkUpload").classList.remove("hidden");
-                    lkMsg("请选择已付款截图；若已付定金，请先联系客服核对余额，勿重复付款。", "text-75");
+                    lkMsg("这是全款/尾款截图入口；只付了定金请点「上传定金截图」，勿重复付款。", "text-75");
                 });
 
                 document.getElementById("lkReceiptFile").addEventListener("change", function () {
@@ -2532,6 +2544,7 @@ const rateText = RATE.toFixed(2);
                                 if (lkStage === "deposit") {
                                     lkOrder.depositRecord = { status: "pending_review" };
                                     document.getElementById("payDeposit").style.display = "none";
+                                    document.getElementById("uploadDeposit").style.display = "none";
                                 } else {
                                     document.getElementById("uploadFull").style.display = "none";
                                 }
