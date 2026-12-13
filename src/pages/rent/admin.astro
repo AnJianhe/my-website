@@ -52,7 +52,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         <section class="admin-block" aria-labelledby="admin-h-devices">
                             <div class="admin-block-head">
                                 <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
-                                <button id="rent-add-device" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">新增设备</button>
+                                <span class="admin-block-actions">
+                                    <button id="rent-sync-d1" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="把这份设备台账写进 D1；不同步时新订单会一律变成预定单">同步到 D1</button>
+                                    <button id="rent-add-device" type="button" class="admin-btn admin-btn--ghost admin-btn--sm">新增设备</button>
+                                </span>
                             </div>
                             <div class="table-scroll">
                                 <table id="rent-device-table" class="admin-table">
@@ -3118,6 +3121,25 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 document.getElementById('promo-msg').textContent = '操作失败：' + error.message;
             } finally {
                 btn.disabled = false;
+            }
+        });
+        // 把设备台账同步进 D1：不同步时 D1 的 devices 是空的，新订单会一律变成预定单。
+        document.getElementById('rent-sync-d1').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const label = button.textContent;
+            button.disabled = true; button.textContent = '同步中…';
+            try {
+                const result = await api('sync-devices-d1', {});
+                const conflict = result.conflicts && result.conflicts.length
+                    ? '；' + result.conflicts.length + ' 台占用关系与 D1 旧值不同，已按台账覆盖'
+                    : '';
+                toast('已同步 ' + result.synced + ' 台设备（新增 ' + result.created + '，更新 ' + result.updated + '）' + conflict, result.conflicts && result.conflicts.length ? 'warn' : 'ok');
+                status.textContent = '设备台账已写进 D1：' + result.synced + ' 台' + conflict + '。';
+            } catch (error) {
+                toast('同步失败：' + error.message, 'error');
+                status.textContent = '同步失败：' + error.message;
+            } finally {
+                button.disabled = false; button.textContent = label;
             }
         });
         document.getElementById('rent-add-device').addEventListener('click', async () => {

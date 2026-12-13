@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS device_assignments (
 	released_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_assignments_device ON device_assignments(device_id, assigned_at);
+-- 同一台设备同时只能有一条未释放的分配记录：这是防「一机两单」的最后一道约束。
+CREATE UNIQUE INDEX IF NOT EXISTS idx_assignments_active ON device_assignments(device_id) WHERE released_at IS NULL;
 
 CREATE TABLE IF NOT EXISTS orders (
 	id TEXT PRIMARY KEY,                          -- 16 位十六进制

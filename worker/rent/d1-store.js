@@ -56,14 +56,25 @@ export async function claimAndInsertOrder(env, order) {
 			SELECT id FROM devices
 			WHERE order_id = '' AND deployment_status = 'ready'
 			ORDER BY id LIMIT 1
-		 )`,
+		 )
+		 AND order_id = ''`,
 	);
-	// 先认领（占住设备），再插订单行（从设备的 order_id 读回这次抢到的是哪台）
+	// 一个批次里做完五件事：占设备 → 插订单 → 回填设备号 → 定状态 → 写分配历史。
+	// D1 的 batch 是单事务，所以不会出现「占了设备却没订单」「订单没历史」「状态和占用不一致」这类半完成状态。
+	const linkDevice = db.prepare(
+		"UPDATE orders SET device_id = COALESCE((SELECT id FROM devices WHERE order_id = ?1), '') WHERE id = ?1",
+	);
+	const settleStatus = db.prepare(
+		"UPDATE orders SET status = CASE WHEN device_id = '' THEN 'reserved' ELSE 'pending' END WHERE id = ?1",
+	);
+	const recordAssignment = db.prepare(
+		"INSERT INTO device_assignments (device_id, order_id, assigned_at) SELECT id, ?1, ?2 FROM devices WHERE order_id = ?1",
+	);
 	const results = await db.batch([
 		claim.bind(order.id, at),
 		insert.bind(
 			order.id,
-			"pending", // 先按待付款写；认领失败时下面会改成 reserved
+			"pending", // 事务里稍后由 settleStatus 改写成 pending / reserved
 			order.name || "",
 			order.contact || "",
 			order.email || "",
@@ -86,24 +97,21 @@ export async function claimAndInsertOrder(env, order) {
 			0, 0, 0, 0, order.stockUnverified ? 1 : 0,
 			null, "", "", "[]", order.ip || "",
 		),
+		linkDevice.bind(order.id),
+		settleStatus.bind(order.id),
+		recordAssignment.bind(order.id, at),
 	]);
 	const claimedRows = results && results[0] && typeof results[0].meta?.changes === "number"
 		? results[0].meta.changes
 		: 0;
-	if (!claimedRows) {
-		// 没抢到（没货/没有 ready 设备）：订单保留为预定单
-		await db.prepare("UPDATE orders SET status = 'reserved' WHERE id = ?1").bind(order.id).run();
-		return { claimed: "", reserved: true };
+	// 以订单行上真正落库的设备号为准：拿到设备号才算抢到，避免只看 changes 造成误判。
+	const saved = await db.prepare("SELECT device_id, status FROM orders WHERE id = ?1").bind(order.id).first();
+	const deviceId = saved && typeof saved.device_id === "string" ? saved.device_id : "";
+	if (!claimedRows && deviceId) {
+		// 同批次里占设备与回填是原子的，正常不会出现；出现即说明被并发改过，交给上层标记待核对。
+		return { claimed: deviceId, reserved: false, inconsistent: true };
 	}
-	// 读回刚认领的设备号（一次点查，只读一行）
-	const row = await db.prepare("SELECT id FROM devices WHERE order_id = ?1").bind(order.id).first();
-	const deviceId = row && typeof row.id === "string" ? row.id : "";
-	if (deviceId) {
-		await db.prepare(
-			"INSERT INTO device_assignments (device_id, order_id, assigned_at) VALUES (?1, ?2, ?3)",
-		).bind(deviceId, order.id, at).run();
-	}
-	return { claimed: deviceId, reserved: false };
+	return { claimed: deviceId, reserved: deviceId === "" };
 }
 
 /** 释放订单占用的设备：订单结束时调用（退款、清理测试单、到期人工确认释放）。 */
@@ -153,6 +161,80 @@ export async function upsertDevice(env, device) {
 		at,
 	).run();
 	return { ok: true };
+}
+
+/**
+ * 把 KV 里的设备台账镜像进 D1（只写 D1，不改 KV）。
+ *
+ * 为什么需要：D1 的 devices 表空着时，下单认领永远抢不到设备，所有订单都会变成预定单。
+ * 这个函数按 KV（当前的事实来源）逐台写入：部署状态、预计可用时间、成本、以及当前的占用关系。
+ *
+ * 占用关系以 KV 的 dev:<设备号>.orderId 为准：D1 只会知道 KV 知道的事，
+ * 不会因为 D1 表里空着就把一台正在使用的机器当成空闲派出去。
+ *
+ * 返回的 conflicts 只包含设备号和我们自己的订单号，不含客户信息。
+ */
+export async function syncDeviceLedger(env, entries) {
+	if (!hasDb(env)) return null;
+	if (!Array.isArray(entries)) throw new TypeError("entries required");
+	const db = env.RENT_DB;
+	const at = Date.now();
+	const existing = await db.prepare("SELECT id, order_id FROM devices").all();
+	const before = new Map((existing?.results || []).map((row) => [row.id, typeof row.order_id === "string" ? row.order_id : ""]));
+	const statements = [];
+	const conflicts = [];
+	let created = 0;
+	let updated = 0;
+	for (const entry of entries) {
+		const deviceId = String(entry?.deviceId || "");
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) continue;
+		const inventory = entry.inventory && typeof entry.inventory === "object" ? entry.inventory : {};
+		const mapping = entry.mapping && typeof entry.mapping === "object" ? entry.mapping : {};
+		const orderId = typeof mapping.orderId === "string" ? mapping.orderId : "";
+		const claimedAt = Number.isFinite(Number(mapping.claimedAt)) ? Number(mapping.claimedAt) : 0;
+		const previous = before.get(deviceId);
+		if (previous === undefined) created++;
+		else updated++;
+		if (previous !== undefined && previous !== orderId) {
+			conflicts.push({ deviceId, d1OrderId: previous, kvOrderId: orderId });
+		}
+		statements.push(
+			db.prepare(
+				`INSERT INTO devices (id, token_hash, order_id, claimed_at, label, model, serial, note, cost, acquired_at,
+					deployment_status, expected_available_at, updated_at)
+				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+				 ON CONFLICT(id) DO UPDATE SET
+					token_hash = excluded.token_hash,
+					order_id = excluded.order_id,
+					claimed_at = excluded.claimed_at,
+					label = excluded.label,
+					model = excluded.model,
+					serial = excluded.serial,
+					note = excluded.note,
+					cost = excluded.cost,
+					acquired_at = excluded.acquired_at,
+					deployment_status = excluded.deployment_status,
+					expected_available_at = excluded.expected_available_at,
+					updated_at = excluded.updated_at`,
+			).bind(
+				deviceId,
+				typeof mapping.tokenHash === "string" ? mapping.tokenHash : "",
+				orderId,
+				claimedAt,
+				String(inventory.label || ""),
+				String(inventory.model || ""),
+				String(inventory.serial || ""),
+				String(inventory.note || ""),
+				Number.isFinite(Number(inventory.cost)) ? Number(inventory.cost) : null,
+				Number.isFinite(Number(inventory.acquiredAt)) ? Number(inventory.acquiredAt) : null,
+				String(inventory.deploymentStatus || "pending_deployment"),
+				Number.isFinite(Number(inventory.expectedAvailableAt)) ? Number(inventory.expectedAvailableAt) : null,
+				at,
+			),
+		);
+	}
+	if (statements.length) await db.batch(statements);
+	return { synced: statements.length, created, updated, conflicts };
 }
 
 /** 只读：D1 里当前可租台数（用于对账，不直接对外展示）。 */
