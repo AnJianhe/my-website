@@ -198,11 +198,40 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 	order.uuUpdatedAt = at;
 	order.deliveryState = "done";
 	order.deliveredCodeAt = at;
+	// 交付过了闸门 = 这台机器确实被清过一遍；把「待清理」标记收掉，
+	// 否则客户退租/到期后打过的那面旗子会一直挂在后台订单上（假待办）。
+	if (order.resetPending === true) {
+		order.resetPending = false;
+		order.resetClearedAt = at;
+		order.resetClearedByDelivery = deliveryId;
+	}
 	await kv.put(ORDER_PREFIX + order.id, JSON.stringify(order));
 
 	record.state = "done";
 	record.completedAt = at;
 	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+
+	// 收掉「待清理」旗子：这次交付已经把整台机器清过一遍，之前那些退租/到期订单留下的
+	// 「待清理」标记就不再是事实了。只清「旗子是在本次重置之前打的」那些，
+	// 免得把交付过程中刚好退租的新旗子也一起清掉。best effort，失败不影响交付结论。
+	try {
+		const device = await readRecord(kv, DEVICE_PREFIX + deviceId);
+		const history = Array.isArray(device?.assignments) ? device.assignments.slice(-20) : [];
+		for (const item of history) {
+			const pastId = typeof item === "string" ? item : item && item.orderId;
+			if (typeof pastId !== "string" || !pastId || pastId === order.id) continue;
+			const past = await readRecord(kv, ORDER_PREFIX + pastId);
+			if (!past || past.resetPending !== true) continue;
+			const flaggedAt = Number(past.releasedAt || past.finishedAt || 0);
+			if (flaggedAt > resetRequiredAt) continue;
+			past.resetPending = false;
+			past.resetClearedAt = at;
+			past.resetClearedByDelivery = deliveryId;
+			await kv.put(ORDER_PREFIX + pastId, JSON.stringify(past));
+		}
+	} catch {
+		// 清理标记失败只是后台少收一面旗子，不影响客户拿到凭据
+	}
 
 	return ok({ deliveryId, orderId: order.id, deviceId, duplicate: false, order });
 }

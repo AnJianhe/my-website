@@ -149,6 +149,8 @@ test("交付 → 到期回收作废凭据 → 下一单不重新重置就发不�
 	assert.equal(nextOrder.uuPass, "222222");
 	const oldOrder = JSON.parse(kv.data.get("ord:" + orderNo));
 	assert.equal(oldOrder.uuPass, "", "上一单不能又被写回凭据");
+	assert.equal(oldOrder.resetPending, false, "整机已经清过了，上一单的「待清理」旗子要收掉");
+	assert.ok(oldOrder.resetClearedAt > 0);
 });
 
 test("客户自助退租：设备立即回池、凭据立刻失效、下一单重新过闸门", async (t) => {
@@ -191,4 +193,8 @@ test("客户自助退租：设备立即回池、凭据立刻失效、下一单�
 	assert.equal((await handleRentApi(devicePost("reset", { deliveryId: next.delivery.id, passed: true, items: ["清空用户目录"] }), env)).status, 200);
 	const ok = await handleRentApi(devicePost("delivery", { deliveryId: next.delivery.id, assistId: "assist-10", code: "101010" }), env);
 	assert.equal(ok.status, 200, await ok.text());
+	// 新客户已经拿到机器：上一单（客户自助退租那单）的「待清理」旗子应当被收掉
+	const finishedOrder = JSON.parse(kv.data.get("ord:" + orderNo));
+	assert.equal(finishedOrder.resetPending, false);
+	assert.ok(finishedOrder.resetClearedAt > 0, "要记下是哪次交付清掉的");
 });
