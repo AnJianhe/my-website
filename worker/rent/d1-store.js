@@ -114,6 +114,51 @@ export async function claimAndInsertOrder(env, order) {
 	return { claimed: deviceId, reserved: deviceId === "" };
 }
 
+/**
+ * 确认到账后自动分配设备：在 D1 事务里原子地「占设备 + 写分配历史 + 更新订单」。
+ *
+ * 为什么不沿用 KV：KV 没有事务也没有 CAS，读空闲 → 写入占用之间可能被另一单插进来，
+ * 结果两台订单拿到同一台机器。D1 的 batch 是单事务，这里把三件事压在一起。
+ *
+ * 注意这是「分配」，不是「交付」：交付仍由管理员/设备心跳完成，客户拿到的验证码还是走原流程。
+ * 传 deviceId 表示管理员指定了机器；不传就按设备号取第一台 ready 且空闲的。
+ *
+ * 返回 { ok: true, deviceId } 或 { ok: false, reason }。
+ */
+export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliveredAt, expiresAt }) {
+	if (!hasDb(env)) return { ok: false, reason: "no_d1" };
+	const db = env.RENT_DB;
+	const at = Number(deliveredAt) || Date.now();
+	const expiry = Number(expiresAt) || 0;
+	if (expiry <= at) return { ok: false, reason: "bad_expiry" };
+	const claim = db.prepare(
+		`UPDATE devices SET order_id = ?1, claimed_at = ?2, updated_at = ?2
+		 WHERE id = COALESCE(NULLIF(?3, ''), (SELECT id FROM devices WHERE order_id = '' AND deployment_status = 'ready' ORDER BY id LIMIT 1))
+		   AND order_id = ''
+		   AND deployment_status = 'ready'`,
+	);
+	const recordAssignment = db.prepare(
+		"INSERT INTO device_assignments (device_id, order_id, assigned_at) SELECT id, ?1, ?2 FROM devices WHERE order_id = ?1",
+	);
+	const linkOrder = db.prepare(
+		`UPDATE orders SET device_id = COALESCE((SELECT id FROM devices WHERE order_id = ?1), ''),
+			delivered_at = ?2, expires_at = ?3, status = 'paid'
+		 WHERE id = ?1`,
+	);
+	const results = await db.batch([
+		claim.bind(orderId, at, String(deviceId || "")),
+		recordAssignment.bind(orderId, at),
+		linkOrder.bind(orderId, at, expiry),
+	]);
+	const claimedRows = results && results[0] && typeof results[0].meta?.changes === "number" ? results[0].meta.changes : 0;
+	const saved = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
+	const assigned = saved && typeof saved.device_id === "string" ? saved.device_id : "";
+	if (!claimedRows || !assigned) {
+		return { ok: false, reason: deviceId ? "device_unavailable" : "no_ready_device" };
+	}
+	return { ok: true, deviceId: assigned, claimedRows };
+}
+
 /** 释放订单占用的设备：订单结束时调用（退款、清理测试单、到期人工确认释放）。 */
 export async function releaseDevice(env, orderId) {
 	if (!hasDb(env)) return null;
