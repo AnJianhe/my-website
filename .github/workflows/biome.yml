@@ -15,6 +15,9 @@ jobs:
       - name: Setup Biome
         uses: biomejs/setup-biome@f382a98e582959e6aaac8e5f8b17b31749018780 # v2.5.0
         with:
-          version: latest
+          # 必须和 package.json 里 @biomejs/biome 的版本一致。
+          # 用 latest 的时候，biome 一升级格式化规则就变，代码没动也会突然报错
+          # （master 上 Code quality 一直红就是这个原因）。升 biome 请两处一起改。
+          version: "2.5.0"
       - name: Run Biome
         run: biome ci ./src --reporter=github
