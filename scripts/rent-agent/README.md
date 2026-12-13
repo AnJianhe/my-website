@@ -165,6 +165,27 @@ launchctl unload ~/.rent-agent/com.cathe.rentagent.plist
 这一步没有自动化：脚本刻意不去动 UU 的登录，因为自动登录等于把凭据再写回去，和"清干净"矛盾。
 
 顺带提醒：浏览器、微信、Claude 桌面端等存了登录态的应用，重置后同样需要重新登录——这正是要让下一位租客看到的效果。
+### 真机上会遇到的两类权限障碍（实测）
+
+第一次在真 Mac 上跑 `--apply` 时，11 项里有 6 项删不掉。脚本会把它们列进 JSON 的 `blocked` 字段并说明原因，但你需要先处理掉才能通过闸门：
+
+**① TCC 保护（`Operation not permitted`）** —— 典型是 `~/Library/Safari`、`~/Library/Cookies`、`~/Library/Containers/com.apple.Safari`。这是 macOS 的隐私保护，未授权时连 `ls` 都会被拒。解决办法：给运行脚本的解释器授予**完全磁盘访问**
+
+```text
+系统设置 → 隐私与安全性 → 完全磁盘访问权限 → ＋ → ⌘⇧G → 输入 /bin/bash
+```
+
+手动在终端里跑时，还要给终端 App（Terminal / iTerm）本身也加上；LaunchAgent 跑的是 `/bin/bash`，所以那个也要加。授完重新跑一次 `--apply`，这几项才会真的删掉。
+
+**② `/Users/Shared` 里属主不是当前账户** —— 例如 `UURemote` 属主是管理员账户，共享目录有 sticky 位，租客账户无权删除。脚本现在会直接跳过并归入 `blocked`，不会每轮白撞。要么用管理员账户执行：
+
+```bash
+sudo rm -rf /Users/Shared/UURemote
+```
+
+要么确认它不含租客数据、可以留着。注意 `UURemote` 是 UU 远程的共享数据，删掉大概率要重新登录 UU。
+
+**放行开关（谨慎）**：确实只剩受系统保护的项时，可以加 `--allow-blocked`（或设 `RESET_ALLOW_BLOCKED=1`）让它 `passed:true`——但 `blocked` 里会如实列出哪些没删，后台也看得到，这不是"清干净了"的证据。默认不开。
 
 ## 它上报什么、不上报什么
 
