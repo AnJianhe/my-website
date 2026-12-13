@@ -2187,14 +2187,24 @@ const rateText = RATE.toFixed(2);
 
             /** 把查到的订单套餐填进下单表单，备注里写上续费原单号 */
             function startRenew(d) {
-                var plan = String(d.planName || "");
-                // planName 形如「Claude Pro · 1 个月」或「只租机器 · 3 个月」
-                var parts = plan.split("·").map(function (s) { return s.trim(); });
+                // d.plan 形如 "none::3"（裸机）或 "claude:max:1"（含代订阅）。
+                // 以前靠 planName 里找中文「只租机器」来判断，而服务端生成的是「纯机器」，永远匹配不上，
+                // 结果续费时套餐根本没填回去，客户按默认的「Claude · 1 个月」下了张错单。
+                var bits = String(d.plan || "").split(":");
+                var platform = bits[0] || "none";
+                var tier = bits[1] || "";
+                var months = Number(bits[2]) || 0;
                 var subsEl = document.getElementById("subs");
                 if (subsEl) {
-                    subsEl.value = plan.indexOf("只租机器") === 0 ? "none" : "yes";
+                    subsEl.value = platform === "none" ? "none" : "yes";
                     subsEl.dispatchEvent(new Event("change"));
                 }
+                var platEl = document.getElementById("platform");
+                if (platEl) { platEl.value = platform; platEl.dispatchEvent(new Event("change")); }
+                var tierEl = document.getElementById("tier");
+                if (tierEl && tier) { tierEl.value = tier; tierEl.dispatchEvent(new Event("change")); }
+                var monEl = document.getElementById("months");
+                if (monEl && months) { monEl.value = String(months); monEl.dispatchEvent(new Event("change")); }
                 var noteEl = document.getElementById("note");
                 if (noteEl) {
                     var keep = noteEl.value.trim();
@@ -2268,7 +2278,7 @@ const rateText = RATE.toFixed(2);
                 fetch("/rent/api/backup/create", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ orderId: orderNo }),
+                    body: JSON.stringify({ orderId: orderNo, ticket: lkTicket }),
                 })
                     .then(function (r) { return r.json(); })
                     .then(function (d) {
@@ -2452,7 +2462,8 @@ const rateText = RATE.toFixed(2);
                             lkStage = "full";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
-                            var stateText = d.paid ? "已到账" : d.reserved ? "预定中" : "待付款";
+                            var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : "";
+                            var stateText = closed || (d.paid ? "已到账" : d.reserved ? "预定中" : "待付款");
                             document.getElementById("lkInfo").textContent =
                                 d.planName + "　应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
                                 + (d.discount ? "（已优惠 ¥" + d.discount + "）" : "")
@@ -2460,9 +2471,9 @@ const rateText = RATE.toFixed(2);
                                 + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
                             var dep = d.depositRecord;
                             if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
-                            document.getElementById("payDeposit").style.display = d.paid || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
+                            document.getElementById("payDeposit").style.display = d.paid || closed || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
-                            document.getElementById("uploadFull").style.display = d.paid || d.status === "cancelled" || d.fullReceiptSubmitted ? "none" : "";
+                            document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
                             lkMsg(d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");

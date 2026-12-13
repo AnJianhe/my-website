@@ -34,7 +34,7 @@ export async function handleDepositReceipt(request, kv, verifyTicket) {
 // 仅供受认证保护的 Worker 调用；order 必须从服务端读取。
 export async function submitDeposit(kv, order, receiptRef) {
 	if (!order || !idOk(order.id) || !textOk(receiptRef, 200)) throw new Error("invalid_request");
-	if (order.status === "paid" || order.status === "cancelled") throw new Error("invalid_order_state");
+	if (order.status === "paid" || order.status === "cancelled" || order.status === "refunded") throw new Error("invalid_order_state");
 	const amount = depositAmount(order.amount);
 	if (!amount) throw new Error("deposit_unavailable");
 	if (await readDeposit(kv, order.id)) throw new Error("already_submitted");
