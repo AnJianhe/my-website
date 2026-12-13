@@ -49,6 +49,18 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         <div id="rent-alerts"></div>
                         <div id="rent-device-alerts"></div>
 
+                        <!-- 对账：KV 是台账主路径、D1 是库存事务，两边没有共同事务，会漂。
+                             以前只有每天 cron 打日志，页面完全看不到；这里点一下就能查。 -->
+                        <section class="admin-block" aria-labelledby="admin-h-drift">
+                            <div class="admin-block-head">
+                                <h2 id="admin-h-drift" class="admin-block-title">对账（KV ↔ D1）</h2>
+                                <span class="admin-block-actions">
+                                    <button id="rent-drift-check" type="button" class="admin-btn admin-btn--ghost admin-btn--sm" title="只读检查，不改任何数据；每天 0 点 cron 也会自动跑一次">检查漂移</button>
+                                </span>
+                            </div>
+                            <div id="rent-drift" class="admin-funnel" role="status">还没检查。点「检查漂移」看看 KV 和 D1 有没有对不上。</div>
+                        </section>
+
                         <section class="admin-block" aria-labelledby="admin-h-devices">
                             <div class="admin-block-head">
                                 <h2 id="admin-h-devices" class="admin-block-title">设备台账</h2>
@@ -2385,6 +2397,36 @@ import RentLayout from "@/layouts/RentLayout.astro";
             }
         }
 
+        // 对账结果：只报告、不自动改（哪一边为准要看具体场景）
+        function renderDrift(result) {
+            const box = document.getElementById('rent-drift');
+            if (!box) return;
+            const checked = result && result.checked ? result.checked : {};
+            const head = '已核对 KV 设备 ' + (checked.kvDevices || 0) + ' 台 / D1 设备 ' + (checked.d1Devices || 0) + ' 台。';
+            if (!result || !result.total) {
+                box.innerHTML = '<p class="text-sm" style="color:#38b48b;margin:0">' + escape(head) + ' 没发现漂移。</p>';
+                return;
+            }
+            const group = (title, items, render) => (Array.isArray(items) && items.length)
+                ? '<li><strong>' + escape(title) + '（' + items.length + '）</strong>：' + items.map(render).join('、') + '</li>'
+                : '';
+            const byId = (item) => escape(String(item && item.deviceId ? item.deviceId : item));
+            const pair = (item) => escape((item && item.orderId ? item.orderId : '') + ' ↔ ' + (item && item.deviceId ? item.deviceId : ''));
+            const rows = [
+                group('设备占用不一致', result.occupancy, pair),
+                group('已到账但没有机器（最要紧）', result.paidWithoutDevice, byId),
+                group('设备在 KV 有、D1 没有', result.missingInD1, byId),
+                group('设备在 D1 有、KV 没有（没下发 token，交付会失败）', result.missingInKv, byId),
+                group('D1 占用但订单不存在', result.orphanOccupancy, pair),
+                group('订单与设备互相不认（这台机器再也释放不了）', result.orderDeviceMismatch, pair),
+                group('有分配记录但设备是空的（抢不到）', result.assignmentWithoutOwner, byId),
+                group('已付款但没有到期时间（永远不过期）', result.paidWithoutExpiry, byId),
+            ].filter(Boolean).join('');
+            box.innerHTML = '<p class="text-sm text-red-400" style="margin:0 0 6px">' + escape(head)
+                + ' 发现 ' + escape(String(result.total)) + ' 处不一致（只报告，不自动改）：</p>'
+                + '<ul class="text-xs text-75" style="margin:0;padding-left:18px">' + rows + '</ul>';
+        }
+
         async function load() {
             status.textContent = '正在读取租赁数据…';
             // 访问统计只给 admin 看；rent_admin 连面板都不显示，也不发请求
@@ -3232,6 +3274,26 @@ import RentLayout from "@/layouts/RentLayout.astro";
             } catch (error) {
                 toast('同步失败：' + error.message, 'error');
                 status.textContent = '同步失败：' + error.message;
+            } finally {
+                button.disabled = false; button.textContent = label;
+            }
+        });
+        document.getElementById('rent-drift-check').addEventListener('click', async (event) => {
+            const button = event.currentTarget;
+            const label = button.textContent;
+            button.disabled = true; button.textContent = '检查中…';
+            const box = document.getElementById('rent-drift');
+            if (box) box.textContent = '正在核对…';
+            try {
+                const result = await api('drift');
+                renderDrift(result);
+            } catch (error) {
+                if (error && error.httpStatus === 404) {
+                    if (box) box.textContent = '当前版本还不支持对账接口，稍后再试。';
+                } else {
+                    if (box) box.textContent = '对账失败：' + (error && error.message ? error.message : '未知错误');
+                    toast('对账失败：' + (error && error.message ? error.message : '未知错误'), 'error');
+                }
             } finally {
                 button.disabled = false; button.textContent = label;
             }
