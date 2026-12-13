@@ -6,8 +6,6 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const AGENT = path.join(__dirname, 'rent-agent.sh');
-// 找一个真能跑的 bash：Windows 上 `bash` 往往指向 WSL 存根（没装发行版会直接报错），
-// 这时退到 Git Bash；都不可用就整组 skip，而不是假装通过。
 function resolveBash() {
   const candidates = [process.env.TEST_BASH, 'bash', 'C:/Program Files/Git/bin/bash.exe', 'C:/Program Files (x86)/Git/bin/bash.exe', '/bin/bash'].filter(Boolean);
   for (const candidate of candidates) {
@@ -18,12 +16,17 @@ function resolveBash() {
 }
 const BASH = resolveBash();
 const skipNoBash = BASH ? false : '本机没有可用的 bash（Windows 的 bash 常是 WSL 存根）；这些用例在 Linux/CI 上跑';
+const BASE = 'https://example.invalid';
 
 // 假的凭据：故意做得不像真值，方便断言它们没有出现在任何输出里。
 const DEVICE_ID = 'test-device';
 const TOKEN = 'TOKEN_SECRET';
 const ASSIST_SECRET = 'ASSTID_SECRET_7f3a';
 const CODE_SECRET = 'CODE_SECRET_9c1b';
+
+// 假重置脚本的默认结果：重置通过，带一个可断言的路径。
+const RESET_ITEMS = ['/Users/rent/.ssh'];
+const RESET_REASON_OK = '清理完成';
 
 function toPosix(file) {
   return file.replace(/\\/g, '/');
@@ -34,8 +37,8 @@ function writeExecutable(file, body) {
   fs.writeFileSync(file, body, { mode: 0o755 });
 }
 
-// 假 jq：只实现脚本实际用到的最小 jq 子集（-n --arg/--argjson、-R、-s、-r ".a.b // empty"、"."），
-// 这样测试不需要安装 jq，也不依赖真实系统。
+// 假 jq：只实现脚本实际用到的最小 jq 子集（-n --arg/--argjson、-R、-s、-c 取字段、
+// -r ".a.b // empty"、"."），这样测试不需要安装 jq，也不依赖真实系统。
 const FAKE_JQ = String.raw`
 'use strict';
 const fs = require('node:fs');
@@ -66,6 +69,11 @@ if (has('-n')) {
     }
   }
   process.stdout.write(JSON.stringify(out) + '\n');
+} else if (has('-c')) {
+  const match = /^\.([A-Za-z0-9_.]+)$/.exec(program);
+  if (!match) { process.stderr.write('fake jq: unsupported program ' + program + '\n'); process.exit(3); }
+  const value = field(JSON.parse(readStdin()), '.' + match[1]);
+  process.stdout.write(JSON.stringify(value === undefined ? null : value) + '\n');
 } else if (has('-R') && has('-s')) {
   process.stdout.write(JSON.stringify(readStdin()));
 } else if (has('-R')) {
@@ -92,6 +100,7 @@ if (has('-n')) {
 // 假 uuyc-cli：记录被调用的子命令，返回预置 JSON；失败用 UUYC_*_FAIL 注入。
 const FAKE_UUYC = String.raw`#!/bin/bash
 printf '%s\n' "$*" >> "$UUYC_LOG"
+printf 'uuyc %s\n' "$*" >> "$ORDER_LOG"
 case "$1 $2" in
   'assist id')
     if [[ -n "$UUYC_ASSIST_FAIL" ]]; then
@@ -112,6 +121,15 @@ case "$1 $2" in
     exit 64
     ;;
 esac
+`;
+
+// 假 reset-macos.sh：记录被执行过一次，并输出可配置的 JSON（最后一行）。
+// 真实脚本会先打人类可读计划、最后一行才是 JSON，这里也保留一行计划，验证脚本取最后一行。
+const FAKE_RESET = String.raw`#!/bin/bash
+printf 'reset-script %s\n' "$*" >> "$ORDER_LOG"
+printf 'mock reset plan: 只清理用户级数据\n'
+cat "$MOCK_RESET_JSON_FILE"
+printf '\n'
 `;
 
 // 用 BASH_ENV 注入 shell 函数来替换会读真实机器的命令。必须用函数而不是 PATH 里的脚本：
@@ -143,9 +161,22 @@ curl() {
   printf 'URL %s\n' "$url" >> "$calls"
   printf 'BODY %s\n' "$body" >> "$calls"
   printf 'END_CALL\n' >> "$calls"
+  printf 'curl %s\n' "$url" >> "$ORDER_LOG"
   case "$url" in
     */rent/api/device/report)
       cat "$MOCK_REPORT_FILE"
+      ;;
+    */rent/api/device/reset)
+      count=0
+      [[ -f "$MOCK_RESET_COUNT" ]] && count="$(cat "$MOCK_RESET_COUNT")"
+      count=$((count + 1))
+      printf '%s' "$count" > "$MOCK_RESET_COUNT"
+      line="$(sed -n "$count"p "$MOCK_RESET_FILE")"
+      if [[ "$line" == '__CURL_FAIL__' ]]; then
+        printf 'curl: (7) mock connection refused\n' >&2
+        exit 7
+      fi
+      printf '%s' "$line"
       ;;
     */rent/api/device/delivery)
       count=0
@@ -179,9 +210,14 @@ function createSandbox(t) {
     delivery: path.join(dir, 'delivery.responses'),
     deliveryCount: path.join(dir, 'delivery.count'),
     calls: path.join(dir, 'calls.log'),
+    order: path.join(dir, 'order.log'),
     uuycLog: path.join(dir, 'uuyc.log'),
     assist: path.join(dir, 'assist.json'),
     reset: path.join(dir, 'reset.json'),
+    resetScript: path.join(dir, 'reset-macos.sh'),
+    resetResult: path.join(dir, 'reset-result.json'),
+    resetResponses: path.join(dir, 'reset.responses'),
+    resetCount: path.join(dir, 'reset.count'),
     jq: path.join(dir, 'jq.cjs'),
     uuyc: path.join(dir, 'uuyc-cli'),
     bashEnv: path.join(dir, 'bash-env.sh'),
@@ -190,9 +226,12 @@ function createSandbox(t) {
   fs.writeFileSync(files.delivery, '{"ok":true,"deliveryState":"done"}\n');
   fs.writeFileSync(files.assist, JSON.stringify({ code: 0, data: { assistId: ASSIST_SECRET } }));
   fs.writeFileSync(files.reset, JSON.stringify({ code: 0, data: { code: CODE_SECRET } }));
+  fs.writeFileSync(files.resetResult, JSON.stringify({ passed: true, items: RESET_ITEMS, reason: RESET_REASON_OK }));
+  fs.writeFileSync(files.resetResponses, '{"ok":true}\n');
   fs.writeFileSync(files.jq, FAKE_JQ);
   fs.writeFileSync(files.bashEnv, FAKE_BASH_ENV);
   writeExecutable(files.uuyc, FAKE_UUYC);
+  writeExecutable(files.resetScript, FAKE_RESET);
 
   return { dir, script, files };
 }
@@ -204,13 +243,18 @@ function baseEnv(ctx, overrides) {
     BASH_ENV: toPosix(ctx.files.bashEnv),
     RENT_DEVICE_ID: DEVICE_ID,
     RENT_DEVICE_TOKEN: TOKEN,
-    RENT_API_BASE: 'https://example.invalid',
+    RENT_API_BASE: BASE,
     UUYC_CLI: toPosix(ctx.files.uuyc),
+    RESET_SCRIPT: toPosix(ctx.files.resetScript),
     JQ_JS: toPosix(ctx.files.jq),
     MOCK_REPORT_FILE: toPosix(ctx.files.report),
     MOCK_DELIVERY_FILE: toPosix(ctx.files.delivery),
     MOCK_DELIVERY_COUNT: toPosix(ctx.files.deliveryCount),
+    MOCK_RESET_FILE: toPosix(ctx.files.resetResponses),
+    MOCK_RESET_COUNT: toPosix(ctx.files.resetCount),
+    MOCK_RESET_JSON_FILE: toPosix(ctx.files.resetResult),
     MOCK_CALLS: toPosix(ctx.files.calls),
+    ORDER_LOG: toPosix(ctx.files.order),
     UUYC_LOG: toPosix(ctx.files.uuycLog),
     UUYC_ASSIST_FILE: toPosix(ctx.files.assist),
     UUYC_RESET_FILE: toPosix(ctx.files.reset),
@@ -239,6 +283,28 @@ function setDeliverySequence(ctx, responses) {
   const lines = responses.map((item) => (typeof item === 'string' ? item : JSON.stringify(item)));
   fs.writeFileSync(ctx.files.delivery, `${lines.join('\n')}\n`);
   fs.rmSync(ctx.files.deliveryCount, { force: true });
+}
+
+// 假重置脚本最后一次输出完整重置 JSON（passed/items/reason 可配置）。
+function setResetResult(ctx, value) {
+  fs.writeFileSync(ctx.files.resetResult, typeof value === 'string' ? value : JSON.stringify(value));
+}
+
+// mock curl 对 /rent/api/device/reset 的响应序列；'__CURL_FAIL__' 模拟 curl 失败。
+function setResetSequence(ctx, responses) {
+  const lines = responses.map((item) => (typeof item === 'string' ? item : JSON.stringify(item)));
+  fs.writeFileSync(ctx.files.resetResponses, `${lines.join('\n')}\n`);
+  fs.rmSync(ctx.files.resetCount, { force: true });
+}
+
+// 跨 mock（重置脚本 / uuyc-cli / curl）的执行顺序记录。
+function orderLines(ctx) {
+  if (!fs.existsSync(ctx.files.order)) return [];
+  return fs
+    .readFileSync(ctx.files.order, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function uuycInvocations(ctx) {
@@ -299,12 +365,16 @@ function deliveryCalls(ctx) {
   return callsTo(curlCalls(ctx), '/rent/api/device/delivery');
 }
 
+function resetCalls(ctx) {
+  return callsTo(curlCalls(ctx), '/rent/api/device/reset');
+}
+
 function assertNoSecrets(value, label) {
   assert.equal(value.includes(ASSIST_SECRET), false, `${label} 里出现了协助 ID`);
   assert.equal(value.includes(CODE_SECRET), false, `${label} 里出现了验证码`);
 }
 
-test('dry-run 只打印指标：不发请求、不读 UU 凭据、不输出 token', (t) => {
+test('dry-run 只打印指标：不发请求、不读 UU 凭据、不输出 token', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   const { result, output } = runAgent(ctx, ['--dry-run']);
 
@@ -315,9 +385,10 @@ test('dry-run 只打印指标：不发请求、不读 UU 凭据、不输出 toke
 
   assert.deepEqual(uuycInvocations(ctx), [], 'dry-run 不应调用 uuyc-cli');
   assert.deepEqual(curlCalls(ctx), [], 'dry-run 不应发请求');
+  assert.deepEqual(orderLines(ctx), [], 'dry-run 不应执行重置脚本');
 });
 
-test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli', (t) => {
+test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重置', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   const { result, output } = runAgent(ctx, []);
 
@@ -329,10 +400,12 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli', (t) => {
   const reports = reportCalls(ctx);
   assert.equal(reports.length, 1, '应只发一次心跳');
   assert.equal(deliveryCalls(ctx).length, 0, '没有 delivery 不应回传凭据');
+  assert.equal(resetCalls(ctx).length, 0, '没有 delivery 不应上报重置结果');
+  assert.deepEqual(orderLines(ctx), [`curl ${BASE}/rent/api/device/report`], '没有 delivery 不应执行重置脚本');
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-	assert.equal(body.agentVersion, '2');
+  assert.equal(body.agentVersion, '3');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -342,7 +415,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli', (t) => {
   assert.equal(reports[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '请求头缺少设备 token');
 });
 
-test('有 delivery 时按顺序刷新一次验证码并回传凭据', (t) => {
+test('有 delivery 时按顺序刷新一次验证码并回传凭据', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   const delivery = { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' };
   setReport(ctx, { ok: true, risk: { level: 'ok' }, delivery });
@@ -351,10 +424,12 @@ test('有 delivery 时按顺序刷新一次验证码并回传凭据', (t) => {
 
   assert.equal(result.status, 0, output);
   assertNoSecrets(output, '交付输出');
+  assert.equal(output.includes('交付：客户隔离重置已通过，继续交付'), true, '缺少重置通过事件');
   assert.equal(output.includes('交付：凭据已回传，后台会发给客户'), true, '缺少交付成功事件');
 
-  // 顺序：assist id → reset-code，且各一次
+  // 顺序：重置脚本 → 重置上报 → assist id → reset-code，且各一次
   assert.deepEqual(uuycInvocations(ctx), ['assist id --json', 'assist reset-code --json']);
+  assert.equal(resetCalls(ctx).length, 1, '交付前应上报一次重置结果');
 
   const reports = reportCalls(ctx);
   const sent = deliveryCalls(ctx);
@@ -371,7 +446,7 @@ test('有 delivery 时按顺序刷新一次验证码并回传凭据', (t) => {
   assert.equal(sent[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '回传请求缺少设备 token');
 });
 
-test('回传失败重试用同一份凭据，不重复执行 reset-code', (t) => {
+test('回传失败重试用同一份凭据，不重复执行 reset-code', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
   setDeliverySequence(ctx, [
@@ -399,7 +474,7 @@ test('回传失败重试用同一份凭据，不重复执行 reset-code', (t) =>
   assert.equal(bodies[0].code, CODE_SECRET);
 });
 
-test('回传 3 次都失败时输出固定人工提示，且不打印验证码', (t) => {
+test('回传 3 次都失败时输出固定人工提示，且不打印验证码', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
   setDeliverySequence(ctx, [
@@ -419,7 +494,7 @@ test('回传 3 次都失败时输出固定人工提示，且不打印验证码',
   assert.equal(deliveryCalls(ctx).length, 3, '应回传 1 次 + 重试 2 次');
 });
 
-test('reset-code 失败时不重试、不回传凭据，也不影响心跳', (t) => {
+test('reset-code 失败时不重试、不回传凭据，也不影响心跳', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
 
@@ -433,7 +508,7 @@ test('reset-code 失败时不重试、不回传凭据，也不影响心跳', (t)
   assert.equal(deliveryCalls(ctx).length, 0, '没有拿到验证码不应回传');
 });
 
-test('找不到 uuyc-cli 时只记固定事件，不影响心跳', (t) => {
+test('找不到 uuyc-cli 时只记固定事件，不影响心跳', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
 
@@ -443,13 +518,15 @@ test('找不到 uuyc-cli 时只记固定事件，不影响心跳', (t) => {
 
   assert.equal(result.status, 0, output);
   assertNoSecrets(output, '交付输出');
+  assert.equal(output.includes('交付：客户隔离重置已通过，继续交付'), true, '重置应已先通过');
   assert.equal(output.includes('交付：找不到可用的 uuyc-cli，跳过本次交付'), true, '缺少固定失败事件');
   assert.deepEqual(uuycInvocations(ctx), []);
   assert.equal(deliveryCalls(ctx).length, 0);
+  assert.equal(resetCalls(ctx).length, 1, '重置结果应已上报');
   assert.equal(reportCalls(ctx).length, 1, '指标上报应照常发出');
 });
 
-test('凭据不出现在 stdout / stderr / 命令行参数里', (t) => {
+test('凭据不出现在 stdout / stderr / 命令行参数里', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
 
@@ -458,7 +535,7 @@ test('凭据不出现在 stdout / stderr / 命令行参数里', (t) => {
   assertNoSecrets(output, '输出');
 
   const calls = curlCalls(ctx);
-  assert.equal(calls.length, 2, '应有心跳 + 回传两次请求');
+  assert.equal(calls.length, 3, '应有心跳 + 重置上报 + 凭据回传三次请求');
   for (const call of calls) {
     assertNoSecrets(call.args.join('\n'), '命令行参数');
   }
@@ -470,6 +547,131 @@ test('凭据不出现在 stdout / stderr / 命令行参数里', (t) => {
   assert.equal(sent[0].body.includes(CODE_SECRET), true);
   assert.equal(sent[0].args.includes('--data-binary'), true);
   assert.equal(sent[0].args.includes('@-'), true, '回传体应从 stdin 交给 curl');
+});
+
+// ---------- 交付前客户隔离重置 ----------
+const DELIVERY = { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' };
+
+test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 UU 凭据', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: DELIVERY });
+  setResetResult(ctx, { passed: true, items: RESET_ITEMS, reason: RESET_REASON_OK });
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, output);
+  assertNoSecrets(output, '交付输出');
+  assert.equal(output.includes('交付：客户隔离重置已通过，继续交付'), true, '缺少重置通过事件');
+  assert.equal(output.includes('交付：客户隔离重置未通过，放弃本次交付'), false);
+  assert.equal(output.includes('交付：重置结果上报失败，放弃本次交付'), false);
+
+  // 顺序：心跳 → 重置脚本 → 重置上报 → assist id → reset-code → 凭据回传
+  assert.deepEqual(orderLines(ctx), [
+    `curl ${BASE}/rent/api/device/report`,
+    'reset-script --apply',
+    `curl ${BASE}/rent/api/device/reset`,
+    'uuyc assist id --json',
+    'uuyc assist reset-code --json',
+    `curl ${BASE}/rent/api/device/delivery`,
+  ]);
+
+  const resets = resetCalls(ctx);
+  assert.equal(resets.length, 1, '应只上报一次重置结果');
+  assert.deepEqual(JSON.parse(resets[0].body), {
+    deviceId: DEVICE_ID,
+    deliveryId: DELIVERY.deliveryId,
+    passed: true,
+    items: RESET_ITEMS,
+    reason: RESET_REASON_OK,
+    agentVersion: '3',
+    scriptVersion: 'reset-macos-1',
+  });
+  assert.equal(resets[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '重置上报缺少设备 token');
+  assert.equal(resets[0].args.includes('--data-binary'), true);
+  assert.equal(resets[0].args.includes('@-'), true, '重置上报体应从 stdin 交给 curl');
+});
+
+test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退出码 0', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: DELIVERY });
+  setResetResult(ctx, { passed: false, items: [], reason: '残留校验失败' });
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, '重置失败不应影响心跳退出码');
+  assertNoSecrets(output, '交付输出');
+  assert.equal(output.includes('交付：客户隔离重置未通过，放弃本次交付'), true, '缺少固定放弃事件');
+  assert.equal(output.includes('交付：客户隔离重置已通过'), false, '不应报告重置通过');
+  assert.equal(output.includes('交付：凭据已回传'), false, '不应回传凭据');
+
+  const resets = resetCalls(ctx);
+  assert.equal(resets.length, 1, '确认未通过也应上报');
+  const body = JSON.parse(resets[0].body);
+  assert.equal(body.passed, false);
+  assert.equal(body.reason, '残留校验失败');
+  assert.deepEqual(body.items, []);
+  assert.equal(body.agentVersion, '3');
+  assert.equal(body.scriptVersion, 'reset-macos-1');
+
+  assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
+  assert.equal(deliveryCalls(ctx).length, 0, '重置未通过不应回传凭据');
+  assert.deepEqual(orderLines(ctx), [
+    `curl ${BASE}/rent/api/device/report`,
+    'reset-script --apply',
+    `curl ${BASE}/rent/api/device/reset`,
+  ]);
+});
+
+for (const scenario of [
+  { label: 'curl 失败', response: '__CURL_FAIL__' },
+  { label: '服务端返回 ok:false', response: { ok: false, error: 'reject' } },
+]) {
+  test(`重置结果上报失败（${scenario.label}）时放弃交付，不碰 UU 凭据`, (t) => {
+    const ctx = createSandbox(t);
+    setReport(ctx, { ok: true, delivery: DELIVERY });
+    setResetSequence(ctx, [scenario.response]);
+
+    const { result, output } = runAgent(ctx, []);
+
+    assert.equal(result.status, 0, '上报失败不应影响心跳退出码');
+    assertNoSecrets(output, '交付输出');
+    assert.equal(output.includes('交付：重置结果上报失败，放弃本次交付'), true, '缺少固定放弃事件');
+    assert.equal(output.includes('交付：客户隔离重置已通过'), false, '不应继续交付');
+    assert.equal(output.includes('交付：凭据已回传'), false, '不应回传凭据');
+
+    assert.equal(resetCalls(ctx).length, 1, '应尝试上报一次重置结果');
+    assert.deepEqual(uuycInvocations(ctx), [], '上报失败不应碰 UU 凭据');
+    assert.equal(deliveryCalls(ctx).length, 0, '上报失败不应回传凭据');
+  });
+}
+
+test('找不到重置脚本时记固定事件、上报合成失败结果并放弃交付', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: DELIVERY });
+
+  const { result, output } = runAgent(ctx, [], {
+    RESET_SCRIPT: toPosix(path.join(ctx.dir, 'no-such-reset-macos.sh')),
+  });
+
+  assert.equal(result.status, 0, '缺少重置脚本不应影响心跳退出码');
+  assertNoSecrets(output, '交付输出');
+  assert.equal(output.includes('交付：找不到客户隔离重置脚本，放弃本次交付'), true, '缺少固定失败事件');
+  assert.equal(output.includes('交付：客户隔离重置已通过'), false);
+  assert.equal(output.includes('交付：凭据已回传'), false);
+
+  assert.deepEqual(uuycInvocations(ctx), [], '缺少重置脚本不应碰 UU 凭据');
+  assert.equal(deliveryCalls(ctx).length, 0, '缺少重置脚本不应回传凭据');
+  const resets = resetCalls(ctx);
+  assert.equal(resets.length, 1, '应上报合成的失败结果');
+  assert.deepEqual(JSON.parse(resets[0].body), {
+    deviceId: DEVICE_ID,
+    deliveryId: DELIVERY.deliveryId,
+    passed: false,
+    items: [],
+    reason: 'reset script missing',
+    agentVersion: '3',
+    scriptVersion: 'reset-macos-1',
+  });
 });
 
 test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', { skip: skipNoBash }, () => {

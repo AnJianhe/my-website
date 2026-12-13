@@ -154,13 +154,19 @@ run_delivery() {
 
 	# 0. 客户隔离重置：必须在碰 UU 凭据之前完成，并把结果上报给服务端。
 	reset_script_ok=1
-	if [[ ! -f "$RESET_SCRIPT" || ! -x "$RESET_SCRIPT" ]]; then
+	# 只要求文件存在：仓库/GitHub Actions 里推上去的 .sh 默认没有可执行位（644），
+	# 本机上用户也可能忘了 chmod。所以「有文件但不可执行」不算缺失，改用 bash 显式调用。
+	if [[ ! -f "$RESET_SCRIPT" ]]; then
 		reset_script_ok=0
 		reset_json='{"passed":false,"items":[],"reason":"reset script missing"}'
 		log "交付：找不到客户隔离重置脚本，放弃本次交付"
 	else
 		# 只捕获 stdout；stderr 不合并进来，最后一行才是重置 JSON。
-		reset_out="$("$RESET_SCRIPT" --apply 2>/dev/null)"
+		if [[ -x "$RESET_SCRIPT" ]]; then
+			reset_out="$("$RESET_SCRIPT" --apply 2>/dev/null)"
+		else
+			reset_out="$(/bin/bash "$RESET_SCRIPT" --apply 2>/dev/null)"
+		fi
 		reset_json="$(printf '%s\n' "$reset_out" | tail -n 1)"
 	fi
 
