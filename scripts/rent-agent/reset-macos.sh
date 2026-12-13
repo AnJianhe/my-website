@@ -57,6 +57,9 @@ BLOCKED=()
 ALLOW_BLOCKED=0
 # /Users/Shared 下不属于当前账户的条目：是 App/系统级共享资源，不是租客数据，跳过但列出来
 SHARED_SKIPPED=()
+# 删掉后又被系统自动重建的空壳（securityd 重建 login keychain、containermanagerd 重建 Safari 容器）：
+# 旧数据已清除，重建的是空的新东西，不算残留。
+RECREATED=()
 ITEMS=()
 CANDIDATES=()
 FAIL_REASON=""
@@ -117,6 +120,33 @@ json_blocked() {
 	printf '[%s]' "$out"
 }
 
+json_recreated() {
+	local out item first
+	out=""
+	first=1
+	for item in "${RECREATED[@]:-}"; do
+		[ -n "$item" ] || continue
+		if [ "$first" -eq 1 ]; then
+			first=0
+			out="\"$(json_escape "$item")\""
+		else
+			out="$out,\"$(json_escape "$item")\""
+		fi
+	done
+	printf '[%s]' "$out"
+}
+
+# 系统会自动重建的路径：删掉旧数据后立刻可能被重新创建（空的）。
+# 只对这两类放宽，其余路径一样按残留算。
+is_self_healing_path() {
+	local p="$1"
+	case "$p" in
+		"$HOME_NORM"/Library/Keychains/*) return 0 ;;
+		"$HOME_NORM"/Library/Containers/com.apple.Safari) return 0 ;;
+	esac
+	return 1
+}
+
 json_shared_skipped() {
 	local out item first
 	out=""
@@ -136,7 +166,7 @@ json_shared_skipped() {
 emit_result() {
 	local passed="$1" reason="$2"
 	EMITTED=1
-	printf '{"passed":%s,"items":%s,"blocked":%s,"sharedSkipped":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_shared_skipped)" "$(json_escape "$reason")"
+	printf '{"passed":%s,"items":%s,"blocked":%s,"sharedSkipped":%s,"recreated":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_shared_skipped)" "$(json_recreated)" "$(json_escape "$reason")"
 }
 
 # 兜底：任何意外退出都要保证 stdout 最后一行是合法 JSON。
@@ -571,13 +601,16 @@ run_apply() {
 
 	printf '\n开始清理（共 %d 项）：\n' "${#CANDIDATES[@]}"
 	local p removed failed rc
+	local del_ok
 	removed=0
 	failed=0
+	del_ok=()
 	for p in "${CANDIDATES[@]}"; do
 		rc=0
 		remove_candidate "$p" || rc=$?
 		if [ "$rc" -eq 0 ]; then
 			ITEMS+=("$p")
+			del_ok+=("$p")
 			removed=$((removed + 1))
 			printf '已清理：%s\n' "$p"
 		elif [ "$rc" -eq 2 ]; then
@@ -596,6 +629,18 @@ run_apply() {
 	residual=0
 	for p in "${CANDIDATES[@]}"; do
 		if [ -e "$p" ] || [ -L "$p" ]; then
+			# 本次确实删掉了、随后又被系统重建的（空壳）：旧数据已清除，不算残留。
+			if is_self_healing_path "$p" && [ "${#del_ok[@]}" -gt 0 ]; then
+				local was_deleted=0 d
+				for d in "${del_ok[@]}"; do
+					[ "$d" = "$p" ] && was_deleted=1 && break
+				done
+				if [ "$was_deleted" -eq 1 ]; then
+					RECREATED+=("$p")
+					printf '已删除后被系统重建（空壳，不计残留）：%s\n' "$p"
+					continue
+				fi
+			fi
 			residual=$((residual + 1))
 			printf '仍有残留：%s\n' "$p"
 		fi

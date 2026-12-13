@@ -114,7 +114,7 @@ test('dry-run：只打印计划，最后一行 JSON 合法，passed:false，哨�
   assert.equal(run.result.status, 0, run.output);
 
   const parsed = parseResult(run);
-  assert.deepEqual(Object.keys(parsed).sort(), ['blocked', 'items', 'passed', 'reason', 'sharedSkipped'], 'JSON 字段必须恰好是 passed/items/blocked/sharedSkipped/reason');
+  assert.deepEqual(Object.keys(parsed).sort(), ['blocked', 'items', 'passed', 'reason', 'recreated', 'sharedSkipped'], 'JSON 字段必须恰好是 passed/items/blocked/sharedSkipped/recreated/reason');
   assert.equal(parsed.passed, false);
   assert.equal(typeof parsed.reason, 'string');
   assert.match(parsed.reason, /dry-run/, 'dry-run 的 reason 应说明未执行');
@@ -213,4 +213,28 @@ test('未知参数仍然被拒', (t) => {
   const run = runReset(ctx, ['--nope']);
   assert.notEqual(run.result.status, 0);
   assert.match(String(parseResult(run).reason), /未知参数/);
+});
+
+test('系统自动重建的路径（login keychain / Safari 容器）不算残留', () => {
+  const text = fs.readFileSync(RESET, 'utf8');
+  // 真机发现：删掉 login.keychain-db 后 securityd 会立刻重建一个空壳，
+  // containermanagerd 也会重建 Safari 容器；旧数据已清除，不该永久挡住交付。
+  assert.ok(text.includes('is_self_healing_path'));
+  assert.ok(text.includes('Library/Keychains/*'));
+  assert.ok(text.includes('Library/Containers/com.apple.Safari'));
+  assert.ok(text.includes('RECREATED+=("$p")'));
+  assert.ok(text.includes('"recreated":%s'));
+});
+
+test('AI 工具只清登录态与会话，不删整个目录', () => {
+  const text = fs.readFileSync(RESET, 'utf8');
+  assert.ok(text.includes('.codex/auth.json'));
+  assert.ok(text.includes('.codex/sessions'));
+  assert.ok(text.includes('.claude/.credentials.json'));
+  assert.ok(text.includes('.dsh/.credentials.yaml'));
+  assert.ok(text.includes('.dsh/sessions'));
+  // 整目录删除会把配置/技能一起删掉，必须确认没有这三行
+  assert.ok(!/add_candidate "\$home\/\.codex"$/m.test(text));
+  assert.ok(!/add_candidate "\$home\/\.claude"$/m.test(text));
+  assert.ok(!/add_candidate "\$home\/\.dsh"$/m.test(text));
 });
