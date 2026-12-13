@@ -131,6 +131,18 @@ export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliver
 	const at = Number(deliveredAt) || Date.now();
 	const expiry = Number(expiresAt) || 0;
 	if (expiry <= at) return { ok: false, reason: "bad_expiry" };
+	// 幂等：这单在 D1 里已经绑着设备、且分配记录还没释放，就当成功返回。
+	// 否则「响应丢失后重试」会去抢第二台机器，然后撞唯一索引整批回滚、调用方拿不到成功。
+	const existing = await db.prepare("SELECT device_id FROM orders WHERE id = ?1").bind(orderId).first();
+	const existingDevice = existing && typeof existing.device_id === "string" ? existing.device_id : "";
+	if (existingDevice) {
+		const active = await db
+			.prepare("SELECT 1 AS ok FROM device_assignments WHERE device_id = ?1 AND order_id = ?2 AND released_at IS NULL LIMIT 1")
+			.bind(existingDevice, orderId)
+			.first();
+		const ownerOk = await db.prepare("SELECT 1 AS ok FROM devices WHERE id = ?1 AND order_id = ?2 LIMIT 1").bind(existingDevice, orderId).first();
+		if (active && ownerOk) return { ok: true, deviceId: existingDevice, alreadyAssigned: true };
+	}
 	// 0) 先保证 D1 里有这单的行：D1 上线前建的历史订单没有行，
 	//    若直接认领，后面的回填会更新 0 行，留下「设备被占住、订单却没设备号」的泄漏。
 	const ensureOrder = db.prepare(
@@ -406,7 +418,8 @@ export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAUL
 	const db = env.RENT_DB;
 	const cutoff = now - holdMs;
 	const rows = (await db
-		.prepare("SELECT id, device_id FROM orders WHERE status <> 'paid' AND device_id <> '' AND created_at <= ?1 LIMIT ?2")
+		// 同样要排序：按 created_at 先到先清，避免 20 条永远跳过的记录把队列堵死
+		.prepare("SELECT id, device_id FROM orders WHERE status <> 'paid' AND device_id <> '' AND created_at <= ?1 ORDER BY created_at ASC, id ASC LIMIT ?2")
 		.bind(cutoff, MAX_PER_RUN)
 		.all())?.results || [];
 	let released = 0;

@@ -60,8 +60,11 @@ function makeEnv({ kvDevices = {}, kvOrders = {} } = {}) {
 
 const addDevice = (sqlite, id, orderId = "") =>
 	sqlite.prepare("INSERT INTO devices (id, deployment_status, order_id, updated_at) VALUES (?, 'ready', ?, 0)").run(id, orderId);
+// 已付款且绑了设备的订单必须有到期时间，否则「永不过期」检查（正确行为）会命中，干扰这些用例的计数
 const addOrder = (sqlite, id, status = "paid", deviceId = "") =>
-	sqlite.prepare("INSERT INTO orders (id, status, created_at, device_id) VALUES (?, ?, 0, ?)").run(id, status, deviceId);
+	sqlite
+		.prepare("INSERT INTO orders (id, status, created_at, device_id, expires_at) VALUES (?, ?, 0, ?, ?)")
+		.run(id, status, deviceId, deviceId && status === "paid" ? Date.now() + 86400000 : 0);
 
 test("两边一致时没有偏差", async () => {
 	const orderId = "a".repeat(16);

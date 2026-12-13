@@ -72,7 +72,32 @@ export async function auditDrift(env, { kvLimit = 200 } = {}) {
 		.all())?.results || [];
 	for (const row of paidRows) paidWithoutDevice.push(String(row.id));
 
-	const total = occupancy.length + missingInD1.length + missingInKv.length + orphanOccupancy.length + paidWithoutDevice.length;
+	// ---- 下面这几类以前完全查不到，正是审计揪出的「设备永久占死」会落的位置 ----
+	// ① orders.device_id 与 devices.order_id 互不一致：释放逻辑只认 orders.device_id，
+	//    对不上就意味着有一台机器再也不会被任何释放路径选中。
+	const orderDeviceRows = (await db.prepare("SELECT id, device_id FROM orders WHERE device_id <> '' LIMIT 500").all())?.results || [];
+	const orderDeviceMismatch = [];
+	for (const row of orderDeviceRows) {
+		const orderId = String(row.id || "");
+		const deviceId = String(row.device_id || "");
+		const owner = d1Devices.get(deviceId);
+		if (owner !== orderId) orderDeviceMismatch.push({ orderId, deviceId, deviceOwner: owner === undefined ? "missing" : owner });
+	}
+
+	// ② 有未释放分配记录、但 devices.order_id 是空的：这台机器看着空闲却抢不到（认领会撞唯一约束）。
+	const stuckRows = (await db
+		.prepare("SELECT DISTINCT a.device_id AS device_id FROM device_assignments a LEFT JOIN devices d ON d.id = a.device_id WHERE a.released_at IS NULL AND (d.order_id = '' OR d.order_id IS NULL) LIMIT 50")
+		.all())?.results || [];
+	const assignmentWithoutOwner = stuckRows.map((row) => String(row.device_id || "")).filter(Boolean);
+
+	// ③ 已付款但 expires_at 为 0：到期释放的候选要求 expires_at > 0，这类单永远不会过期。
+	const noExpiryRows = (await db
+		.prepare("SELECT id FROM orders WHERE status = 'paid' AND device_id <> '' AND (expires_at IS NULL OR expires_at = 0) LIMIT 50")
+		.all())?.results || [];
+	const paidWithoutExpiry = noExpiryRows.map((row) => String(row.id || "")).filter(Boolean);
+
+	const total = occupancy.length + missingInD1.length + missingInKv.length + orphanOccupancy.length + paidWithoutDevice.length
+		+ orderDeviceMismatch.length + assignmentWithoutOwner.length + paidWithoutExpiry.length;
 	return {
 		ok: true,
 		checked: { kvDevices: kvDevices.size, d1Devices: d1Devices.size },
@@ -82,5 +107,8 @@ export async function auditDrift(env, { kvLimit = 200 } = {}) {
 		missingInKv: missingInKv.slice(0, MAX_LISTED),
 		orphanOccupancy: orphanOccupancy.slice(0, MAX_LISTED),
 		paidWithoutDevice: paidWithoutDevice.slice(0, MAX_LISTED),
+		orderDeviceMismatch: orderDeviceMismatch.slice(0, MAX_LISTED),
+		assignmentWithoutOwner: assignmentWithoutOwner.slice(0, MAX_LISTED),
+		paidWithoutExpiry: paidWithoutExpiry.slice(0, MAX_LISTED),
 	};
 }

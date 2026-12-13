@@ -24,11 +24,20 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 	const db = env.RENT_DB;
 	const cutoff = now - graceMs;
 
-	const candidates = await db
-		.prepare("SELECT id, device_id, expires_at FROM orders WHERE status = 'paid' AND device_id <> '' AND expires_at > 0 AND expires_at <= ?1 LIMIT ?2")
-		.bind(cutoff, MAX_PER_RUN)
-		.all();
-	const rows = candidates?.results || [];
+	// 分页取候选，而不是只取前 20 条：一旦候选集里堆了永远跳过的记录（KV 里查不到这单、
+	// 状态对不上），单页查询会把 20 个名额全占满，后面真正到期的订单永远排不上——静默饥饿。
+	// 这里最多翻 10 页（200 条）并提前在页不满时结束，保证「跳过」不会挡住「该释放的」。
+	const rows = [];
+	const PAGE = MAX_PER_RUN;
+	for (let page = 0; page < 10; page += 1) {
+		const batch = await db
+			.prepare("SELECT id, device_id, expires_at FROM orders WHERE status = 'paid' AND device_id <> '' AND expires_at > 0 AND expires_at <= ?1 ORDER BY expires_at ASC, id ASC LIMIT ?2 OFFSET ?3")
+			.bind(cutoff, PAGE, page * PAGE)
+			.all();
+		const list = batch?.results || [];
+		for (const item of list) rows.push(item);
+		if (list.length < PAGE) break;
+	}
 	let released = 0;
 	let skipped = 0;
 	let needsReview = 0;
