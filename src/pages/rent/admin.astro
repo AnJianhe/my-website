@@ -1340,6 +1340,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                     actions.push('<button type="button" class="primary" data-action="delivery-start" data-id="' + escape(o.id) + '">' + (o.deliveryState === 'done' ? '重新生成验证码' : '开始交付') + '</button>');
                 }
             }
+            actions.push('<button type="button" data-action="edit-email" data-id="' + escape(o.id) + '">编辑邮箱</button>');
             actions.push('<button type="button" data-action="note" data-id="' + escape(o.id) + '">备注</button>');
             actions.push('<button type="button" data-action="tag" data-id="' + escape(o.id) + '">标签</button>');
             actions.push('<button type="button" data-action="archive" data-id="' + escape(o.id) + '">'
@@ -2397,7 +2398,18 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const id = button.dataset.id;
             const order = orders.find(o => o.id === id);
             let path, body;
-            if (button.dataset.action === 'note') {
+            if (button.dataset.action === 'edit-email') {
+                if (!order) return;
+                const input = prompt('修改订单邮箱（只保存邮箱，不发送邮件）', order.email || '');
+                if (input === null) return;
+                const email = input.trim();
+                if (email.length > 120 || !/^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(email)) {
+                    status.textContent = '邮箱格式不对，请输入不超过 120 个字符的有效邮箱。';
+                    return;
+                }
+                if (email === order.email) return;
+                path = 'order-email'; body = {id, email};
+            } else if (button.dataset.action === 'note') {
                 const note = prompt('订单备注', order?.adminNote || '');
                 if (note === null) return;
                 path = 'note'; body = {id, adminNote:note};
@@ -2628,10 +2640,15 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (path === 'delivery-mail') {
                     status.textContent = '已把这一单的凭据重新发到客户邮箱。';
                 }
+                if (path === 'order-email') {
+                    status.textContent = '订单邮箱已保存，未发送邮件。请刷新并核对邮箱。';
+                }
                 if (path === 'mark-test') alert('已标记为测试单：' + id);
             }
             catch (error) {
-                if (path === 'mark-test') {
+                if (path === 'order-email') {
+                    status.textContent = '邮箱修改未确认：' + (error.message || '未知错误') + '。请刷新订单并核对后再操作。';
+                } else if (path === 'mark-test') {
                     const message = '标记测试单失败：' + (error.message || '未知错误');
                     status.textContent = message;
                     alert(message);
