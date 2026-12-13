@@ -567,7 +567,7 @@ async function handle(request, env) {
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: order.stockUnverified === true });
+		return json({ ok: true, orderNo: id, amount, discount, deposit: depositFor(amount), planName: order.planName, reserved, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: order.stockUnverified === true });
 	}
 	// 客户说「我已付款」：只做提醒，不改订单状态（是否到账必须人工核对）
 	if (path === "/order/paid-claim" && request.method === "POST") {
