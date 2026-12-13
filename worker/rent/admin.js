@@ -8,6 +8,7 @@ import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./no
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
 import { assignDeviceToOrder, forgetOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
+import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
@@ -296,6 +297,12 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "orders") {
 			const orders = (await list(kv, "ord:", "http.rent.admin.orders")).map((r) => safeOrder(r.value)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 			return json({ ok: true, orders, notice: NOTICE });
+		}
+		// 排队顺序：只返回顺序，不返回客户信息；前端拿订单列表自己对应。
+		if (request.method === "GET" && path === "queue") {
+			const queue = await readQueue(env);
+			if (queue === null) return fail("这台环境没有绑定 D1", 503);
+			return json({ ok: true, queue: queue.map((item, index) => ({ orderId: item.orderId, position: index + 1, createdAt: item.createdAt })), notice: NOTICE });
 		}
 		if (request.method === "GET" && path === "devices") {
 			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.inventory");
@@ -656,6 +663,8 @@ export async function handleRentAdmin(request, env) {
 			order.refundReason = String(body.refundReason || "").trim().slice(0, 200);
 			order.refundedBy = me.name || "";
 			await save();
+			// 退款后不再占排队位置
+			await leaveQueue(env, order.id).catch(() => null);
 			if (order.deviceId) {
 				const dkey = "dev:" + order.deviceId;
 				const draw = await kv.get(dkey);
@@ -795,6 +804,8 @@ export async function handleRentAdmin(request, env) {
 				const assigned = await autoAssignAfterPayment(env, kv, order);
 				await sendCustomerStatus(env, order, "paid");
 				if (assigned.ok) {
+					// 已经拿到机器，队列里的位置不再有意义
+					await leaveQueue(env, order.id).catch(() => null);
 					return json({
 						ok: true, order: safeOrder(order), autoDelivered: true,
 						deliveryStarted: assigned.deliveryStarted, deviceId: assigned.deviceId,
