@@ -697,11 +697,11 @@ async function handle(request, env) {
 					await kv.put("dev:" + deviceId, JSON.stringify({ ...rec, orderId: "", releasedAt: now, assignments }));
 				}
 			} catch { /* KV 失败不阻塞退租 */ }
-			// 清掉这台机器上的交付待办，免得下次交付被「已有待交付任务」挡住
+			// 清掉这台机器上的交付待办（pending 会挡住下一位租客，done 留着只是脏数据）
 			try {
 				const dly = await kv.get("dly:" + deviceId);
 				const rec = dly ? JSON.parse(dly) : null;
-				if (rec && rec.orderId === no && rec.state === "pending") await kv.delete("dly:" + deviceId);
+				if (rec && rec.orderId === no) await kv.delete("dly:" + deviceId);
 			} catch { /* 失败不影响退租结果 */ }
 		} else {
 			await putOrder(kv, order);

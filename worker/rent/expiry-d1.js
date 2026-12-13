@@ -93,11 +93,11 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		order.resetPendingReason = "expired";
 		order.releasedBy = "expiry";
 		await kv.put("ord:" + orderId, JSON.stringify(order));
-		// 这单如果还挂着一条没走完的交付待办，清掉，别挡住下一位租客
+		// 这单的交付待办一律清掉（pending 会挡住下一位租客，done 留着只是脏数据）
 		try {
 			const dlyRaw = await kv.get("dly:" + deviceId);
 			const dlyRec = dlyRaw ? JSON.parse(dlyRaw) : null;
-			if (dlyRec && dlyRec.orderId === orderId && dlyRec.state !== "done") {
+			if (dlyRec && dlyRec.orderId === orderId) {
 				await kv.delete("dly:" + deviceId);
 			}
 		} catch {
