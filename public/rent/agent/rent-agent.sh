@@ -170,6 +170,10 @@ run_delivery() {
 		reset_json="$(printf '%s\n' "$reset_out" | tail -n 1)"
 	fi
 
+	# 重置脚本自己会报版本；有就用它，没有就退回代理里的常量
+	local reset_script_version
+	reset_script_version="$(json_field "$reset_json" '.scriptVersion')"
+	[ -n "$reset_script_version" ] || reset_script_version="$RESET_SCRIPT_VERSION"
 	reset_passed="$(json_field "$reset_json" '.passed')"
 	reset_reason="$(json_field "$reset_json" '.reason')"
 	[[ -n "$reset_reason" ]] || reset_reason="reset result invalid"
@@ -221,7 +225,7 @@ run_delivery() {
 		log "交付：重置结果上报失败，放弃本次交付"
 		return 0
 	fi
-	payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"passed\":$reset_passed_json,\"items\":$reset_items,\"reason\":$reason_esc,\"agentVersion\":\"$AGENT_VERSION\",\"scriptVersion\":\"$RESET_SCRIPT_VERSION\"}"
+	payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"passed\":$reset_passed_json,\"items\":$reset_items,\"reason\":$reason_esc,\"agentVersion\":\"$AGENT_VERSION\",\"scriptVersion\":\"$reset_script_version\"}"
 	reset_resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
 		-X POST \
 		-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
