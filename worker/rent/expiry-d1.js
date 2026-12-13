@@ -14,6 +14,7 @@
  */
 
 import { releaseStaleHolds } from "./d1-store.js";
+import { dispatchAlert } from "./alert.js";
 
 const DEFAULT_GRACE_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_RUN = 20;
@@ -41,6 +42,7 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 	let released = 0;
 	let skipped = 0;
 	let needsReview = 0;
+	const releasedIds = [];
 
 	for (const row of rows) {
 		const orderId = String(row.id || "");
@@ -78,7 +80,29 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		]);
 
 		order.releasedAt = at;
+		// 到期回收时把远程凭据一起作废：租期已经结束（还过了 24 小时宽限期），
+		// 客户手上那组 UU 验证码不该还能连上机器。
+		// 注意：这里**不**立刻清数据 —— 按协议，没人接租时数据保留到客户自己
+		// 点「我用完了」或下次交付前；只标 resetPending，让交付闸门强制重置。
+		order.uuCode = "";
+		order.uuPass = "";
+		order.uuAssistId = "";
+		order.uuUpdatedAt = 0;
+		order.credentialsRevokedAt = at;
+		order.resetPending = true;
+		order.resetPendingReason = "expired";
+		order.releasedBy = "expiry";
 		await kv.put("ord:" + orderId, JSON.stringify(order));
+		// 这单如果还挂着一条没走完的交付待办，清掉，别挡住下一位租客
+		try {
+			const dlyRaw = await kv.get("dly:" + deviceId);
+			const dlyRec = dlyRaw ? JSON.parse(dlyRaw) : null;
+			if (dlyRec && dlyRec.orderId === orderId && dlyRec.state !== "done") {
+				await kv.delete("dly:" + deviceId);
+			}
+		} catch {
+			// 清待办失败不影响释放结论
+		}
 		try {
 			const draw = await kv.get("dev:" + deviceId);
 			const drec = draw ? JSON.parse(draw) : null;
@@ -93,7 +117,21 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 			needsReview++;
 		}
 		released++;
-		console.log("expiry-d1: 已释放到期设备");
+		releasedIds.push(orderId);
+		console.log("expiry-d1: 已释放到期设备并作废远程凭据");
+	}
+
+	// 一轮只发一封汇总，别把告警额度按单烧掉
+	if (releasedIds.length) {
+		try {
+			await dispatchAlert(env, "P2", "[到期回收] " + releasedIds.length + " 单已释放", [
+				"已过 24 小时宽限期，设备已回池、远程凭据已作废（uuCode/uuPass 清空）。",
+				"数据未清：等客户自己点「我用完了」，或下次交付前由交付闸门强制重置。",
+				"订单：" + releasedIds.slice(0, 20).join("、"),
+			]);
+		} catch {
+			// 告警失败不影响释放结果
+		}
 	}
 
 	// 顺手把「未付款却占着设备」的滞留释放掉：客户不付款时机器不能一直被押着

@@ -78,6 +78,35 @@ test("到期超过宽限期且已交付：释放设备、关闭历史、订单�
 	assert.equal(sqlite.prepare("SELECT device_id FROM orders WHERE id=?").get(ORDER).device_id, "");
 });
 
+test("到期回收同时作废远程凭据，并标记待清理", async () => {
+	const expiresAt = now - 48 * HOUR;
+	const { env, kvData } = makeEnv({
+		d1ExpiresAt: expiresAt,
+		kvOrder: { expiresAt, uuCode: "ASSIST-9", uuPass: "778899", uuAssistId: "ASSIST-9" },
+	});
+	kvData.set("dly:" + DEVICE, JSON.stringify({ id: "d1", orderId: ORDER, deviceId: DEVICE, state: "pending", at: 1 }));
+	const result = await releaseExpiredRentals(env, { now });
+	assert.equal(result.released, 1);
+	const order = JSON.parse(kvData.get("ord:" + ORDER));
+	assert.equal(order.uuCode, "", "到期后不能还留着协助 ID");
+	assert.equal(order.uuPass, "", "到期后不能还留着验证码");
+	assert.equal(order.uuAssistId, "");
+	assert.ok(order.credentialsRevokedAt > 0);
+	assert.equal(order.resetPending, true, "要标成待清理，交付闸门才会强制重置");
+	assert.equal(order.resetPendingReason, "expired");
+	assert.equal(kvData.has("dly:" + DEVICE), false, "没走完的交付待办要清掉，别挡下一位租客");
+});
+
+test("还在宽限期内的订单，凭据不动（客户还在合法使用）", async () => {
+	const expiresAt = now - 1 * HOUR;
+	const { env, kvData } = makeEnv({ d1ExpiresAt: expiresAt, kvOrder: { expiresAt, uuCode: "A", uuPass: "B" } });
+	await releaseExpiredRentals(env, { now });
+	const order = JSON.parse(kvData.get("ord:" + ORDER));
+	assert.equal(order.uuCode, "A");
+	assert.equal(order.uuPass, "B");
+	assert.equal(order.credentialsRevokedAt, undefined);
+});
+
 test("还在宽限期内（刚到期 1 小时）不释放", async () => {
 	const expiresAt = now - 1 * HOUR;
 	const { env, sqlite } = makeEnv({ d1ExpiresAt: expiresAt, kvOrder: { expiresAt } });
