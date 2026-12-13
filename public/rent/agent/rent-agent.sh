@@ -20,6 +20,8 @@
 #                     （只给非标准安装路径和隔离测试用，正常部署不需要设）
 #   RESET_SCRIPT      可选，客户隔离重置脚本路径，默认与本脚本同目录的
 #                     reset-macos.sh（只给隔离测试/特殊部署用）
+#   RESET_WIPE_USER_DATA  默认 1：交付前连租客的 文稿/下载/桌面/影片/音乐/图片 一起清
+#                     设 0 可以关掉（只清登录态/会话/凭据/历史）
 #
 # 依赖：curl、jq（brew install jq）；交付时需要 uuyc-cli（UU 远程自带）；
 #       交付前需要同目录的 reset-macos.sh（bash 3.2 兼容，无需 jq/python）
@@ -47,6 +49,8 @@ fi
 RENT_API_BASE="${RENT_API_BASE:-https://mycathe.com}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
+# 默认连租客文件一起清（用户明确要求）；设 RESET_WIPE_USER_DATA=0 退回「只清登录态/会话」
+RESET_WIPE_USER_DATA="${RESET_WIPE_USER_DATA:-1}"
 # 代理版本：3 = 交付前必须先完成客户隔离重置并上报（reset-macos.sh）
 AGENT_VERSION="4"
 # 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
@@ -195,10 +199,16 @@ run_delivery() {
 		log "交付：找不到客户隔离重置脚本，放弃本次交付"
 	else
 		# 只捕获 stdout；stderr 不合并进来，最后一行才是重置 JSON。
+				# 交付前的清理要连租客的文件一起清（默认开），可用 RESET_WIPE_USER_DATA=0 关掉。
+		local reset_args
+		reset_args=(--apply)
+		if [[ "$RESET_WIPE_USER_DATA" != "0" ]]; then
+			reset_args+=(--wipe-user-data)
+		fi
 		if [[ -x "$RESET_SCRIPT" ]]; then
-			reset_out="$("$RESET_SCRIPT" --apply 2>/dev/null)"
+			reset_out="$("$RESET_SCRIPT" "${reset_args[@]}" 2>/dev/null)"
 		else
-			reset_out="$(/bin/bash "$RESET_SCRIPT" --apply 2>/dev/null)"
+			reset_out="$(/bin/bash "$RESET_SCRIPT" "${reset_args[@]}" 2>/dev/null)"
 		fi
 		reset_json="$(printf '%s\n' "$reset_out" | tail -n 1)"
 	fi

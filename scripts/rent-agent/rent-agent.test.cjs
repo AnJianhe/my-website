@@ -568,7 +568,7 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
   // 顺序：心跳 → 重置脚本 → 重置上报 → assist id → reset-code → 凭据回传
   assert.deepEqual(orderLines(ctx), [
     `curl ${BASE}/rent/api/device/report`,
-    'reset-script --apply',
+    'reset-script --apply --wipe-user-data',
     `curl ${BASE}/rent/api/device/reset`,
     'uuyc assist id --json',
     'uuyc assist reset-code --json',
@@ -617,7 +617,7 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(deliveryCalls(ctx).length, 0, '重置未通过不应回传凭据');
   assert.deepEqual(orderLines(ctx), [
     `curl ${BASE}/rent/api/device/report`,
-    'reset-script --apply',
+    'reset-script --apply --wipe-user-data',
     `curl ${BASE}/rent/api/device/reset`,
   ]);
 });
@@ -722,4 +722,22 @@ test('--uu-check：找不到 uuyc-cli 时提示路径，不装作已登录', { s
   const run = runAgent(ctx, ['--uu-check'], { UUYC_CLI: toPosix(path.join(ctx.dir, 'no-such-uuyc')) });
   assert.equal(run.result.status, 2, run.output);
   assert.match(run.output, /找不到可执行的 uuyc-cli/);
+});
+test('交付时默认带 --wipe-user-data（连租客文件一起清）', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: "0123456789abcdef", orderId: "fedcba9876543210" } });
+  setDeliverySequence(ctx, [{ ok: true, deviceId: DEVICE_ID, deliveryId: "0123456789abcdef", orderId: "fedcba9876543210" }]);
+  runAgent(ctx);
+  const order = fs.existsSync(ctx.files.order) ? fs.readFileSync(ctx.files.order, 'utf8') : '';
+  assert.match(order, /reset-script --apply --wipe-user-data/, '应带上 --wipe-user-data：' + order);
+});
+
+test('RESET_WIPE_USER_DATA=0 时只清登录态/会话（不带 --wipe-user-data）', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: "0123456789abcdef", orderId: "fedcba9876543210" } });
+  setDeliverySequence(ctx, [{ ok: true, deviceId: DEVICE_ID, deliveryId: "0123456789abcdef", orderId: "fedcba9876543210" }]);
+  runAgent(ctx, [], { RESET_WIPE_USER_DATA: '0' });
+  const order = fs.existsSync(ctx.files.order) ? fs.readFileSync(ctx.files.order, 'utf8') : '';
+  assert.doesNotMatch(order, /--wipe-user-data/, '设了 0 就不该带这个参数：' + order);
+  assert.match(order, /reset-script --apply/, '但 --apply 仍要有');
 });
