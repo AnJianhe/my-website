@@ -114,7 +114,7 @@ test('dry-run：只打印计划，最后一行 JSON 合法，passed:false，哨�
   assert.equal(run.result.status, 0, run.output);
 
   const parsed = parseResult(run);
-  assert.deepEqual(Object.keys(parsed).sort(), ['blocked', 'items', 'passed', 'reason'], 'JSON 字段必须恰好是 passed/items/blocked/reason');
+  assert.deepEqual(Object.keys(parsed).sort(), ['blocked', 'items', 'passed', 'reason', 'sharedSkipped'], 'JSON 字段必须恰好是 passed/items/blocked/sharedSkipped/reason');
   assert.equal(parsed.passed, false);
   assert.equal(typeof parsed.reason, 'string');
   assert.match(parsed.reason, /dry-run/, 'dry-run 的 reason 应说明未执行');

@@ -55,6 +55,8 @@ EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
 ALLOW_BLOCKED=0
+# /Users/Shared 下不属于当前账户的条目：是 App/系统级共享资源，不是租客数据，跳过但列出来
+SHARED_SKIPPED=()
 ITEMS=()
 CANDIDATES=()
 FAIL_REASON=""
@@ -115,10 +117,26 @@ json_blocked() {
 	printf '[%s]' "$out"
 }
 
+json_shared_skipped() {
+	local out item first
+	out=""
+	first=1
+	for item in "${SHARED_SKIPPED[@]:-}"; do
+		[ -n "$item" ] || continue
+		if [ "$first" -eq 1 ]; then
+			first=0
+			out="\"$(json_escape "$item")\""
+		else
+			out="$out,\"$(json_escape "$item")\""
+		fi
+	done
+	printf '[%s]' "$out"
+}
+
 emit_result() {
 	local passed="$1" reason="$2"
 	EMITTED=1
-	printf '{"passed":%s,"items":%s,"blocked":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_escape "$reason")"
+	printf '{"passed":%s,"items":%s,"blocked":%s,"sharedSkipped":%s,"reason":"%s"}\n' "$passed" "$(json_items)" "$(json_blocked)" "$(json_shared_skipped)" "$(json_escape "$reason")"
 }
 
 # 兜底：任何意外退出都要保证 stdout 最后一行是合法 JSON。
@@ -336,8 +354,10 @@ collect_candidates() {
 			# 属主不是当前账户的条目删不掉（/Users/Shared 有 sticky 位），
 			# 直接归入「受系统保护」，由 blocked 列出，避免每轮都白撞一次。
 			if [ "$(stat -f %Su "$entry" 2>/dev/null)" != "$(id -un)" ]; then
-				BLOCKED+=("$entry")
-				printf '共享目录条目属主非当前账户，跳过：%s\n' "$entry" >&2
+				# 属主是管理员/root 的共享资源（例如 UU 远程自己的目录），删不掉也不是租客数据：
+				# 跳过并单独上报，不参与「残留」判定，否则闸门永远过不去。
+				SHARED_SKIPPED+=("$entry")
+				printf '共享目录条目属主非当前账户，跳过：%s\n' "$entry"
 				continue
 			fi
 			CANDIDATES+=("$entry")
