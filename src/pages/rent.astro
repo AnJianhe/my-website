@@ -1634,12 +1634,40 @@ const rateText = RATE.toFixed(2);
         function show(el) {
             el.classList.remove("hidden");
         }
+        /* RENT_FETCH_TIMEOUT_BEGIN */
+        // 手机弱网下 fetch 可能一直挂着：页面一直转圈、按钮永远不恢复，客户以为卡死。
+        // 客户端的 /rent/api/ 请求统一走这里加超时，超时按网络异常处理，让页面能提示重试。
+        var RENT_FETCH_TIMEOUT_MS = 15000;
+        function rentFetch(url, options, timeoutMs) {
+            var init = {};
+            var opts = options || {};
+            for (var key in opts) {
+                if (Object.prototype.hasOwnProperty.call(opts, key)) init[key] = opts[key];
+            }
+            var controller = null;
+            var timer = 0;
+            if (typeof AbortController !== "undefined") {
+                controller = new AbortController();
+                init.signal = controller.signal;
+                timer = setTimeout(function () {
+                    try { controller.abort(); } catch (error) { /* 已经结束就忽略 */ }
+                }, timeoutMs || RENT_FETCH_TIMEOUT_MS);
+            }
+            return fetch(url, init).then(function (response) {
+                if (timer) clearTimeout(timer);
+                return response;
+            }, function (error) {
+                if (timer) clearTimeout(timer);
+                throw error;
+            });
+        }
+        /* RENT_FETCH_TIMEOUT_END */
 
         // —— 转化埋点：只上报步骤事件，不采集 IP/UA/完整 referer；任何异常都静默，绝不影响下单 ——
         function trackStep(step) {
             try {
                 if (navigator.doNotTrack === "1" || navigator.doNotTrack === "yes") return;
-                fetch("/rent/api/track", {
+                rentFetch("/rent/api/track", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({ s: step, p: location.pathname }),
@@ -1799,7 +1827,7 @@ const rateText = RATE.toFixed(2);
                 }
                 promoHintEl.textContent = "查询中…";
                 promoHintEl.className = "text-xs min-h-4 text-75";
-                fetch("/rent/api/promo?code=" + encodeURIComponent(code))
+                rentFetch("/rent/api/promo?code=" + encodeURIComponent(code))
                     .then(function (r) { return r.json(); })
                     .then(function (d) {
                         if (d && d.ok) {
@@ -1861,7 +1889,7 @@ const rateText = RATE.toFixed(2);
             }
 
             function loadStock() {
-                fetch("/rent/api/stock")
+                rentFetch("/rent/api/stock")
                     .then(function (r) {
                         if (!r.ok) throw new Error("库存请求失败");
                         return r.json();
@@ -2001,6 +2029,19 @@ const rateText = RATE.toFixed(2);
                     loadStock();
                 }, 60000);
             }
+            // 切到后台标签页就停掉库存轮询：看不见的页面还在刷 KV 纯属浪费额度，
+            // 也免得「闲置」这个词跟实际行为对不上。切回来按闲置规则重新开始。
+            document.addEventListener("visibilitychange", function () {
+                if (document.hidden) {
+                    if (stockTimer) { clearInterval(stockTimer); stockTimer = null; }
+                    stockIdleSince = Date.now();
+                    return;
+                }
+                if (stockPaused) return;
+                stockIdleSince = Date.now();
+                loadStock();
+                startStockPolling();
+            });
             // 只认这一个按钮，页面其它点击不恢复轮询。
             var noteHost = stockNoteEl();
             if (noteHost && typeof noteHost.addEventListener === "function") {
@@ -2280,7 +2321,7 @@ const rateText = RATE.toFixed(2);
                 var msg = document.getElementById("backupMsg");
                 var out = document.getElementById("backupResult");
                 if (msg) { msg.textContent = "创建中…"; msg.className = "text-sm ml-2 text-75"; }
-                fetch("/rent/api/backup/create", {
+                rentFetch("/rent/api/backup/create", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({ orderId: orderNo, ticket: lkTicket }),
@@ -2344,7 +2385,7 @@ const rateText = RATE.toFixed(2);
                     var out = document.getElementById("findResult");
                     if (!email) { msg.textContent = "请填写邮箱"; msg.className = "text-sm min-h-4 text-red-500"; return; }
                     msg.textContent = "查询中…"; msg.className = "text-sm min-h-4 text-75";
-                    fetch("/rent/api/order/find", {
+                    rentFetch("/rent/api/order/find", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify({ email: email }),
@@ -2399,7 +2440,7 @@ const rateText = RATE.toFixed(2);
                         if (navigator.sendBeacon) {
                             navigator.sendBeacon("/rent/api/track", new Blob([payload], { type: "application/json" }));
                         } else {
-                            fetch("/rent/api/track", { method: "POST", headers: { "content-type": "application/json" }, body: payload, keepalive: true });
+                            rentFetch("/rent/api/track", { method: "POST", headers: { "content-type": "application/json" }, body: payload, keepalive: true });
                         }
                     } catch (e) { /* 埋点失败不影响任何功能 */ }
                 }
@@ -2419,7 +2460,7 @@ const rateText = RATE.toFixed(2);
                     if (!email || email.indexOf("@") < 0) { lkMsg("请填写下单邮箱。", "text-red-500"); return; }
                     sendCodeBtn.disabled = true;
                     lkMsg("正在发送验证码…", "text-75");
-                    fetch("/rent/api/order/otp", {
+                    rentFetch("/rent/api/order/otp", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify({ no: no, email: email }),
@@ -2451,7 +2492,7 @@ const rateText = RATE.toFixed(2);
                     var codeVal = (document.getElementById("lookupCode").value || "").replace(/\D/g, "");
                     if (!/^\d{6}$/.test(codeVal)) { lkMsg("先点「发送验证码」，再把收到的 6 位数字填进来。", "text-red-500"); return; }
                     var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
-                    fetch("/rent/api/order/otp-verify", {
+                    rentFetch("/rent/api/order/otp-verify", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify({ no: no, code: codeVal }),
@@ -2514,7 +2555,7 @@ const rateText = RATE.toFixed(2);
                     var tip = "确认已经用完这台机器了吗？\\n确认后：机器会释放回池子、验证码立即失效、下次交付前会清空机器上的数据。\\n数据清空后无法恢复，请先备份。";
                     if (!window.confirm(tip)) return;
                     lkMsg("正在退租…", "text-75");
-                    fetch("/rent/api/order/finish", {
+                    rentFetch("/rent/api/order/finish", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
                         body: JSON.stringify({ no: lkOrder.orderNo, ticket: lkTicket }),
@@ -2563,7 +2604,7 @@ const rateText = RATE.toFixed(2);
                     shrinkImage(file, 1600, 0.82)
                         .then(function (dataUrl) {
                             say("上传中…", "text-75");
-                            return fetch("/rent/api/receipt", {
+                            return rentFetch("/rent/api/receipt", {
                                 method: "POST",
                                 headers: { "content-type": "application/json" },
                                 body: JSON.stringify({ orderNo: lkOrder.orderNo, ticket: lkTicket, dataUrl: dataUrl, stage: lkStage }),
@@ -2633,7 +2674,7 @@ const rateText = RATE.toFixed(2);
                 msg.className = "md:col-span-2 text-sm min-h-5";
                 msg.textContent = "提交中…";
 
-                fetch("/rent/api/order", {
+                rentFetch("/rent/api/order", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify(payload),
@@ -2739,7 +2780,7 @@ const rateText = RATE.toFixed(2);
             }
             btn.disabled = true;
             if (msg) { msg.textContent = "提交中…"; msg.className = "text-sm text-75"; }
-            fetch("/rent/api/order/paid-claim", {
+            rentFetch("/rent/api/order/paid-claim", {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({ no: orderNo, email: currentOrderEmail })
