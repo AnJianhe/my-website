@@ -226,6 +226,43 @@ async function readFunnel(kv) {
  *   · KV 写失败 → 释放 D1 占用并把订单恢复成未分配。
  * 宁可退回人工，也不要出现「机器被占着、订单却没有设备号」这种两边都不认的状态。
  */
+/**
+ * 下单时已经认领设备、但交付还没发起的订单，在确认到账时补完分配。
+ *
+ * 为什么需要：下单（有货）时 D1 已经把这台设备记到订单上，KV 订单也带上了 deviceId。
+ * 到了「确认到账」这步，旧代码看到 deviceId 就当成「已经分配过」直接返回，
+ * 结果到期时间没写、交付任务没发起、客户永远收不到凭据——后台却显示一切正常。
+ */
+async function completePreboundAssignment(env, kv, order) {
+	const deviceId = order.deviceId;
+	const months = Number(order.months);
+	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
+	const device = await read(kv, "dev:" + deviceId);
+	if (!device || typeof device !== "object" || !device.tokenHash) return { ok: false, reason: ASSIGN_REASONS.device_without_token };
+	const now = Date.now();
+	const expiresAt = addMonths(now, months);
+	if (expiresAt === null) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
+	try {
+		order.deviceTokenHash = device.tokenHash;
+		order.deliveredAt = now;
+		order.expiresAt = expiresAt;
+		await kv.put("ord:" + order.id, JSON.stringify(order));
+		const history = Array.isArray(device.assignments) ? device.assignments.slice(-19) : [];
+		history.push({ orderId: order.id, name: order.name || "", at: now });
+		await kv.put("dev:" + deviceId, JSON.stringify({ ...device, orderId: order.id, claimedAt: device.claimedAt || now, assignments: history }));
+		await rememberDevice(kv, deviceId);
+	} catch {
+		order.deliveredAt = 0;
+		order.expiresAt = 0;
+		return { ok: false, reason: ASSIGN_REASONS.kv_write_failed };
+	}
+	// D1 侧补齐到期时间与归属（失败不阻塞交付，漂移由每日对账兜住）
+	await recordManualBinding(env, { orderId: order.id, deviceId, deliveredAt: now, expiresAt }).catch(() => null);
+	let deliveryStarted = false;
+	try { deliveryStarted = (await startDelivery(kv, order.id)).ok === true; } catch { deliveryStarted = false; }
+	return { ok: true, deviceId, deliveryStarted };
+}
+
 const ASSIGN_REASONS = {
 	no_d1: "D1 未绑定",
 	no_ready_device: "没有 ready 且空闲的设备",
@@ -797,13 +834,37 @@ export async function handleRentAdmin(request, env) {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			if (body.status === "paid") {
-				// 重复点「确认到账」时订单早就分配过了：直接说清楚，别让人误以为分配失败。
 				if (order.deviceId) {
+					// 交付已经在进行或完成：这才是真正的「重复点」
+					if (order.deliveryState === "pending" || order.deliveryState === "done") {
+						// 真·重复点击：不改任何状态、不重复发信，只是把事实说清楚
+						return json({
+							ok: true, order: safeOrder(order), autoDelivered: true,
+							deliveryStarted: true, deviceId: order.deviceId, manualActionRequired: false,
+							message: "这单已经分配到 " + order.deviceId + "，没有重复分配。", notice: NOTICE,
+						});
+					}
+					// 下单时就认领了设备，但交付还没发起：补到期时间并真的把交付拉起来，
+					// 否则客户拿不到凭据，后台却显示「已分配」。
+					const finished = await completePreboundAssignment(env, kv, order);
+					await sendCustomerStatus(env, order, "paid");
+					if (finished.ok) {
+						await leaveQueue(env, order.id).catch(() => null);
+						return json({
+							ok: true, order: safeOrder(order), autoDelivered: true,
+							deliveryStarted: finished.deliveryStarted, deviceId: finished.deviceId,
+							manualActionRequired: !finished.deliveryStarted,
+							message: finished.deliveryStarted
+								? "已确认到账，设备 " + finished.deviceId + " 已就绪并发起交付。"
+								: "已确认到账，设备 " + finished.deviceId + " 已就绪，但交付任务没发起成功，请点「发起交付」重试。",
+							notice: NOTICE,
+						});
+					}
 					return json({
-						ok: true, order: safeOrder(order), autoDelivered: true,
-						deliveryStarted: order.deliveryState === "pending" || order.deliveryState === "done",
-						deviceId: order.deviceId, manualActionRequired: false,
-						message: "这单已经分配到 " + order.deviceId + "，没有重复分配。", notice: NOTICE,
+						ok: true, order: safeOrder(order), autoDelivered: true, deliveryStarted: false,
+						deviceId: order.deviceId, manualActionRequired: true,
+						message: "已记录到账，设备 " + order.deviceId + " 已占用，但交付准备失败（" + finished.reason + "），请人工处理。",
+						notice: NOTICE,
 					});
 				}
 				// 到账后在 D1 事务里原子分配一台机器，再发起交付；分配不了就退回人工，绝不半占着设备。
