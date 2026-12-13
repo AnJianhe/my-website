@@ -103,13 +103,25 @@ export async function startDelivery(kv, orderId) {
 
 	const at = Date.now();
 	const record = { id: randomHex(8), orderId, deviceId, state: "pending", at, resetRequiredAt: at };
-	// 先写设备待办，再写订单：设备下一次心跳就能取到；订单写失败时管理员可重新发起。
-	await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+	// 先写订单，再写设备待办。反过来的话，待办写成功、订单写失败时，
+	// 设备会带着一个订单不认识的 deliveryId 卡在 pending：重试被「已有待交付任务」拒，
+	// 「标记交付失败」又因为订单没有 deliveryId 被拒，这台设备从此发不起交付，只能手改 KV。
 	order.deliveryId = record.id;
 	order.deliveryState = "pending";
 	order.deliveryRequestedAt = at;
 	order.resetRequiredAt = at;
 	await kv.put(ORDER_PREFIX + orderId, JSON.stringify(order));
+	try {
+		await kv.put(DELIVERY_PREFIX + deviceId, JSON.stringify(record));
+	} catch {
+		// 设备待办没写进去：把订单上的交付标记撤回，保持「没发起」的一致状态，让管理员可以直接重试
+		order.deliveryId = "";
+		order.deliveryState = "";
+		order.deliveryRequestedAt = 0;
+		order.resetRequiredAt = 0;
+		await kv.put(ORDER_PREFIX + orderId, JSON.stringify(order)).catch(() => null);
+		return fail("写设备交付待办失败，请稍后重试", 503);
+	}
 
 	return ok({ deliveryId: record.id, orderId, deviceId, at, resetRequiredAt: at });
 }
@@ -154,6 +166,9 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 	const order = await readRecord(kv, ORDER_PREFIX + record.orderId);
 	if (!order || order.id !== record.orderId) return fail("找不到对应订单", 404);
 	if (order.deviceId !== deviceId) return fail("设备归属校验失败", 409);
+	// 终态闸门：退款、取消、已释放（到期）的单绝不能再完成交付——否则客户既拿到退款又拿到验证码。
+	if (order.status !== "paid") return fail("订单状态不允许交付（可能已退款或已取消）", 409);
+	if (order.releasedAt) return fail("这单已经释放（到期或已退款），不能交付", 409);
 
 	if (record.state === "done") {
 		// 幂等分支：只有内容完全一致才算重复成功
