@@ -50,3 +50,24 @@ test("客户页：定金与全款截图是两个独立入口，付了定金不�
 	assert.match(depositHandler.slice(0, 400), /lkStage = "deposit"/);
 	assert.match(rent.slice(fullHandlerAt, fullHandlerAt + 400), /lkStage = "full"/);
 });
+
+test('后台：删除测试单只对未付款测试单显示，未到账文案按提交状态区分', () => {
+	assert.match(admin, /o\.status === 'pending' && !o\.paidAt && !o\.deviceId/);
+	assert.match(admin, /已标记为未到账；设备占用与交付不受影响/);
+	assert.match(admin, /body\.status === 'pending'/);
+});
+
+test('后台：加载失败提示写到真实元素上（不再赋值给 window.status 导致静默失败）', () => {
+	assert.match(admin, /var statusEl = document\.getElementById\('rent-status'\)/);
+	assert.doesNotMatch(admin, /^\s+status\.textContent = '后台数据加载失败/m);
+});
+
+test('客户页：上传失败后清空 file input，同一张图能重选', () => {
+	assert.match(rent, /var fileInput = this;/);
+	assert.match(rent, /fileInput\.value = "";/);
+});
+
+test('后台：交付时间校验与后端一致（不再放行未来 60 秒）', () => {
+	assert.doesNotMatch(admin, /ts > Date\.now\(\) \+ 60000/);
+	assert.match(admin, /if \(ts > Date\.now\(\)\) return setMsg/);
+});
