@@ -1304,7 +1304,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
             try {
                 await initRentalAdmin();
             } catch (error) {
-                status.textContent = '后台数据加载失败：' + (error && error.message ? error.message : '未知错误') + '。权限是正常的，点右上角「刷新」重试。';
+                // 这里不能用 status：initAuth 作用域里它解析成 window.status（字符串），
+                // 赋值不会生效，错误提示永远看不到，面板就停在那儿转圈。
+                var statusEl = document.getElementById('rent-status');
+                if (statusEl) statusEl.textContent = '后台数据加载失败：' + (error && error.message ? error.message : '未知错误') + '。权限是正常的，点右上角「刷新」重试。';
             }
         } catch (error) {
             
@@ -1382,7 +1385,11 @@ import RentLayout from "@/layouts/RentLayout.astro";
             }
             actions.push('<button type="button" data-action="renew" data-id="' + escape(o.id) + '">续期</button>');
             if (o.isTest === true) {
-                actions.push('<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>');
+                // 「删除测试单」只对未付款、未绑机的测试单有效（后端只允许这种），
+                // 已付款的必须用「清理测试单」，否则点了必然报错。
+                if (o.status === 'pending' && !o.paidAt && !o.deviceId) {
+                    actions.push('<button type="button" data-action="delete" data-id="' + escape(o.id) + '">删除测试单</button>');
+                }
                 actions.push('<button type="button" data-action="purge-test" data-id="' + escape(o.id) + '">清理测试单（含已付款）</button>');
             } else {
                 actions.push('<button type="button" data-action="mark-test" data-id="' + escape(o.id) + '">标记测试单</button>');
@@ -2887,6 +2894,13 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 toast('操作完成', 'ok');
                 await load();
                 if (path === 'paid' && result) {
+                    // 按钮是 toggle：也可以是「标为未到账」。这里按提交的 next 区分文案，
+                    // 否则点了「标为未到账」还会提示「已记录到账」，管理员会以为没生效。
+                    if (body && body.status === 'pending') {
+                        status.textContent = '已标记为未到账；设备占用与交付不受影响，请自行核对。';
+                        toast('已标记为未到账', 'ok');
+                        return;
+                    }
                     if (result.autoDelivered && result.deliveryStarted) {
                         status.textContent = '已确认到账，已自动分配 ' + result.deviceId + ' 并发起交付。Mac 会在下次心跳（≤5 分钟）刷新验证码并给客户发邮件。';
                         toast('已分配 ' + result.deviceId + '，交付已发起', 'ok');
@@ -2961,7 +2975,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
             if (!raw) return setMsg('请选择交付时间', 'text-red-400');
             const ts = new Date(raw).getTime();
             if (!Number.isFinite(ts)) return setMsg('时间格式不对', 'text-red-400');
-            if (ts > Date.now() + 60000) return setMsg('交付时间不能是未来', 'text-red-400');
+            // 后端对「未来时间」零容忍（admin.js 里直接 400），这里也就别再放行 60 秒，否则白填一次。
+            if (ts > Date.now()) return setMsg('交付时间不能是未来', 'text-red-400');
 
             const body = {
                 id: bindOrder.id,
@@ -3277,7 +3292,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
         el('qo-bind')?.addEventListener('click', async () => {
             const id = qoId();
             if (!id) return;
-            const deviceId = prompt('要绑定到哪台设备？（例如 mac601）\\n会沿用这台设备已有的 token，不会新建，也不影响 Mac 上的代理。', '');
+            const deviceId = prompt('要绑定到哪台设备？（例如 mac601）\n会沿用这台设备已有的 token，不会新建，也不影响 Mac 上的代理。', '');
             if (deviceId === null) return;
             const trimmed = deviceId.trim();
             if (!/^[A-Za-z0-9_-]{6,64}$/.test(trimmed)) { qoSay('设备号格式不对。'); return; }
