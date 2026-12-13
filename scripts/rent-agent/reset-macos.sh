@@ -323,8 +323,24 @@ collect_candidates() {
 	add_candidate "$home/.ssh"
 	add_candidate "$home/.aws"
 	add_candidate "$home/.config"
-	add_candidate "$home/.claude"
-	add_candidate "$home/.codex"
+
+	# AI 工具：只清「登录态」和「本地会话」，其余配置/技能/插件一律保留（用户明确要求）。
+	# Codex：auth.json 是登录态，sessions 是会话；config.toml、skills、plugins 保留。
+	add_candidate "$home/.codex/auth.json"
+	add_candidate "$home/.codex/auth.json.lock"
+	add_candidate "$home/.codex/sessions"
+	add_candidate "$home/.codex/archived_sessions"
+	add_candidate "$home/.codex/history.jsonl"
+	add_candidate "$home/.codex/session_index.jsonl"
+	# Claude Code：.credentials.json 是登录态，projects 是会话；settings.json 保留。
+	add_candidate "$home/.claude/.credentials.json"
+	add_candidate "$home/.claude/projects"
+	add_candidate "$home/.claude/todos"
+	add_candidate "$home/.claude/shell-snapshots"
+	# DeepSeek Harness：.credentials.yaml 是登录态，sessions 是会话；AGENTS.md / profiles 保留。
+	add_candidate "$home/.dsh/.credentials.yaml"
+	add_candidate "$home/.dsh/.credentials.yaml.bak"
+	add_candidate "$home/.dsh/sessions"
 
 	# shell / 历史 / 令牌缓存类文件
 	add_candidate "$home/.zsh_history"
@@ -499,6 +515,30 @@ run_dry_run() {
 	exit 0
 }
 
+# 只读检查：列出这几家 AI 工具与 UU 的真实目录结构，用来在删之前确认路径。
+# 不删除、不移动、不读取文件内容，只输出条目名。
+run_inspect() {
+	validate_home_basic || emit_fail 5 "$HOME_INVALID"
+	local d entry count
+	for d in "$HOME_NORM/.codex" "$HOME_NORM/.claude" "$HOME_NORM/.dsh" "$HOME_NORM/Library/Application Support/Claude" "$HOME_NORM/Library/Application Support/UURemote"; do
+		if [ -d "$d" ] && [ ! -L "$d" ]; then
+			printf '目录：%s\n' "$d"
+			count=0
+			for entry in "$d"/* "$d"/.[!.]*; do
+				[ -e "$entry" ] || [ -L "$entry" ] || continue
+				[ "$count" -ge 40 ] && { printf '  …（条目过多，已省略）\n'; break; }
+				printf '  %s\n' "$(basename "$entry")"
+				count=$((count + 1))
+			done
+		else
+			printf '目录不存在：%s\n' "$d"
+		fi
+	done
+	printf '\n注意：本次为只读检查，未删除任何文件。\n'
+	emit_result false "inspect（只读，未删除）"
+	exit 0
+}
+
 run_apply() {
 	check_platform || emit_fail 3 "$FAIL_REASON"
 	resolve_home_for_apply || emit_fail 4 "$FAIL_REASON"
@@ -608,6 +648,7 @@ main() {
 			"" | --dry-run) MODE="dry-run" ;;
 			--apply) MODE="apply" ;;
 			--allow-blocked) ALLOW_BLOCKED=1 ;;
+			--inspect) MODE="inspect" ;;
 			*)
 				printf '未知参数：%s（只接受 --dry-run / --apply / --allow-blocked）\n' "$arg" >&2
 				emit_fail 2 "未知参数"
@@ -619,6 +660,8 @@ main() {
 
 	if [ "$MODE" = "apply" ]; then
 		run_apply
+	elif [ "$MODE" = "inspect" ]; then
+		run_inspect
 	else
 		run_dry_run
 	fi
