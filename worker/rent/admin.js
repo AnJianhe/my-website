@@ -750,6 +750,19 @@ export async function handleRentAdmin(request, env) {
 			order.refundAmount = Number.isFinite(amount) && amount > 0 ? amount : Number(order.amount || 0);
 			order.refundReason = String(body.refundReason || "").trim().slice(0, 200);
 			order.refundedBy = me.name || "";
+			// 退款就等于这段租期结束了：远程凭据必须当场作废，
+			// 否则客户退了钱还能用那组 UU 验证码连上机器（交付闸门只拦"再交付"，拦不住已有凭据）。
+			const refundAt = Date.now();
+			order.uuCode = "";
+			order.uuPass = "";
+			order.uuAssistId = "";
+			order.uuUpdatedAt = 0;
+			order.credentialsRevokedAt = refundAt;
+			// 交付过的机器上还留着客户数据：标待清理，下次交付前闸门会强制重置
+			if (Number(order.deliveredAt) > 0 || order.deliveryState === "done") {
+				order.resetPending = true;
+				order.resetPendingReason = "refunded";
+			}
 			await save();
 			// 退款后不再占排队位置
 			await leaveQueue(env, order.id).catch(() => null);
@@ -763,6 +776,13 @@ export async function handleRentAdmin(request, env) {
 				}
 				// D1 里也把占用还回去，否则这台机器在黑名单里永远「已占用」，再也分不出去。
 				await releaseDevice(env, order.id).catch(() => null);
+				// 没走完的交付待办也清掉，别让机器卡在 pending 状态挡住下一位租客
+				try {
+					const dlyKey = "dly:" + order.deviceId;
+					const dlyRaw = await kv.get(dlyKey);
+					const dly = dlyRaw ? JSON.parse(dlyRaw) : null;
+					if (dly && dly.orderId === order.id) await kv.delete(dlyKey);
+				} catch { /* 清待办失败不影响退款结论 */ }
 			}
 			// 通知客户：已退款（没配发信服务时静默跳过）
 			await sendCustomerStatus(env, order, "refunded");
