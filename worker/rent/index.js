@@ -656,6 +656,66 @@ async function handle(request, env) {
 		} catch { /* 告警失败不影响客户看到的提示 */ }
 		return json({ ok: true, message: "已通知客服，核对到账后会尽快联系你确认交付。" });
 	}
+	// 客户自助退租：「我用完了」。必须先用订单邮箱验证码换票据（ticket），
+	// 只作用于自己的订单，效果是把设备释放回池子、清掉凭据，并标记待清理。
+	// 为什么不 silently 删：数据是客户的，必须由他点一下确认；同时也是「到期后自动清」
+	// 之外的另一条出口——没到期的客户想提前退租，可以自己收尾。
+	if (path === "/order/finish" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 503);
+		const body = await readJson(request);
+		const no = String(body?.no || "").trim().toLowerCase();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "请核对订单号" }, 400);
+		const order = await getOrder(kv, no);
+		if (!order || order.id !== no) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
+		if (!(await verifyTicket(kv, order, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		if (order.finishedAt) {
+			return json({ ok: true, duplicate: true, message: "这单已经退租过了，机器和数据都已回收。" });
+		}
+		if (order.status === "refunded" || order.status === "cancelled") {
+			return json({ ok: false, error: "这单已经是关闭状态，无需再退租。" }, 409);
+		}
+		const now = Date.now();
+		order.finishedAt = now;
+		order.finishedBy = "customer";
+		order.resetPending = true;
+		order.uuCode = "";
+		order.uuPass = "";
+		order.uuUpdatedAt = 0;
+		if (order.deviceId) {
+			const deviceId = order.deviceId;
+			order.deviceId = "";
+			await putOrder(kv, order);
+			// D1 侧释放 + KV 设备记录放开（失败不阻塞，交给每日对账）
+			await releaseDevice(env, no).catch(() => null);
+			try {
+				const raw = await kv.get("dev:" + deviceId);
+				const rec = raw ? JSON.parse(raw) : null;
+				if (rec && typeof rec === "object" && rec.orderId === no) {
+					const assignments = Array.isArray(rec.assignments)
+						? rec.assignments.map((a) => (a && a.orderId === no && !a.releasedAt ? { ...a, releasedAt: now } : a))
+						: [];
+					await kv.put("dev:" + deviceId, JSON.stringify({ ...rec, orderId: "", releasedAt: now, assignments }));
+				}
+			} catch { /* KV 失败不阻塞退租 */ }
+			// 清掉这台机器上的交付待办，免得下次交付被「已有待交付任务」挡住
+			try {
+				const dly = await kv.get("dly:" + deviceId);
+				const rec = dly ? JSON.parse(dly) : null;
+				if (rec && rec.orderId === no && rec.state === "pending") await kv.delete("dly:" + deviceId);
+			} catch { /* 失败不影响退租结果 */ }
+		} else {
+			await putOrder(kv, order);
+		}
+		try {
+			await dispatchAlert(env, "P2", "[客户自助退租] 订单 " + no, [
+				"客户点了「我用完了」，设备已释放、凭据已清除。",
+				"订单：" + no,
+				"下次交付前会强制做一次数据清理。",
+			]);
+		} catch { /* 告警失败不影响客户 */ }
+		return json({ ok: true, message: "已收到，机器和数据会在下次交付前清理干净。感谢使用。" });
+	}
+
 	// 两种凭证分开存：定金进 deposit:，全款截图进 rcpt:。
 	// 都只接受绑定当前订单邮箱的 OTP v2 票据，订单号 + 邮箱不再算凭据。
 	if (path === "/receipt" && request.method === "POST") {

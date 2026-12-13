@@ -213,6 +213,8 @@ const rateText = RATE.toFixed(2);
                              截图会落在全款槽里，后台「定金核账」永远看不到这笔定金。 -->
                         <button id="uploadDeposit" type="button" class="btn btn-primary">上传定金截图</button>
                         <button id="uploadFull" type="button" class="btn">上传全款截图</button>
+                        <!-- 客户自助退租：数据是客户的，不能悄悄删，必须由他点一下确认 -->
+                        <button id="finishRent" type="button" class="btn btn-outline">我用完了（退租）</button>
                     </div>
                     <p class="hint">定金金额以订单核验结果为准；是否抵扣以人工核对为准，不代表已经锁位。</p>
 
@@ -2504,6 +2506,34 @@ const rateText = RATE.toFixed(2);
                     renderQrInto(document.getElementById("lkQr"), lkOrder.deposit);
                     document.getElementById("lkUpload").classList.remove("hidden");
                     lkMsg("请先扫码付定金 ¥" + (lkOrder.deposit || 0) + "，付完把这张截图传上来。", "text-(--primary)");
+                });
+
+                document.getElementById("finishRent").addEventListener("click", function () {
+                    if (!lkOrder) return;
+                    if (!lkTicket) { lkMsg("请先点「发送验证码」验证邮箱，再操作退租。", "text-red-500"); return; }
+                    var tip = "确认已经用完这台机器了吗？\\n确认后：机器会释放回池子、验证码立即失效、下次交付前会清空机器上的数据。\\n数据清空后无法恢复，请先备份。";
+                    if (!window.confirm(tip)) return;
+                    lkMsg("正在退租…", "text-75");
+                    fetch("/rent/api/order/finish", {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ no: lkOrder.orderNo, ticket: lkTicket }),
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            if (d && d.ok) {
+                                lkMsg(d.message || "已退租，感谢使用。", "text-(--primary)");
+                                document.getElementById("payDeposit").style.display = "none";
+                                document.getElementById("uploadDeposit").style.display = "none";
+                                document.getElementById("uploadFull").style.display = "none";
+                                document.getElementById("finishRent").style.display = "none";
+                                var cred = document.getElementById("lkCredential");
+                                if (cred) cred.classList.add("hidden");
+                            } else {
+                                lkMsg((d && d.error) || "退租失败，请稍后重试", "text-red-500");
+                            }
+                        })
+                        .catch(function () { lkMsg("退租结果未确认，请稍后重试或联系客服。", "text-red-500"); });
                 });
 
                 document.getElementById("uploadFull").addEventListener("click", function () {
