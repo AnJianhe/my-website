@@ -96,7 +96,14 @@ collect_metrics() {
 
 	# 进程名（只要名字，不要参数 —— 参数里可能有密钥）
 	local procs
-	procs="$(ps -A -o comm 2>/dev/null | awk -F/ '{print $NF}' | sort -u | head -80 | jq -R . | jq -s .)"
+	# 字母序截断会把 NetEase(UU 远程)、ToDesk 这类排在后面的进程挤出去，
+	# 于是"远程控制软件在不在跑"从心跳里根本看不出来。这里先取前 150 条，
+	# 再把远程控制/监控类进程强制并进来（去重，总数仍设上限）。
+	local all_procs watch_procs merged
+	all_procs="$(ps -A -o comm 2>/dev/null | awk -F/ '{print $NF}' | sort -u)"
+	watch_procs="$(printf '%s\n' "$all_procs" | grep -Ei 'uu|netease|gameviewer|todesk|anydesk|teamviewer|sunlogin|rustdesk|parsec|vnc' || true)"
+	merged="$( { printf '%s\n' "$all_procs" | head -150; printf '%s\n' "$watch_procs"; } | awk 'NF && !seen[$0]++' | head -200 )"
+	procs="$(printf '%s\n' "$merged" | jq -R . | jq -s .)"
 
 	jq -n \
 		--argjson cpu "$cpu" \
