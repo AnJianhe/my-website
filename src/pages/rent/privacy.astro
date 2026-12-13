@@ -2,7 +2,7 @@
 import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "隐私声明";
-const updated = "2026-12-09";
+const updated = "2026-12-14";
 ---
 
 <RentLayout title={title} description="Mac mini 租赁服务的隐私声明。">
@@ -61,14 +61,49 @@ const updated = "2026-12-09";
                                     <td class="py-2.5 px-4">必需</td>
                                 </tr>
                                 <tr class="border-b border-(--line)">
-                                    <td class="py-2.5 px-4 text-90">订单号、付款状态</td>
+                                    <td class="py-2.5 px-4 text-90">订单号、套餐、金额与折扣、付款状态</td>
                                     <td class="py-2.5 px-4">系统生成</td>
                                     <td class="py-2.5 px-4">必需</td>
                                 </tr>
-                                <tr>
-                                    <td class="py-2.5 px-4 text-90">访问记录（时间、IP）</td>
-                                    <td class="py-2.5 px-4">服务器日志</td>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">来访 IP、访问时间</td>
+                                    <td class="py-2.5 px-4">服务器日志 / 下单请求附带</td>
                                     <td class="py-2.5 px-4">用于安全与排查</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">地理信息（城市 / 地区 / 国家）、来源页域名</td>
+                                    <td class="py-2.5 px-4">下单请求自动附带</td>
+                                    <td class="py-2.5 px-4">用于风控与渠道统计</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">转化埋点与页面停留（匿名事件，留存 30 天）</td>
+                                    <td class="py-2.5 px-4">页面脚本上报</td>
+                                    <td class="py-2.5 px-4">仅统计，非必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">付款截图（定金 / 全款，图片经 base64 编码存于云端 KV）</td>
+                                    <td class="py-2.5 px-4">你上传</td>
+                                    <td class="py-2.5 px-4">付款核对必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">远程连接凭据字段（如 UU 验证码 / 密码）</td>
+                                    <td class="py-2.5 px-4">我方生成并交付</td>
+                                    <td class="py-2.5 px-4">交付必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">设备序列号、设备分配与归还历史（含该单客户姓名）</td>
+                                    <td class="py-2.5 px-4">系统生成</td>
+                                    <td class="py-2.5 px-4">机器台账必需</td>
+                                </tr>
+                                <tr class="border-b border-(--line)">
+                                    <td class="py-2.5 px-4 text-90">发票台账（抬头、税号、发票号、金额、开票时间）</td>
+                                    <td class="py-2.5 px-4">你提供 / 我方开具</td>
+                                    <td class="py-2.5 px-4">开票必需</td>
+                                </tr>
+                                <tr>
+                                    <td class="py-2.5 px-4 text-90">客服与变更请求记录（自由文本，留存 180 天）</td>
+                                    <td class="py-2.5 px-4">你与我方沟通时产生</td>
+                                    <td class="py-2.5 px-4">用于对账与售后</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -83,25 +118,27 @@ const updated = "2026-12-09";
                         <li>对账与必要的争议处理；</li>
                         <li>识别滥用行为（如转租、反代）以保护服务与其他用户。</li>
                     </ul>
-                    <p class="mt-2 mb-0">除上述目的外，不用于其他用途，不做用户画像，不做广告投放。</p>
+                    <p class="mt-2 mb-0">除上述目的外，不用于其他用途。我们只会基于这些信息做<b>匿名化或聚合</b>的服务改进统计，不用于广告投放，也不向第三方提供用于广告或用户画像。</p>
                 </section>
 
                 <section id="privacy-never" class="doc-section">
                     <h2 class="doc-h2">三、我们不会做的事</h2>
                     <ul class="doc-list m-0 pl-5">
                         <li class="doc-key"><span class="text-90">不查看、不复制、不导出你机器上的文件与账号内容</span>；</li>
-                        <li>不在机器上安装监控程序或录制你的操作；</li>
-                        <li>不向任何第三方出售、出租你的姓名与联系方式。</li>
+                        <li><span class="text-90">机器上装有我方的运维代理（LaunchAgent 常驻，约每 300 秒上报一次）</span>，仅采集运行指标：CPU 与内存占用、磁盘使用量、网络累计字节、对外连接数、邮件端口连接数、进程名称；<b>不读取文件内容、不录屏、不截屏、不记录你的操作</b>；</li>
+                        <li>不在设备侧采集设备的「登录时间」与「设备来源 IP」——这两项不在运维代理的上报内容里；</li>
+                        <li>不出售、不出租你的姓名与联系方式，也不将其提供给第三方用于营销。</li>
                     </ul>
                 </section>
 
                 <section id="privacy-retention" class="doc-section">
                     <h2 class="doc-h2">四、存储与保留期限</h2>
                     <ul class="doc-list m-0 pl-5">
-                        <li>订单信息存储于 Cloudflare 的服务器，仅用于上述目的。</li>
-                        <li>订单记录在服务结束后保留不超过 <span class="text-90">2 年</span>（用于对账与争议处理），期满删除。</li>
-                        <li class="doc-key">机器数据：租期内保留在机器上；<span class="text-90">到期不续费即清空</span>，清空后不可恢复。</li>
-                        <li class="doc-key">设备运行记录（CPU、内存、磁盘、流量大小、进程名称、登录时间与 IP）：按《网络安全法》第二十一条要求留存<span class="text-90">不少于 6 个月</span>，期满删除。</li>
+                        <li>订单信息存储于 Cloudflare 的服务器（境外，见「四之三」），仅用于上述目的。</li>
+                        <li>订单记录保存至服务结束之后（含对账与争议处理所需期限）；期满后匿名化或删除，依法需要保留的除外。</li>
+                        <li class="doc-key">机器数据：租期内保留在机器上。到期后我方会<b>先作废远程凭据</b>；真正的清理发生在<b>下一次交付之前</b>，执行的是<span class="text-90">用户级清理（含文稿 / 下载 / 桌面等主目录内容，默认开启）</span>。系统级残留与当时正在运行的会话<b>不保证清除</b>。请自行备份，清空后不可恢复。</li>
+                        <li>付款截图、定金台账与设备分配历史：随订单保留在云端用于对账；服务结束并处理完争议后，可按第六条申请删除。</li>
+                        <li class="doc-key">设备运行记录（CPU、内存、磁盘、流量、连接数、进程名称）：按《网络安全法》第二十一条留存<span class="text-90">不少于 6 个月</span>（每日摘要实际留存 200 天），期满删除。</li>
                     </ul>
                 </section>
 
@@ -110,14 +147,16 @@ const updated = "2026-12-09";
                     <p class="m-0 mb-2">
                         租赁的机器属于我方运营的网络设施。依据《中华人民共和国网络安全法》第二十一条，
                         我方必须采取监测和记录网络运行状态的技术措施，并留存网络日志不少于六个月。
-                        因此我方会采集设备的运行指标（CPU 与内存占用、磁盘使用量、网络流量大小、进程名称、登录时间与来源 IP）。
+                        因此我方在机器上装有常驻的运维代理，约每 300 秒采集一次运行指标
+                        （CPU 与内存占用、磁盘使用量、网络累计字节、对外连接数、邮件端口连接数、进程名称）。
                     </p>
                     <p class="m-0 mb-2">这些监测<span class="text-90">不涉及你的文件内容</span>。我方明确不会：</p>
                     <ul class="doc-list m-0 pl-5">
                         <li>读取、复制或查看你存储在设备上的文件；</li>
                         <li>录屏、截屏或记录你的屏幕；</li>
                         <li>抓取或还原网络报文内容（只看流量大小与连接目标，不看内容）；</li>
-                        <li>读取剪贴板、浏览器历史、聊天记录、密码或密钥。</li>
+                        <li>读取剪贴板、浏览器历史、聊天记录、密码或密钥；</li>
+                        <li>采集设备的登录时间或设备来源 IP（这两项不在代理上报内容里）。</li>
                     </ul>
                     <p class="mt-2 mb-0 text-sm text-75">完整条文见《服务协议》第五条「使用规范」中的监测条款。</p>
                 </section>
@@ -129,22 +168,32 @@ const updated = "2026-12-09";
                     </p>
                     <ul class="m-0 pl-5">
                         <li><span class="text-90">韩国首尔的机器</span>：你租的那台 Mac mini。你自己放上去的文件、代码、配置都在那台机器上，我们不看内容。</li>
-                        <li><span class="text-90">境外云服务商（Cloudflare）</span>：存放订单信息（姓名、联系方式、邮箱、套餐、金额、订单状态）和访问日志。</li>
-                        <li><span class="text-90">设备运行记录</span>：CPU/内存/磁盘/流量/进程名/登录 IP，同样存放在上述境外云服务商。</li>
-                        <li><span class="text-90">邮件服务商</span>：交付通知和到期提醒通过第三方邮件服务发送到你的邮箱。</li>
+                        <li><span class="text-90">境外云服务商（Cloudflare）</span>：存放订单信息（姓名、联系方式、邮箱、套餐、金额、订单状态）、付款截图、分配历史与访问日志。</li>
+                        <li><span class="text-90">设备运行记录</span>：CPU / 内存 / 磁盘 / 流量 / 连接数 / 进程名，与订单信息存放在同一家境外云服务商。</li>
+                        <li><span class="text-90">邮件服务商（Resend）</span>：交付通知、到期提醒和运维告警通过第三方邮件服务发送到你的邮箱。</li>
+                        <li><span class="text-90">境外接收方与联系方式（待补充）</span>：Cloudflare, Inc.（地址、隐私联系邮箱：待补充）；Resend（地址、隐私联系邮箱：待补充）。权利行使方式：按第十条的邮箱提出，处理时限见第六条。</li>
                     </ul>
                     <p class="mt-2 mb-2">
                         这些数据出境到中国境外，是为了履行与你之间的服务合同所必需的（《个人信息保护法》第十三条第一款第二项）。
                         如果不接受数据出境，这项服务就无法提供 —— 因为机器本身就在境外。
                     </p>
+                    <p class="mt-2 mb-2">
+                        涉及数据出境的<b>告知与单独同意</b>，以你下单时确认的《个人信息出境告知书》为准；该告知书会写明境外接收方、数据种类、处理目的与方式、保存期限以及你行使权利的方式。
+                    </p>
                     <p class="m-0 text-sm text-75">
-                        你可以在下单前联系我们，要求说明具体的数据流向；也可以随时要求导出或删除你的个人信息（见第六条）。
+                        你可以在下单前联系我们，要求说明具体的数据流向；也可以要求导出或删除你的个人信息（见第六条）。
                     </p>
                 </section>
 
                 <section id="privacy-thirdparty" class="doc-section">
                     <h2 class="doc-h2">五、第三方服务</h2>
-                    <p class="m-0 mb-2">以下服务由各自运营方独立提供，其信息处理适用对方条款，不在本声明范围内：</p>
+                    <p class="m-0 mb-2">为提供服务，下列第三方会接触到你的一部分信息（各家处理目的如下）：</p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li><span class="text-90">Cloudflare, Inc.</span>：托管网站、KV 存储与 D1 订单数据库、提供邮件投递能力 —— 存放订单、付款截图、分配历史与访问日志。</li>
+                        <li><span class="text-90">Resend</span>：发送交付通知、到期提醒与运维告警 —— 需要你的邮箱地址和邮件内容。</li>
+                        <li><span class="text-90">可选告警通道</span>：Bark、飞书、Telegram、阿里云短信与语音。仅把我方的运维告警（含设备编号、订单号等）推送给运营者；相关凭据保存在服务端环境变量里，未配置时不启用。</li>
+                    </ul>
+                    <p class="mt-2 mb-2">以下服务由各自运营方独立提供，其信息处理适用对方条款，不在本声明范围内：</p>
                     <ul class="doc-list m-0 pl-5">
                         <li>支付渠道（微信 / 支付宝 / 银行转账等）；</li>
                         <li>远程连接工具（UU 远程、ToDesk 等）；</li>
@@ -155,11 +204,15 @@ const updated = "2026-12-09";
                 <section id="privacy-rights" class="doc-section">
                     <h2 class="doc-h2">六、你的权利</h2>
                     <ul class="doc-list m-0 pl-5">
-                        <li>查询我们保存了你的哪些信息；</li>
+                        <li>查询我们保存了你的哪些信息，并要求导出（我们会以可读格式提供）；</li>
                         <li>要求更正错误信息；</li>
-                        <li>在服务结束后要求删除订单信息（法律法规要求保留的除外）。</li>
+                        <li>在服务结束后要求删除或匿名化订单信息（法律法规要求保留的除外）；</li>
+                        <li>要求说明我们采集了哪些数据、用于什么目的、保存多久。</li>
                     </ul>
-                    <p class="mt-2 mb-0">来信说明即可，我们在合理期限内处理。</p>
+                    <p class="mt-2 mb-0">
+                        来信说明即可：请发到第十条的邮箱，并附上订单号与希望的处理方式。
+                        我们会在 <span class="text-90">15 个工作日内</span>答复；情况复杂需要延长的，最长不超过 <span class="text-90">30 天</span>，并会告知你原因。
+                    </p>
                 </section>
 
                 <section id="privacy-minors" class="doc-section">
@@ -185,8 +238,11 @@ const updated = "2026-12-09";
 
                 <section id="privacy-contact" class="doc-section">
                     <h2 class="doc-h2">十、联系我们</h2>
+                    <p class="m-0 mb-2">
+                        个人信息处理者：【主体全称】（统一社会信用代码：待补充）；地址：待补充。
+                    </p>
                     <p class="m-0">
-                        隐私相关问题、查询或删除请求：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
+                        隐私相关问题、查询 / 导出 / 删除请求：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
                     </p>
                 </section>
 
