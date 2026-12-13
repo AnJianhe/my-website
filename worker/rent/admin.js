@@ -8,6 +8,7 @@ import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./no
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
 import { assignDeviceToOrder, forgetOrder, releaseDevice, syncDeviceLedger } from "./d1-store.js";
+import { releaseExpiredRentals } from "./expiry-d1.js";
 import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 
@@ -845,6 +846,13 @@ export async function handleRentAdmin(request, env) {
 			const expiresAt = addMonths(Math.max(order.expiresAt, Date.now()), months); if (expiresAt === null) return fail("到期时间超出范围");
 			order.expiresAt = expiresAt; order.months += months; order.renewals = [...renewals, { id: requestId, months, expiresAt }]; await save();
 			return json({ ok: true, order: safeOrder(order), duplicate: false, notice: NOTICE });
+		} else if (path === "expiry-release") {
+			// 手动触发一次到期释放：cron 每 4 小时一次，这里让管理员立刻核对结果。
+			// 条件与 cron 完全一致（D1 候选 + KV 复核 + 24 小时宽限期），手动点不会放宽。
+			if (me.role !== "admin") return fail("只有 admin 能触发到期释放", 403);
+			const result = await releaseExpiredRentals(env);
+			if (!result.ok) return fail("这台环境没有绑定 D1 或 KV", 503);
+			return json({ ok: true, ...result, notice: NOTICE });
 		} else if (path === "sync-devices-d1") {
 			// 把 KV 设备台账镜像进 D1。只写 D1，不改 KV、不改订单。
 			// 不跑这一步时 D1 的 devices 是空的，下单认领永远抢不到机器，所有新单都会变成预定单。
