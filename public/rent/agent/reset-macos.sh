@@ -421,11 +421,21 @@ collect_candidates() {
 			esac
 			# 属主不是当前账户的条目删不掉（/Users/Shared 有 sticky 位），
 			# 直接归入「受系统保护」，由 blocked 列出，避免每轮都白撞一次。
-			if [ "$(stat -f %Su "$entry" 2>/dev/null)" != "$(id -un)" ]; then
-				# 属主是管理员/root 的共享资源（例如 UU 远程自己的目录），删不掉也不是租客数据：
-				# 跳过并单独上报，不参与「残留」判定，否则闸门永远过不去。
-				SHARED_SKIPPED+=("$entry")
-				printf '共享目录条目属主非当前账户，跳过：%s\n' "$entry"
+			owner="$(stat -f %Su "$entry" 2>/dev/null)"
+			if [ "$owner" != "$(id -un)" ]; then
+				# 属主不是当前账户的条目，租客账户删不掉（/Users/Shared 有 sticky 位）。
+				# 必须按属主身份区分，不能一刀切「跳过」：
+				#   · root / admin 组 → 系统或管理员放的共享资源（例如 UU 远程自己的目录），
+				#     不是租客数据，跳过并单独上报，不参与「残留」判定；
+				#   · 其他普通用户 → 很可能是上一位租客（另一个本地账户）留下的东西，
+				#     这是真正的数据残留，必须挡住闸门交人工处理，绝不能悄悄放行。
+				if [ "$owner" = "root" ] || id -Gn "$owner" 2>/dev/null | tr ' ' '\n' | grep -qx admin; then
+					SHARED_SKIPPED+=("$entry")
+					printf '共享目录条目属主为 %s（系统/管理员），跳过：%s\n' "$owner" "$entry"
+					continue
+				fi
+				BLOCKED+=("$entry")
+				printf '共享目录条目属主为 %s（非管理员），可能是上一位租客数据，需人工删除：%s\n' "$owner" "$entry"
 				continue
 			fi
 			CANDIDATES+=("$entry")
