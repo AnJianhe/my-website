@@ -116,7 +116,19 @@ export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
 		netTx: Number(metrics.netTx) || 0,
 		connOut: Number(metrics.connOut) || 0,
 		mailPorts: Number(metrics.mailPorts) || 0,
-		procs: Array.isArray(metrics.procs) ? metrics.procs.slice(0, 80) : [],
+		// 只留前 80 条会把排在前面的远程控制进程（UU/NetEase 之类）挤掉，
+		// 于是「这台机器上 UU 到底在不在跑」从心跳里永远看不出来。
+		// 这里先挑出远程控制类进程、再补前 80 条，去重后上限 120。
+		procs: (() => {
+			const list = Array.isArray(metrics.procs) ? metrics.procs.map((p) => String(p)) : [];
+			const watch = list.filter((p) => /uu|netease|gameviewer|todesk|anydesk|teamviewer|sunlogin|rustdesk|parsec|vnc/i.test(p));
+			const out = [];
+			for (const p of [...watch, ...list.slice(0, 80)]) {
+				if (out.length >= 120) break;
+				if (!out.includes(p)) out.push(p);
+			}
+			return out;
+		})(),
 	};
 	rec.cpuStreak = verdict.cpuStreak;
 	rec.risk = { level: verdict.level, codes: verdict.codes, detail: verdict.detail, at: now };
