@@ -47,11 +47,12 @@ test("付款截图：伪造票据被拒绝且不写定金台账", async () => {
 	assert.equal(kv.data.has("deposit:" + ORDER), false);
 });
 
-test("备份凭据签发仍关闭，且不访问误用数据", async () => {
-	const kv = new Proxy({}, { get(_target, prop) { throw new Error(`unexpected KV access: ${String(prop)}`); } });
+test("备份凭据签发要邮箱票据：没有票据时直接拒绝且不签发下载凭据", async () => {
+	const kv = memoryKv({ ["ord:" + ORDER]: JSON.stringify({ id: ORDER, status: "paid", amount: 1460, email: "buyer@example.test" }) });
 	const res = await post("/backup/create", { orderId: ORDER }, { KV: kv });
-	assert.equal(res.status, 503);
+	assert.equal(res.status, 401);
 	const result = await res.json();
-	assert.match(result.error, /联系客服/);
+	assert.equal(result.ok, false);
 	assert.equal(result.downloadToken, undefined);
+	assert.equal(result.password, undefined);
 });

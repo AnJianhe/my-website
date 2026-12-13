@@ -124,27 +124,52 @@ test("订单查询返回进度条需要的字段，但邮箱不对不返回连�
 	assert.equal(right.uuPass, undefined, "公开接口不应返回验证码");
 });
 
-test("未经验证的邮箱找回一律关闭且不读取 KV", async () => {
-	const kv = { async list() { throw new Error("must not list"); }, async get() { throw new Error("must not read"); } };
-	for (const email of ["test@example.com", "nobody@example.com", ""]) {
-		const res = await post({ KV: kv }, "/order/find", { email });
-		assert.equal(res.status, 503);
-		const body = await res.json();
-		assert.equal(body.ok, false);
-		assert.match(body.error, /联系客服/);
-		assert.equal(body.orders, undefined);
+test("邮箱找回只发信不返数据：接口不回订单号，非法邮箱被拒", async () => {
+	const order = { ...BASE_ORDER, id: "abcdefabcdefabcd", email: "test@example.com", status: "reserved" };
+	const kv = mockKv([["ord:" + order.id, JSON.stringify(order)]]);
+	const res = await post({ KV: kv }, "/order/find", { email: "test@example.com" });
+	assert.equal(res.status, 200);
+	const body = await res.json();
+	assert.equal(body.ok, true);
+	assert.match(body.message, /已发到该邮箱/);
+	assert.equal(body.orders, undefined, "接口不应回订单列表");
+	assert.equal(body.orderNo, undefined);
+	const none = await post({ KV: kv }, "/order/find", { email: "nobody@example.test" });
+	assert.equal(none.status, 200);
+	assert.equal((await none.json()).orders, undefined);
+	for (const email of ["", "not-an-email", "a@b"]) {
+		assert.equal((await post({ KV: kv }, "/order/find", { email })).status, 400);
 	}
 });
 
 // ---------- 备份服务降级 ----------
 
-test("没绑定 R2 时备份接口返回 503，不抛错", async () => {
-	const env = { KV: mockKv() };
-	const res = await post(env, "/backup/create", { orderId: "0123456789abcdef" });
+test("备份创建：没有邮箱票据一律 401，不签发凭据", async () => {
+	const order = { ...BASE_ORDER, id: "0123456789abcdef", email: "test@example.com", status: "paid" };
+	const env = { KV: mockKv([["ord:" + order.id, JSON.stringify(order)]]) };
+	for (const body of [{ orderId: order.id }, { orderId: order.id, ticket: "ab".repeat(16) }]) {
+		const res = await post(env, "/backup/create", body);
+		assert.equal(res.status, 401);
+		const data = await res.json();
+		assert.equal(data.ok, false);
+		assert.equal(data.password, undefined);
+		assert.equal(data.downloadToken, undefined);
+	}
+});
+
+test("备份创建：票据有效但没绑定 R2 时返回 503，不抛错", async () => {
+	const order = { ...BASE_ORDER, id: "0123456789abcdef", email: "test@example.com", status: "paid" };
+	const ticket = "ab".repeat(16);
+	const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((v) => v.toString(16).padStart(2, "0")).join("");
+	const env = { KV: mockKv([
+		["ord:" + order.id, JSON.stringify(order)],
+		["tkt-v2:" + order.id, JSON.stringify({ hash: await sha(ticket), emailHash: await sha(order.email), exp: Date.now() + 600000 })],
+	]) };
+	const res = await post(env, "/backup/create", { orderId: order.id, ticket });
 	assert.equal(res.status, 503);
 	const data = await res.json();
 	assert.equal(data.ok, false);
-	assert.match(data.error, /联系客服/);
+	assert.match(data.error, /暂未开通|联系客服/);
 });
 
 // ---------- 异常识别规则 ----------

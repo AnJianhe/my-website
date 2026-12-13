@@ -1503,10 +1503,12 @@ import RentLayout from "@/layouts/RentLayout.astro";
             const box = document.getElementById('ordSummary');
             if (!box) return;
             const now = Date.now();
-            const pending = orders.filter((o) => o.status === 'pending' && o.isTest !== true);
+            // 预定单（reserved）也是没收到钱，同样算待收款。
+            const UNPAID = new Set(['pending', 'reserved']);
+            const pending = orders.filter((o) => UNPAID.has(o.status) && o.isTest !== true);
             const pendingSum = pending.reduce((sum, o) => sum + Number(o.amount || 0), 0);
             const overdue = pending.filter((o) => now - (o.createdAt || 0) > 24 * 3600 * 1000);
-            const paidActive = orders.filter((o) => o.status === 'paid' && Number(o.expiresAt) > now);
+            const paidActive = orders.filter((o) => o.status === 'paid' && Number(o.expiresAt) > now && o.isTest !== true);
             const activeSum = paidActive.reduce((sum, o) => sum + Number(o.amount || 0), 0);
 
             let html = '<div class="rounded-xl border border-(--line) px-4 py-3 text-sm flex flex-wrap gap-x-6 gap-y-1">'
@@ -2086,37 +2088,98 @@ import RentLayout from "@/layouts/RentLayout.astro";
         }
         let orders = [];
         let devices = [];
+        let machinePrices = null; // 机器租金价目（不含会员费），回本只按这个算
         // 输入与显示固定使用上海时间，不依赖管理员浏览器的本地时区。
         function shanghaiInput(value) {
             if (!Number.isFinite(value)) return '';
             const shifted = new Date(value + 8 * 3600000);
             return Number.isNaN(shifted.getTime()) ? '' : shifted.toISOString().slice(0, 23).replace('T', ' ');
         }
+        // 时间一律按上海时间处理：datetime-local 的输入值当成 +08:00，不跟随浏览器时区。
+        function toLocalInput(value) {
+            const text = shanghaiInput(value);
+            return text ? text.slice(0, 19).replace(' ', 'T') : '';
+        }
+        function fromLocalInput(text) {
+            const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+            if (!match) return null;
+            const canonical = match[1] + '-' + match[2] + '-' + match[3] + 'T' + match[4] + ':' + match[5] + ':' + (match[6] || '00') + '.000+08:00';
+            const ts = Date.parse(canonical);
+            if (!Number.isFinite(ts) || shanghaiInput(ts) !== canonical.slice(0, 23).replace('T', ' ')) return null;
+            return canonical;
+        }
+        // 弹窗选部署状态和预计可用时间，不让管理员手写格式。
         function editDeployment(device) {
-            const current = device.deploymentStatus || 'pending_deployment'; // 缺状态先待核验，不视为就绪
-            const state = prompt('部署状态：输入 pending_deployment（待部署）或 ready（人工验收通过）', current);
-            if (state === null) return null;
-            const deploymentStatus = state.trim();
-            if (!['pending_deployment', 'ready'].includes(deploymentStatus)) {
-                alert('部署状态只能是 pending_deployment 或 ready。');
-                return null;
-            }
-            const input = prompt('预计可用时间（上海时间，格式 YYYY-MM-DD HH:mm，可加 :ss 或 .SSS；留空清除）', shanghaiInput(device.expectedAvailableAt));
-            if (input === null) return null;
-            const text = input.trim();
-            let expectedAvailableAt = '';
-            if (text) {
-                const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/.exec(text);
-                if (!match) { alert('时间格式不对，请使用 YYYY-MM-DD HH:mm。'); return null; }
-                const canonical = match[1] + '-' + match[2] + '-' + match[3] + 'T' + match[4] + ':' + match[5] + ':' + (match[6] || '00') + '.' + (match[7] || '').padEnd(3, '0') + '+08:00';
-                const ts = Date.parse(canonical);
-                if (!Number.isFinite(ts) || shanghaiInput(ts) !== canonical.slice(0, 23).replace('T', ' ')) {
-                    alert('时间无效，请检查日期和时分秒。'); return null;
+            return new Promise(resolve => {
+                const current = device.deploymentStatus || 'pending_deployment'; // 缺状态先待核验，不视为就绪
+                const dialog = document.createElement('dialog');
+                dialog.style.cssText = 'border:1px solid var(--line);border-radius:14px;padding:18px 20px;max-width:420px;width:calc(100vw - 48px);background:var(--card-base,#fff);color:inherit';
+                const title = document.createElement('p');
+                title.textContent = '部署状态与预计可用时间';
+                title.style.cssText = 'font-weight:700;margin:0 0 4px';
+                const hint = document.createElement('p');
+                hint.textContent = '时间按上海时间保存；到达预计时间不会自动验收，仍需人工确认。';
+                hint.style.cssText = 'font-size:12px;opacity:.7;margin:0 0 14px';
+
+                const stateLabel = document.createElement('label');
+                stateLabel.textContent = '部署状态';
+                stateLabel.style.cssText = 'display:block;font-size:13px;margin-bottom:4px';
+                const select = document.createElement('select');
+                select.style.cssText = 'width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:14px';
+                for (const [value, text] of [['pending_deployment', '待部署（不可租，等人工验收）'], ['ready', '已验收就绪（可分配）']]) {
+                    const option = document.createElement('option');
+                    option.value = value; option.textContent = text;
+                    if (value === current) option.selected = true;
+                    select.appendChild(option);
                 }
-                expectedAvailableAt = canonical;
-            }
-            if (deploymentStatus === 'ready' && device.deploymentStatus !== 'ready' && !confirm('确认已人工验收这台设备，标记为就绪？预计时间到达不会自动完成验收。')) return null;
-            return { deploymentStatus, expectedAvailableAt };
+
+                const timeLabel = document.createElement('label');
+                timeLabel.textContent = '预计可用时间（可留空）';
+                timeLabel.style.cssText = 'display:block;font-size:13px;margin-bottom:4px';
+                const timeInput = document.createElement('input');
+                timeInput.type = 'datetime-local';
+                timeInput.step = '1';
+                timeInput.value = toLocalInput(device.expectedAvailableAt);
+                timeInput.style.cssText = 'width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px';
+
+                const actions = document.createElement('div');
+                actions.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap';
+                const clearBtn = document.createElement('button');
+                clearBtn.type = 'button'; clearBtn.textContent = '清空时间';
+                const cancelBtn = document.createElement('button');
+                cancelBtn.type = 'button'; cancelBtn.textContent = '取消';
+                const saveBtn = document.createElement('button');
+                saveBtn.type = 'button'; saveBtn.textContent = '保存';
+                saveBtn.style.cssText = 'font-weight:700';
+                actions.append(clearBtn, cancelBtn, saveBtn);
+
+                const error = document.createElement('p');
+                error.style.cssText = 'color:#e5534b;font-size:12px;margin:8px 0 0;min-height:16px';
+
+                dialog.append(title, hint, stateLabel, select, timeLabel, timeInput, actions, error);
+                document.body.appendChild(dialog);
+                dialog.showModal();
+                timeInput.focus();
+
+                let result = null;
+                const close = () => { dialog.close(); };
+                clearBtn.addEventListener('click', () => { timeInput.value = ''; timeInput.focus(); });
+                cancelBtn.addEventListener('click', close);
+                saveBtn.addEventListener('click', () => {
+                    const deploymentStatus = select.value;
+                    let expectedAvailableAt = '';
+                    if (timeInput.value.trim()) {
+                        const canonical = fromLocalInput(timeInput.value.trim());
+                        if (!canonical) { error.textContent = '这个时间无效，请重新选择。'; return; }
+                        expectedAvailableAt = canonical;
+                    }
+                    if (deploymentStatus === 'ready' && device.deploymentStatus !== 'ready'
+                        && !confirm('确认已人工验收这台设备，标记为可分配？预计时间到达不会自动完成验收。')) return;
+                    result = { deploymentStatus, expectedAvailableAt };
+                    close();
+                });
+                dialog.addEventListener('close', () => { dialog.remove(); resolve(result); }, { once: true });
+            });
         }
         // 租赁转化：只读聚合，失败只影响这一小块，不阻塞订单/设备面板。
         function renderFunnel(data) {
@@ -2211,6 +2274,10 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 } catch {
                     renderSnapshots([]);
                 }
+                try {
+                    const priceData = await api('machine-prices');
+                    if (priceData && priceData.machine) machinePrices = priceData.machine;
+                } catch { /* 价目拿不到就不显示回本百分比 */ }
                 const now = Date.now();
                 const due = orders.filter(o => o.status === 'paid' && Number(o.expiresAt) > now && Number(o.expiresAt) <= now + 3 * 86400000);
                 document.getElementById('rent-alerts').innerHTML = due.length
@@ -2227,15 +2294,21 @@ import RentLayout from "@/layouts/RentLayout.astro";
                         ? '<br><span class="text-xs text-75">CPU ' + Math.round(m.cpu || 0) + '% · 上行 ' + ((m.netTx || 0) / 1073741824).toFixed(1) + 'G</span>'
                         : '';
 
-                    // 回本进度：这台机器累计赚了多少 / 采购成本
-                    const earned = orders
-                        .filter((x) => x.deviceId === d.deviceId && (x.status === 'paid' || x.status === 'refunded'))
-                        .reduce((sum, x) => sum + Number(x.amount || 0), 0);
+                    // 回本只算机器租金：会员月费是我们的硬性支出，不能拿来抵机器成本。
+                    const monthsOf = (x) => Number(x.months) || Number(String(x.plan || "").split(":")[2]) || 0;
+                    const machinePart = (x) => {
+                        const price = machinePrices && machinePrices[monthsOf(x)];
+                        return Number.isFinite(price) ? price : 0;
+                    };
+                    const paidOrders = orders.filter((x) => x.deviceId === d.deviceId && x.status === "paid" && x.isTest !== true);
+                    const earned = paidOrders.reduce((sum, x) => sum + machinePart(x), 0);
+                    const memberEarned = paidOrders.reduce((sum, x) => sum + Math.max(0, Number(x.amount || 0) - machinePart(x)), 0);
                     const cost = Number(d.cost || 0);
                     const payback = cost > 0
-                        ? '<br><span class="text-xs" style="color:' + (earned >= cost ? '#38b48b' : 'var(--text-75)') + '">回本 '
-                            + Math.min(999, Math.round((earned / cost) * 100)) + '%（¥'
-                            + earned.toLocaleString('zh-CN') + ' / ¥' + cost.toLocaleString('zh-CN') + '）</span>'
+                        ? '<br><span class="text-xs" style="color:' + (earned >= cost ? '#38b48b' : 'var(--text-75)') + '">机器回本 '
+                            + Math.min(999, Math.round((earned / cost) * 100)) + '%（机器租金 ¥'
+                            + earned.toLocaleString('zh-CN') + ' / 成本 ¥' + cost.toLocaleString('zh-CN') + '）</span>'
+                            + (memberEarned > 0 ? '<br><span class="text-xs text-75">会员代收费 ¥' + memberEarned.toLocaleString('zh-CN') + '（不计入回本）</span>' : '')
                         : '<br><span class="text-xs text-75">未设采购成本</span>';
 
                     // 使用率：这台机器被租走的天数 / 从购入到今天的天数
@@ -2523,7 +2596,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (serial === null) return;
                 const note = prompt('设备备注（留空清除）', device.note || '');
                 if (note === null) return;
-                const deployment = editDeployment(device);
+                const deployment = await editDeployment(device);
                 if (!deployment) return;
                 path = 'device'; body = {deviceId:id, label, model, serial, note, ...deployment};
             } else if (button.dataset.action === 'copy-handover') {
@@ -2929,7 +3002,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             if (deviceId === null) return;
             const label = prompt('设备配置');
             if (label === null) return;
-            const deployment = editDeployment({ deploymentStatus: 'pending_deployment' });
+            const deployment = await editDeployment({ deploymentStatus: 'pending_deployment' });
             if (!deployment) return;
             try { await api('device', {deviceId:deviceId.trim(), label, ...deployment}); await load(); }
             catch (error) { status.textContent = '保存未确认：' + error.message; }

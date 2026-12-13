@@ -12,7 +12,7 @@ import { listKv } from "../kv-list.js";
  */
 
 import { dispatchAlert, shouldAlert } from "./alert.js";
-import { backupStatus, downloadBackup, uploadBackup } from "./backup.js";
+import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
@@ -326,9 +326,16 @@ async function handle(request, env) {
 		}
 		return json({ ok: true, orderId: result.orderId, deliveryState: "done", duplicate: result.duplicate === true, mailed });
 	}
-	// 订单号不能证明身份，暂停创建备份和签发下载凭据。
+	// 自助备份：必须先用订单邮箱验证码换到票据，单凭订单号不签发任何下载凭据。
 	if (path === "/backup/create" && request.method === "POST") {
-		return json({ ok: false, error: "自助备份暂不可用，请联系客服办理。" }, 503);
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		const no = String(body?.orderId || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		const o = await getOrder(kv, no);
+		if (!o || o.id !== no) return json({ ok: false, error: "验证失败，请核对订单号或重新验证邮箱。" }, 401);
+		if (!(await verifyTicket(kv, o, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		return createBackup(env, kv, no);
 	}
 	// 客户数据备份：Mac 端上传密文（设备 token 认证）
 	if (path === "/backup/upload" && request.method === "POST") {
@@ -362,9 +369,23 @@ async function handle(request, env) {
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
 		return downloadBackup(env, kv, no, pw);
 	}
-	// 身份核验完善前，暂停通过订单号和邮箱修改订单。
+	// 自助开票 / 报障：必须持有该订单的邮箱验证票据，避免他人凭订单号代提。
 	if (path === "/order/request" && request.method === "POST") {
-		return json({ ok: false, error: "自助开票和报障暂不可用，请联系客服办理。" }, 503);
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		const no = String(body?.orderNo || "").trim();
+		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
+		const kind = String(body?.kind || "").trim();
+		if (kind !== "invoice" && kind !== "fault") return json({ ok: false, error: "请选择开票或报障" }, 400);
+		const detail = String(body?.detail || "").trim();
+		if (!detail || detail.length > 500) return json({ ok: false, error: "请填写 1~500 字的说明" }, 400);
+		const o = await getOrder(kv, no);
+		if (!o || o.id !== no) return json({ ok: false, error: "验证失败，请核对订单号或重新验证邮箱。" }, 401);
+		if (!(await verifyTicket(kv, o, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		const at = Date.now();
+		// 只追加独立的请求记录，不改订单本体（KV 读改写会覆盖并发写入）。
+		await kv.put("req:" + no + ":" + at, JSON.stringify({ orderId: no, kind, detail, at }), { expirationTtl: 180 * 24 * 3600 });
+		return json({ ok: true, message: "已提交，我们会尽快联系你处理。" });
 	}
 	// 客户按订单号查自己的单（只回套餐和金额，不回姓名/联系方式/IP）
 	if (path === "/order" && request.method === "GET") {
@@ -431,7 +452,50 @@ async function handle(request, env) {
 			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: stock.stale === true, createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
-	if (path === "/order/find" && request.method === "POST") return json({ ok: false, error: "邮箱找回暂不可用，请联系客服。" }, 503);
+	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
+	if (path === "/order/find" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const body = await readJson(request);
+		const email = String(body?.email || "").trim().toLowerCase();
+		if (email.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+			return json({ ok: false, error: "请填写下单时用的邮箱" }, 400);
+		}
+		// 无论有没有命中，都回同一句话，不泄露某个邮箱是否存在订单。
+		const reply = { ok: true, message: "如果这个邮箱有订单，订单号已发到该邮箱，请连同垃圾邮件箱一起查看。" };
+		if (!env.RESEND_API_KEY) return json(reply);
+		try {
+			const listed = await listKv(kv, "http.rent.order.find", { prefix: "ord:", limit: 500 });
+			const found = [];
+			for (const key of listed.keys) {
+				const raw = await kv.get(key.name);
+				if (!raw) continue;
+				let o;
+				try { o = JSON.parse(raw); } catch { continue; }
+				if (!o || !o.email || String(o.email).trim().toLowerCase() !== email) continue;
+				found.push(o);
+				if (found.length >= 10) break;
+			}
+			if (found.length) {
+				const stateText = (s) => (s === "paid" ? "已付款" : s === "reserved" ? "预定中" : s === "refunded" ? "已退款" : "待付款");
+				const lines = ["你好，", "", "这是用该邮箱下单的 CatHe 租赁订单：", ""];
+				for (const o of found) {
+					lines.push("订单号：" + o.id + "　套餐：" + (o.planName || "-") + "　状态：" + stateText(o.status));
+				}
+				lines.push("", "打开 https://mycathe.com/rent ，填订单号与这个邮箱即可查询详情、付定金。", "", "如果这不是你本人操作，忽略这封邮件即可，订单不会有任何变化。", "", "— CatHe");
+				await fetch("https://api.resend.com/emails", {
+					method: "POST",
+					headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
+					body: JSON.stringify({
+						from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.com>",
+						to: [email],
+						subject: "你的租赁订单号",
+						text: lines.join("\n"),
+					}),
+				});
+			}
+		} catch { /* 统一话术：失败也不透露邮箱是否存在订单 */ }
+		return json(reply);
+	}
 	if (path === "/order" && request.method === "POST") {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		const body = await readJson(request);

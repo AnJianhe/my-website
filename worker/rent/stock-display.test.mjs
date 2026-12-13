@@ -12,7 +12,10 @@ async function render(page, data, fail = false) {
  let script;
  if (page === 'rent') {
   const start = rent.indexOf('            function fmtBeijing(ts)');
-  const end = rent.indexOf('            loadStock();', start);
+  // 精确切到「页面首次调用 loadStock 并开始轮询」那一行之前，别把轮询实现切进来。
+  const stop = rent.indexOf('\n            loadStock();\n            startStockPolling();\n', start);
+  assert.ok(stop > start, '找不到轮询启动处');
+  const end = stop + 1;
   assert.ok(start > 0 && end > start);
   script = rent.slice(start, end) + '\nloadStock();';
  } else {

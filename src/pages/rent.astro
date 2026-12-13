@@ -1953,8 +1953,58 @@ const rateText = RATE.toFixed(2);
                     });
             }
 
+            // 页面闲置 2 分钟就停止轮询，省 KV list 额度；只有点「继续更新」才恢复，
+            // 随便点页面其它地方不算（鼠标划过、滚动更不算）。
+            var IDLE_MS = 120000;
+            var stockTimer = null;
+            var stockPaused = false;
+            var stockIdleSince = Date.now();
+            function stockNoteEl() { return document.getElementById("stockNote"); }
+            function pauseStockPolling() {
+                if (stockPaused) return;
+                stockPaused = true;
+                if (stockTimer) { clearInterval(stockTimer); stockTimer = null; }
+                ["stockTotal", "stockInUse", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) {
+                    var el = document.getElementById(id); if (el) el.textContent = "—";
+                });
+                var updated = document.getElementById("stockUpdated"); if (updated) updated.textContent = "";
+                var note = stockNoteEl();
+                if (note) {
+                    note.innerHTML = "为了节省额度，已停止自动刷新；库存请以人工核验为准。 ";
+                    var btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.id = "stockResume";
+                    btn.textContent = "继续更新";
+                    btn.style.cssText = "margin-left:6px;padding:2px 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:inherit;font-size:12px;cursor:pointer";
+                    note.appendChild(btn);
+                }
+            }
+            function resumeStockPolling() {
+                if (!stockPaused) return;
+                stockPaused = false;
+                stockIdleSince = Date.now();
+                var note = stockNoteEl();
+                if (note) note.textContent = "库存数据仅供参考，实际可用情况和交付须经人工核验。";
+                loadStock();
+                startStockPolling();
+            }
+            function startStockPolling() {
+                if (stockTimer || stockPaused) return;
+                stockIdleSince = Date.now();
+                stockTimer = setInterval(function () {
+                    if (Date.now() - stockIdleSince > IDLE_MS) { pauseStockPolling(); return; }
+                    loadStock();
+                }, 60000);
+            }
+            // 只认这一个按钮，页面其它点击不恢复轮询。
+            var noteHost = stockNoteEl();
+            if (noteHost && typeof noteHost.addEventListener === "function") {
+                noteHost.addEventListener("click", function (event) {
+                    if (event.target && event.target.id === "stockResume") resumeStockPolling();
+                });
+            }
             loadStock();
-            setInterval(loadStock, 60000);
+            startStockPolling();
 
             // 有对应定额码就用定额码；没有就用通用码，并提示客户自己填金额
             function renderQr(amount) {
