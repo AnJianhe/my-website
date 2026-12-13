@@ -105,7 +105,6 @@ pnpm build
 ---
 
 ## 7. 线上排障速查
-
 ```powershell
 # 某台机器的心跳（有没有 UU 进程、agent 版本）
 curl.exe -sS --noproxy '*' -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" `
@@ -115,3 +114,23 @@ curl.exe -sS --noproxy '*' -H "Authorization: Bearer $env:CLOUDFLARE_API_TOKEN" 
 - `dev:<设备>` 里 `metrics.procs` 能看到 `UURemote*` → UU 在跑；看不到就是登录态掉了
 - `ord:<订单号>` 里 `deliveryState` / `resetPending` / `credentialsRevokedAt` 说明走到哪一步
 - `rst:<设备>` 是重置结论，`reset-macos.sh` 的 JSON 里 `passed` / `blocked` / `sharedSkipped` 都要看
+
+
+---
+
+## 8. 交付前 checklist（给操作的人）
+
+一笔订单从「客户说付了」到「客户拿到 UU 验证码」，操作上只做这几步：
+
+1. **核对到账**：后台订单卡片点「确认收款」（定金、全款截图分开看；个人收款码没有回调，只能人看）
+   - 到账后系统会自动分配机器 + 发起交付，不需要再点别的
+   - 超过 12 小时才确认的，系统按协议自动补 1 天，卡片上会出现「补 N 天」
+2. **确认机器是「已验收就绪」**：D1 里 `deployment_status` 必须是 `ready`，
+   否则自动分配会失败 → 会收到一封 P1「分配失败」告警，订单退回人工
+   （后台设备卡片里可以改部署状态）
+3. **机器要在线**：15 分钟一次的巡夜会在「有单/有待交付」的机器掉线时告警
+4. **UU 得有人登录过**：UU 远程目前没有无界面登录，机器重装或登出后需要人工登一次
+5. **看交付结果**：`ord:<订单号>.deliveryState = done` + 客户邮箱收到凭据；
+   发信失败时 `deliveryMailState = failed`，后台可以重发
+
+之后再出现的新问题，先看这几个键：`ord:` 走到哪一步、`dev:` 有没有心跳、`rst:` 重置过没过。
