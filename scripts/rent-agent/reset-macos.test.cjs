@@ -114,7 +114,7 @@ test('dry-run：只打印计划，最后一行 JSON 合法，passed:false，哨�
   assert.equal(run.result.status, 0, run.output);
 
   const parsed = parseResult(run);
-  assert.deepEqual(Object.keys(parsed).sort(), ['items', 'passed', 'reason'], 'JSON 字段必须恰好是 passed/items/reason');
+  assert.deepEqual(Object.keys(parsed).sort(), ['blocked', 'items', 'passed', 'reason'], 'JSON 字段必须恰好是 passed/items/blocked/reason');
   assert.equal(parsed.passed, false);
   assert.equal(typeof parsed.reason, 'string');
   assert.match(parsed.reason, /dry-run/, 'dry-run 的 reason 应说明未执行');
@@ -198,4 +198,19 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', { skip: sk
 
   const syntax = spawnSync(BASH, ['-n', RESET], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+test('--allow-blocked 被接受，不当成未知参数（非 macOS 上仍 fail closed）', (t) => {
+  const ctx = createHome(t);
+  const run = runReset(ctx, ['--apply', '--allow-blocked']);
+  assert.notEqual(run.result.status, 0);
+  const parsed = parseResult(run);
+  assert.equal(parsed.passed, false);
+  assert.doesNotMatch(String(parsed.reason), /未知参数/);
+});
+
+test('未知参数仍然被拒', (t) => {
+  const ctx = createHome(t);
+  const run = runReset(ctx, ['--nope']);
+  assert.notEqual(run.result.status, 0);
+  assert.match(String(parseResult(run).reason), /未知参数/);
 });
