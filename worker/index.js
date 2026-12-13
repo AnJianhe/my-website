@@ -31,6 +31,7 @@ import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { PUBLIC_RENT_PATHS } from "./rent/public-paths.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
+import { notifyUnconfirmedPayments } from "./rent/unconfirmed-payment.js";
 import { releaseExpiredRentals } from "./rent/expiry-d1.js";
 import { auditDrift } from "./rent/drift.js";
 import { escalateAlerts } from "./rent/alert.js";
@@ -271,6 +272,12 @@ export async function scheduled(event, env, ctx) {
 		releaseExpiredRentals(env)
 			.then((r) => { if (r.released || r.needsReview) console.log("rent expiry:", { checked: r.checked, released: r.released, skipped: r.skipped, needsReview: r.needsReview }); })
 			.catch(() => console.error("rent expiry failed")),
+	);
+	// 收款待确认：客户说付了、拖到 10 小时还没确认的，提醒一次（协议承诺 12 小时内确认）。
+	ctx.waitUntil(
+		notifyUnconfirmedPayments(env)
+			.then((r) => { if (r.orders) console.log("rent unconfirmed:", { checked: r.checked, orders: r.orders, sent: r.sent }); })
+			.catch(() => console.error("rent unconfirmed failed")),
 	);
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
 	ctx.waitUntil(
