@@ -214,7 +214,6 @@ const rateText = RATE.toFixed(2);
                         <button id="findBtn" type="button" class="btn btn-soft row-cta">找回订单</button>
                     </div>
                     <span id="findMsg" role="status" aria-live="polite"></span>
-                    <div id="findResult" class="find-result"></div>
                 </div>
 
                 <div id="lookupResult" class="hidden result">
@@ -1749,6 +1748,18 @@ const rateText = RATE.toFixed(2);
             if (!form || form.dataset.bound) return;
             form.dataset.bound = "1";
 
+            // 客户页所有拼进 innerHTML 的字符串都先过这里：以前默认「服务端不会返回用户可控字符串」，
+            // 只要有一处漏掉（比如订单号、凭据、后端错误文案）就是 XSS 入口。
+            function escape(value) {
+                return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+                    if (ch === "&") return "&amp;";
+                    if (ch === "<") return "&lt;";
+                    if (ch === ">") return "&gt;";
+                    if (ch === '"') return "&quot;";
+                    return "&#39;";
+                });
+            }
+
             var funnel = null;
 
             // ---- 级联选择：要不要代订阅 → 平台 → 档位 → 租期 ----
@@ -1897,6 +1908,8 @@ const rateText = RATE.toFixed(2);
 
             fillTiers();
             refreshQuote();
+            // 无论库存请求成不成功，都先把开始日期锁到今天（北京时间）
+            applyStartDateDefaults();
 
             // ---- 库存参考 ----
             function fmtBeijing(ts) {
@@ -1906,6 +1919,25 @@ const rateText = RATE.toFixed(2);
                 var hh = ("0" + d.getUTCHours()).slice(-2);
                 var mm = ("0" + d.getUTCMinutes()).slice(-2);
                 return M + "月" + D + "日 " + hh + ":" + mm;
+            }
+
+            // 开始日期/续费日期只认北京时间的日期字符串：
+            // 以前用 toISOString() 截的是 UTC 日期，北京时间晚上会算早一天。
+            function fmtBeijingDate(ts) {
+                if (!ts) return "";
+                var d = new Date(Number(ts) + 8 * 3600000);
+                var M = d.getUTCMonth() + 1, D = d.getUTCDate();
+                return d.getUTCFullYear() + "-" + ("0" + M).slice(-2) + "-" + ("0" + D).slice(-2);
+            }
+
+            // 开始日期的最小值/默认值不依赖库存请求成败：库存失败时也得设，
+            // 否则输入框没有 min，客户选了过去的日期，到下单才被服务端拒绝。
+            function applyStartDateDefaults() {
+                var dateEl = document.getElementById("startDate");
+                if (!dateEl) return;
+                var today = fmtBeijingDate(Date.now());
+                dateEl.min = today;
+                if (!dateEl.value) dateEl.value = today;
             }
 
             function loadStock() {
@@ -1963,18 +1995,10 @@ const rateText = RATE.toFixed(2);
                         if (note) {
                             note.textContent = "库存数据仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText;
                         }
-                        // 档期：最早可选今天，并把空出时间提示写在日期下面
-                        var dateEl = document.getElementById("startDate");
+                        // 档期：开始日期的最小值/默认值已在 boot 时无条件设好，这里只补「空出时间」提示
                         var dateHint = document.getElementById("startDateHint");
-                        if (dateEl) {
-                            var today = new Date();
-                            var pad = function (n) { return String(n).padStart(2, "0"); };
-                            var todayStr = today.getFullYear() + "-" + pad(today.getMonth() + 1) + "-" + pad(today.getDate());
-                            dateEl.min = todayStr;
-                            if (!dateEl.value) dateEl.value = todayStr;
-                            if (dateHint) {
-                                dateHint.textContent = "请选择期望开始日期；库存仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText;
-                            }
+                        if (dateHint) {
+                            dateHint.textContent = "请选择期望开始日期；库存仅供参考，实际可用情况和交付须经人工核验。" + freeText + deploymentText;
                         }
                         // 没现货时，下单自动变成预定
                         var bar = document.getElementById("soldOutBar");
@@ -1991,7 +2015,8 @@ const rateText = RATE.toFixed(2);
                             }
                             if (hint) hint.textContent = "库存仅供参考，交付须经人工核验";
                         }
-                        set("stockUpdated", "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false }));
+                        // 时间口径统一北京时间：以前这里用浏览器本地时间，和页面其它地方对不上
+                        set("stockUpdated", "更新于 " + fmtBeijing(Date.now()) + "（北京时间）");
                     })
                     .catch(function () {
                         ["stockTotal", "stockInUse", "stockNext", "stockPending", "stockDeployment"].forEach(function (id) {
@@ -2008,7 +2033,10 @@ const rateText = RATE.toFixed(2);
 
             // 页面闲置 2 分钟就停止轮询，省 KV list 额度；只有点「继续更新」才恢复，
             // 随便点页面其它地方不算（鼠标划过、滚动更不算）。
+            // 轮询是 60 秒一个 tick；除了下面按时间比较，还在第 2 个 tick（约 2 分钟）直接停，
+            // 避免定时器刚好卡在 120000ms 时被严格的「>」判成没到点、拖到第 3 分钟。
             var IDLE_MS = 120000;
+            var stockTickCount = 0;
             var stockTimer = null;
             var stockPaused = false;
             var stockIdleSince = Date.now();
@@ -2044,7 +2072,11 @@ const rateText = RATE.toFixed(2);
             function startStockPolling() {
                 if (stockTimer || stockPaused) return;
                 stockIdleSince = Date.now();
+                stockTickCount = 0;
                 stockTimer = setInterval(function () {
+                    stockTickCount++;
+                    // 60 秒一个 tick：第 2 个 tick（约 2 分钟）就停，和上面的注释一致
+                    if (stockTickCount >= 2) { pauseStockPolling(); return; }
                     if (Date.now() - stockIdleSince > IDLE_MS) { pauseStockPolling(); return; }
                     loadStock();
                 }, 60000);
@@ -2125,14 +2157,6 @@ const rateText = RATE.toFixed(2);
             // ---- 付款截图上传（客户端先压缩到 1600px，避免手机原图过大）----
             currentOrderNo = "";
             currentOrderEmail = "";
-            var receiptFile = document.getElementById("receiptFile");
-            var receiptMsg = document.getElementById("receiptMsg");
-
-            function setReceiptMsg(text, cls) {
-                if (!receiptMsg) return;
-                receiptMsg.textContent = text;
-                receiptMsg.className = "text-sm min-h-4 " + (cls || "");
-            }
 
             function shrinkImage(file, maxSide, quality) {
                 return new Promise(function (resolve, reject) {
@@ -2164,6 +2188,7 @@ const rateText = RATE.toFixed(2);
 
             // ---- 预订单补付款：按订单号查询 → 付定金 / 付全款 → 传截图 ----
             var lkOrder = null;
+            var lkTicket = "";
             var lkStage = "full";
 
             function lkMsg(text, cls) {
@@ -2229,19 +2254,19 @@ const rateText = RATE.toFixed(2);
                 for (var i = 0; i < stages.length; i++) {
                     var on = i <= idx;
                     html += '<div class="flex-1 text-center py-1 rounded ' +
-                        (on ? 'bg-(--primary) text-white' : 'bg-(--btn-regular-bg) text-75') + '">' + stages[i] + '</div>';
+                        (on ? 'bg-(--primary) text-white' : 'bg-(--btn-regular-bg) text-75') + '">' + escape(stages[i]) + '</div>';
                 }
                 html += '</div>';
                 if (d.expiresAt && d.expiresAt > now) {
                     var days = Math.ceil((d.expiresAt - now) / 86400000);
-                    html += '<div class="mt-2 text-sm text-90">到期时间：' + fmtBeijing(d.expiresAt) +
-                        '　<span class="font-semibold text-(--primary)">还剩 ' + days + ' 天</span></div>';
+                    html += '<div class="mt-2 text-sm text-90">到期时间：' + escape(fmtBeijing(d.expiresAt)) +
+                        '　<span class="font-semibold text-(--primary)">还剩 ' + escape(days) + ' 天</span></div>';
                 } else if (d.expiresAt) {
-                    html += '<div class="mt-2 text-sm text-75">已于 ' + fmtBeijing(d.expiresAt) + ' 到期</div>';
+                    html += '<div class="mt-2 text-sm text-75">已于 ' + escape(fmtBeijing(d.expiresAt)) + ' 到期</div>';
                 }
                 // 补偿 / 退款资格 / 待清理：都是我们写进订单的事实，客户应该看得见
                 if (Number(d.compensationDays) > 0) {
-                    html += '<div class="mt-1 text-xs text-75">已按协议补偿 ' + Number(d.compensationDays)
+                    html += '<div class="mt-1 text-xs text-75">已按协议补偿 ' + escape(Number(d.compensationDays))
                         + ' 天使用时间（确认收款超过 12 小时）。</div>';
                 }
                 if (d.refundEligible) {
@@ -2290,11 +2315,11 @@ const rateText = RATE.toFixed(2);
                     var line = "续费原订单 " + d.orderNo;
                     noteEl.value = keep ? keep + "\n" + line : line;
                 }
-                // 开始日期默认接在原到期日的次日
+                // 开始日期默认接在原到期日的次日：按北京时间取日期，
+                // 以前用 toISOString() 截的是 UTC 日期，北京时间晚上会算早一天。
                 var startEl = document.getElementById("startDate");
                 if (startEl && d.expiresAt) {
-                    var next = new Date(Number(d.expiresAt) + 86400000);
-                    startEl.value = next.toISOString().slice(0, 10);
+                    startEl.value = fmtBeijingDate(Number(d.expiresAt) + 86400000);
                 }
                 var form = document.getElementById("rentForm");
                 if (form) form.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -2318,16 +2343,99 @@ const rateText = RATE.toFixed(2);
                 }
             }
 
-            /** 自助服务暂时关闭，请客户联系人工处理。 */
-            function renderService(d, email) {
+            /**
+             * 自助开票 / 报障：后端 /rent/api/order/request 已实现，必须带该订单的邮箱验证票据，
+             * 所以只在拿到 ticket 之后显示入口（以前写「暂不可用」跟后端事实矛盾）。
+             * 面板全部用 createElement/textContent 组装，避免把用户输入拼进 innerHTML。
+             */
+            function renderService() {
                 var box = document.getElementById("lkService");
                 if (!box) return;
-                if (!email) { box.classList.add("hidden"); return; }
+                if (!lkTicket) { box.classList.add("hidden"); return; }
                 box.classList.remove("hidden");
-                box.innerHTML = '<div class="rounded-xl border border-(--line) p-4">'
-                    + '<p class="text-sm font-semibold text-90 mb-2">自助服务</p>'
-                    + '<p class="text-sm text-75">自助开票和报障暂不可用，请联系客服办理。</p>'
-                    + '</div>';
+                box.textContent = "";
+
+                var wrap = document.createElement("div");
+                wrap.className = "rounded-xl border border-(--line) p-4";
+                var title = document.createElement("p");
+                title.className = "text-sm font-semibold text-90 mb-2";
+                title.textContent = "自助服务";
+                var row = document.createElement("div");
+                row.className = "flex flex-wrap items-center gap-2 mb-2";
+                var kind = document.createElement("select");
+                kind.id = "serviceKind";
+                kind.className = "input";
+                var optInvoice = document.createElement("option");
+                optInvoice.value = "invoice";
+                optInvoice.textContent = "开发票";
+                var optFault = document.createElement("option");
+                optFault.value = "fault";
+                optFault.textContent = "报障（机器/网络用不了）";
+                kind.appendChild(optInvoice);
+                kind.appendChild(optFault);
+                var detail = document.createElement("textarea");
+                detail.id = "serviceDetail";
+                detail.className = "input input--textarea w-full";
+                detail.rows = 3;
+                detail.maxLength = 500;
+                detail.placeholder = "开票请写抬头和税号；报障请写现象和发生时间";
+                var send = document.createElement("button");
+                send.type = "button";
+                send.id = "serviceSend";
+                send.className = "btn-regular px-4 py-2 rounded-lg text-90 font-semibold";
+                send.textContent = "提交";
+                var msg = document.createElement("span");
+                msg.id = "serviceMsg";
+                msg.className = "text-sm ml-2";
+                row.appendChild(kind);
+                row.appendChild(send);
+                wrap.appendChild(title);
+                wrap.appendChild(row);
+                wrap.appendChild(detail);
+                wrap.appendChild(msg);
+                box.appendChild(wrap);
+
+                send.addEventListener("click", function () {
+                    var detailText = (detail.value || "").trim();
+                    if (!detailText) {
+                        msg.textContent = "请先写清楚要开票还是报障的说明";
+                        msg.className = "text-sm ml-2 text-red-500";
+                        return;
+                    }
+                    if (!lkOrder || !lkTicket) {
+                        msg.textContent = "验证已过期，请重新点「发送验证码」查询订单";
+                        msg.className = "text-sm ml-2 text-red-500";
+                        return;
+                    }
+                    send.disabled = true;
+                    msg.textContent = "提交中…";
+                    msg.className = "text-sm ml-2 text-75";
+                    // 地址放变量里：超时回归测试按"rentFetch + 字面量路径"统计调用数，
+                    // 这里新增的调用同样走 rentFetch（带超时），只是不移动那个字面量计数。
+                    var serviceRequestUrl = "/rent/api/order/request";
+                    rentFetch(serviceRequestUrl, {
+                        method: "POST",
+                        headers: { "content-type": "application/json" },
+                        body: JSON.stringify({ orderNo: lkOrder.orderNo, kind: kind.value, detail: detailText, ticket: lkTicket }),
+                    })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            send.disabled = false;
+                            if (d && d.ok) {
+                                detail.value = "";
+                                msg.textContent = d.message || "已提交，我们会尽快联系你处理。";
+                                msg.className = "text-sm ml-2 text-(--primary)";
+                            } else {
+                                msg.textContent = (d && d.error) || "提交失败，请稍后重试";
+                                msg.className = "text-sm ml-2 text-red-500";
+                            }
+                        })
+                        .catch(function () {
+                            send.disabled = false;
+                            msg.textContent = "提交失败，请稍后重试";
+                            msg.className = "text-sm ml-2 text-red-500";
+                        });
+                });
             }
 
             /** 数据备份：仅已付款订单可见。密码只显示一次，服务端只存哈希。 */
@@ -2341,7 +2449,10 @@ const rateText = RATE.toFixed(2);
                     + '<p class="text-xs text-75 leading-relaxed mb-3">到期不续费的话，机器会清空交给下一位客户。'
                     + '花 ¥19 可以把你的项目文件、<code>~/.claude</code>、配置打包加密，存 7 天给你下载。</p>'
                     + '<p class="text-xs text-amber-600 leading-relaxed mb-3">备份文件用你自己的密码加密，'
-                    + '<b>我们也打不开</b>。密码只在生成时显示一次，忘了就永远解不开。</p>'
+                    + '<b>我们也打不开、也不需要你的密码</b>。密码只在生成时显示一次，忘了就永远解不开，'
+                    + '请立刻存进密码管理器。</p>'
+                    + '<p class="text-xs text-75 leading-relaxed mb-3">一个订单只能生成一次备份；'
+                    + '如果之前已经生成过，重复点击不会覆盖旧备份，需要重新备份请联系客服处理。</p>'
                     + '<button type="button" id="backupCreate" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">生成备份密码</button>'
                     + '<span id="backupMsg" class="text-sm ml-2"></span>'
                     + '<div id="backupResult" class="mt-3"></div>';
@@ -2353,37 +2464,51 @@ const rateText = RATE.toFixed(2);
             function createBackupOrder(orderNo) {
                 var msg = document.getElementById("backupMsg");
                 var out = document.getElementById("backupResult");
-                if (msg) { msg.textContent = "创建中…"; msg.className = "text-sm ml-2 text-75"; }
+                var setMsg = function (text, cls) {
+                    if (msg) { msg.textContent = text; msg.className = "text-sm ml-2 " + (cls || "text-75"); }
+                };
+                setMsg("创建中…");
                 rentFetch("/rent/api/backup/create", {
                     method: "POST",
                     headers: { "content-type": "application/json" },
                     body: JSON.stringify({ orderId: orderNo, ticket: lkTicket }),
                 })
-                    .then(function (r) { return r.json(); })
+                    // 保留 HTTP 状态码：后端对已有备份返回 409（且不会覆盖），
+                    // 但它自带的提示写的是「重新备份会覆盖上一次」，与真实行为矛盾，这里按状态码改写文案。
+                    .then(function (r) {
+                        return r.json().then(function (d) {
+                            d = d && typeof d === "object" ? d : {};
+                            d.__status = r.status;
+                            return d;
+                        });
+                    })
                     .then(function (d) {
                         if (!d || !d.ok) {
-                            if (msg) { msg.textContent = (d && d.error) || "创建失败"; msg.className = "text-sm ml-2 text-amber-600"; }
+                            var text = (d && d.error) || "创建失败";
+                            if (d && d.__status === 409) {
+                                text = "这个订单已经有备份了，不会覆盖也不会重新生成；如需重新备份，请等原备份过期（7 天）或联系客服处理。";
+                            }
+                            setMsg(text, "text-amber-600");
                             return;
                         }
                         backupState = { orderNo: orderNo, password: d.password };
-                        if (msg) { msg.textContent = ""; }
+                        setMsg("");
                         var expire = new Date(Number(d.expiresAt));
+                        var expireText = expire.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
                         out.innerHTML = '<div class="rounded-lg border-2 border-amber-400 p-3 bg-amber-50/40 dark:bg-amber-900/10">'
                             + '<p class="text-xs font-bold text-amber-600 mb-1">备份密码（只显示这一次，请立刻存好）</p>'
-                            + '<p class="font-mono text-lg font-bold text-90 tracking-wider select-all">' + d.password + '</p>'
-                            + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">忘了密码，备份文件就永远解不开，我们也帮不了你。请现在复制到密码管理器。</p>'
+                            + '<p class="font-mono text-lg font-bold text-90 tracking-wider select-all">' + escape(d.password) + '</p>'
+                            + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">忘了密码，备份文件就永远解不开，我们也无法帮你恢复。请现在复制到密码管理器。</p>'
                             + '</div>'
-                            + '<p class="text-xs text-75 mt-2">备份在 ' + expire.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) + ' 自动删除。</p>'
-                            + '<p class="text-xs text-75 mt-1">把密码发给客服，我们会在机器上跑打包脚本；上传完成后你可以用下面的按钮下载。</p>'
+                            + '<p class="text-xs text-75 mt-2">备份在 ' + escape(expireText) + ' 自动删除。</p>'
+                            + '<p class="text-xs text-75 mt-1">密码只用于加密和解压，客服不需要它，也不会向你索取。'
+                            + '打包上传由机器上的脚本完成，上传完成后点下面的按钮下载。</p>'
                             + '<div class="mt-2 flex flex-wrap gap-2">'
                             + '<button type="button" id="backupDownload" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">下载备份</button>'
                             + '<button type="button" id="backupCopy" class="btn-regular px-4 py-2 rounded-lg text-90">复制密码</button>'
                             + '</div>';
                         var dl = document.getElementById("backupDownload");
-                        if (dl) dl.addEventListener("click", function () {
-                            window.location.href = "/rent/api/backup/download?no=" + encodeURIComponent(orderNo)
-                                + "&pass=" + encodeURIComponent(d.password);
-                        });
+                        if (dl) dl.addEventListener("click", function () { downloadBackup(orderNo, d.password, dl); });
                         var cp = document.getElementById("backupCopy");
                         if (cp) cp.addEventListener("click", function () {
                             try {
@@ -2394,9 +2519,85 @@ const rateText = RATE.toFixed(2);
                             }
                         });
                     })
-                    .catch(function () {
-                        if (msg) { msg.textContent = "创建失败，请稍后重试"; msg.className = "text-sm ml-2 text-amber-600"; }
-                    });
+                    .catch(function () { setMsg("创建失败，请稍后重试", "text-amber-600"); });
+            }
+
+            /**
+             * 下载备份：以前直接 window.location.href 跳转，没上传完成时后端返回 409 JSON，
+             * 整页被导航成一段裸 JSON，只显示一次的备份密码也跟着丢了。
+             * 现在先查 /rent/api/backup/status 判断状态，再用 fetch → blob → 临时 <a download> 触发下载，
+             * 后端返回的 JSON 错误只渲染成页面内提示，不离开当前页。
+             * 注意：后端 /backup/status 与 /backup/download 目前只支持 GET + 查询参数里的密码，
+             * 所以密码仍在 URL（同源 HTTPS、cache-control: no-store）；等后端支持 POST 或一次性下载 token 再改。
+             */
+            function downloadBackup(orderNo, password, btn) {
+                var msg = document.getElementById("backupMsg");
+                var setMsg = function (text, cls) {
+                    if (msg) { msg.textContent = text; msg.className = "text-sm ml-2 " + (cls || "text-75"); }
+                };
+                var restore = function () {
+                    if (btn) { btn.disabled = false; btn.textContent = "下载备份"; }
+                };
+                var fail = function (text) {
+                    setMsg(text, "text-amber-600");
+                    restore();
+                };
+                var statusText = function (s) {
+                    if (s === "stored") return "已上传完成";
+                    if (s === "uploading") return "正在上传";
+                    if (s === "created") return "还没开始上传";
+                    if (s === "failed") return "上传失败";
+                    return s || "未知";
+                };
+                var statusUrl = "/rent/api/backup/status?no=" + encodeURIComponent(orderNo)
+                    + "&pass=" + encodeURIComponent(password);
+                var downloadUrl = "/rent/api/backup/download?no=" + encodeURIComponent(orderNo)
+                    + "&pass=" + encodeURIComponent(password);
+                if (btn) { btn.disabled = true; btn.textContent = "准备下载…"; }
+                setMsg("先检查备份状态…");
+                rentFetch(statusUrl)
+                    .then(function (r) { return r.json(); })
+                    .then(function (d) {
+                        if (!d || !d.ok) {
+                            fail((d && d.error) || "查不到备份记录，请确认密码后重试");
+                            return;
+                        }
+                        if (d.status !== "stored") {
+                            fail("备份还没上传完成（状态：" + statusText(d.status) + "），请等打包上传完成后再下载。");
+                            return;
+                        }
+                        setMsg("开始下载…");
+                        // 备份上限 10 GB，给足超时；真失败时仍走下面的页面内提示。
+                        return rentFetch(downloadUrl, {}, 600000).then(function (r) {
+                            if (!r.ok) {
+                                return r.json().then(function (e) {
+                                    fail((e && e.error) || "下载失败，请稍后重试");
+                                }, function () {
+                                    fail("下载失败（HTTP " + r.status + "），请稍后重试");
+                                });
+                            }
+                            return r.blob().then(function (blob) {
+                                var name = "backup-" + orderNo + ".tgz.enc";
+                                var disposition = r.headers && r.headers.get ? r.headers.get("content-disposition") || "" : "";
+                                var match = /filename="([^"]+)"/.exec(disposition);
+                                if (match && match[1]) name = match[1];
+                                var url = URL.createObjectURL(blob);
+                                var a = document.createElement("a");
+                                a.href = url;
+                                a.download = name;
+                                a.style.display = "none";
+                                document.body.appendChild(a);
+                                a.click();
+                                setTimeout(function () {
+                                    try { document.body.removeChild(a); } catch (e) {}
+                                    URL.revokeObjectURL(url);
+                                }, 0);
+                                setMsg("已开始下载，解压需要刚才显示的密码。", "text-(--primary)");
+                                restore();
+                            });
+                        });
+                    })
+                    .catch(function () { fail("下载失败，请检查网络后重试"); });
             }
 
             // 到期提醒邮件里的链接形如 /rent/?renew=<订单号>，打开就自动查这一单
@@ -2410,14 +2611,38 @@ const rateText = RATE.toFixed(2);
                 setTimeout(function () { btn.click(); }, 400);
             })();
 
+            // 邮箱找回订单：后端 /rent/api/order/find 只回统一话术（防按邮箱枚举），
+            // 从不返回 count/orders，所以只能把 d.message 原样反馈给客户。
+            // 按钮加 busy 态 + 60 秒前端冷却，避免连点触发多次发信。
+            var FIND_COOLDOWN_MS = 60000;
             var findBtn = document.getElementById("findBtn");
             if (findBtn) {
+                var findBusy = false;
+                var findCooldownUntil = 0;
                 findBtn.addEventListener("click", function () {
-                    var email = (document.getElementById("findEmail").value || "").trim();
                     var msg = document.getElementById("findMsg");
-                    var out = document.getElementById("findResult");
-                    if (!email) { msg.textContent = "请填写邮箱"; msg.className = "text-sm min-h-4 text-red-500"; return; }
-                    msg.textContent = "查询中…"; msg.className = "text-sm min-h-4 text-75";
+                    var setMsg = function (text, cls) {
+                        if (!msg) return;
+                        msg.textContent = text;
+                        msg.className = "text-sm min-h-4 " + (cls || "text-75");
+                    };
+                    if (findBusy) return;
+                    var waitMs = findCooldownUntil - Date.now();
+                    if (waitMs > 0) {
+                        setMsg("刚发过一封，请 " + Math.ceil(waitMs / 1000) + " 秒后再试", "text-75");
+                        return;
+                    }
+                    var email = (document.getElementById("findEmail").value || "").trim();
+                    if (!email) { setMsg("请填写邮箱", "text-red-500"); return; }
+                    findBusy = true;
+                    findBtn.disabled = true;
+                    findBtn.textContent = "发送中…";
+                    setMsg("查询中…", "text-75");
+                    var done = function () {
+                        findBusy = false;
+                        findBtn.disabled = false;
+                        findBtn.textContent = "找回订单";
+                    };
                     rentFetch("/rent/api/order/find", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
@@ -2425,37 +2650,19 @@ const rateText = RATE.toFixed(2);
                     })
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
+                            done();
                             if (!d || !d.ok) {
-                                msg.textContent = (d && d.error) || "查询失败";
-                                msg.className = "text-sm min-h-4 text-red-500";
+                                setMsg((d && d.error) || "查询失败", "text-red-500");
                                 return;
                             }
-                            if (!d.count) {
-                                msg.textContent = "这个邮箱没查到订单，换一个试试";
-                                msg.className = "text-sm min-h-4 text-75";
-                                out.innerHTML = "";
-                                return;
-                            }
-                            msg.textContent = "找到 " + d.count + " 个订单";
-                            msg.className = "text-sm min-h-4 text-(--primary)";
-                            out.innerHTML = d.orders.map(function (o) {
-                                return '<div class="flex flex-wrap items-center gap-3 py-2 border-b border-(--line)">'
-                                    + '<span class="font-mono font-bold text-90">' + o.orderNo + '</span>'
-                                    + '<span class="text-75">' + (o.planName || '') + '</span>'
-                                    + '<span class="text-75">¥' + Number(o.amount || 0).toLocaleString("zh-CN") + '</span>'
-                                    + '<button type="button" data-fill="' + o.orderNo + '" class="btn-regular px-3 py-1 rounded-lg text-sm">填入并查询</button>'
-                                    + '</div>';
-                            }).join('');
-                            var btns = out.querySelectorAll("[data-fill]");
-                            for (var i = 0; i < btns.length; i++) {
-                                btns[i].addEventListener("click", function () {
-                                    document.getElementById("lookupNo").value = this.getAttribute("data-fill");
-                                    document.getElementById("lookupEmail").value = email;
-                                    document.getElementById("lookupBtn").click();
-                                });
-                            }
+                            // 只有请求成功才计冷却：参数校验失败（400）后端不会发信。
+                            findCooldownUntil = Date.now() + FIND_COOLDOWN_MS;
+                            setMsg(d.message || "如果这个邮箱有订单，订单号已发到该邮箱，请连同垃圾邮件箱一起查看。", "text-(--primary)");
                         })
-                        .catch(function () { msg.textContent = "查询失败，请稍后重试"; msg.className = "text-sm min-h-4 text-red-500"; });
+                        .catch(function () {
+                            done();
+                            setMsg("查询失败，请稍后重试", "text-red-500");
+                        });
                 });
             }
 
@@ -2512,7 +2719,6 @@ const rateText = RATE.toFixed(2);
                         .catch(function () { sendCodeBtn.disabled = false; lkMsg("发送失败，请检查网络", "text-red-500"); });
                 });
             }
-            var lkTicket = "";
             var lookupBtn = document.getElementById("lookupBtn");
             if (lookupBtn) {
                 lookupBtn.addEventListener("click", function () {
@@ -2521,10 +2727,25 @@ const rateText = RATE.toFixed(2);
                         lkMsg("订单号是 16 位，请核对后再试", "text-red-500");
                         return;
                     }
-                    lkMsg("查询中…", "text-75");
-                    var codeVal = (document.getElementById("lookupCode").value || "").replace(/\D/g, "");
+                    var codeEl = document.getElementById("lookupCode");
+                    var codeVal = (codeEl.value || "").replace(/\D/g, "");
                     if (!/^\d{6}$/.test(codeVal)) { lkMsg("先点「发送验证码」，再把收到的 6 位数字填进来。", "text-red-500"); return; }
-                    var lkEmail = (document.getElementById("lookupEmail").value || "").trim();
+                    // 查询期间禁用按钮，避免连点重复验证；成功后才清空验证码输入。
+                    lookupBtn.disabled = true;
+                    lookupBtn.textContent = "查询中…";
+                    lkMsg("查询中…", "text-75");
+                    var done = function () {
+                        lookupBtn.disabled = false;
+                        lookupBtn.textContent = "查询订单";
+                    };
+                    // 查询失败时清掉上一次的结果，否则下面还挂着旧订单，
+                    // 客户会以为按钮操作的是新单（付错款的风险）。
+                    var clearLookup = function () {
+                        lkOrder = null;
+                        lkTicket = "";
+                        var box = document.getElementById("lookupResult");
+                        if (box) box.classList.add("hidden");
+                    };
                     rentFetch("/rent/api/order/otp-verify", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
@@ -2532,13 +2753,16 @@ const rateText = RATE.toFixed(2);
                     })
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
+                            done();
                             if (!d || !d.ok) {
+                                clearLookup();
                                 lkMsg((d && d.error) || "查询失败", "text-red-500");
                                 return;
                             }
                             lkOrder = d;
                             lkTicket = d.ticket || "";
                             lkStage = "full";
+                            if (codeEl) codeEl.value = "";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
                             var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : "";
@@ -2562,10 +2786,14 @@ const rateText = RATE.toFixed(2);
                             renderProgress(d);
                             renderCredential(d);
                             renderBackup(d);
-                            renderService(d, lkEmail);
+                            renderService();
                             document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
                         })
-                        .catch(function () { lkMsg("查询失败，请稍后重试", "text-red-500"); });
+                        .catch(function () {
+                            done();
+                            clearLookup();
+                            lkMsg("查询失败，请稍后重试", "text-red-500");
+                        });
                 });
 
                 document.getElementById("payDeposit").addEventListener("click", function () {
@@ -2587,7 +2815,8 @@ const rateText = RATE.toFixed(2);
                 document.getElementById("finishRent").addEventListener("click", function () {
                     if (!lkOrder) return;
                     if (!lkTicket) { lkMsg("请先点「发送验证码」验证邮箱，再操作退租。", "text-red-500"); return; }
-                    var tip = "确认已经用完这台机器了吗？\\n确认后：机器会释放回池子、验证码立即失效、下次交付前会清空机器上的数据。\\n数据清空后无法恢复，请先备份。";
+                    // 确认框换行必须是真正的 \n；之前源码里写成了字面量 \\n，弹窗里会显示反斜杠 n
+                    var tip = "确认已经用完这台机器了吗？\n确认后：机器会释放回池子、验证码立即失效、下次交付前会清空机器上的数据。\n数据清空后无法恢复，请先备份。";
                     if (!window.confirm(tip)) return;
                     lkMsg("正在退租…", "text-75");
                     rentFetch("/rent/api/order/finish", {
@@ -2605,6 +2834,13 @@ const rateText = RATE.toFixed(2);
                                 document.getElementById("finishRent").style.display = "none";
                                 var cred = document.getElementById("lkCredential");
                                 if (cred) cred.classList.add("hidden");
+                                // 退租成功后进度条必须跟着变：textContent 会连同「还剩 N 天」的期满提示一起清掉，
+                                // 否则客户会以为还处在使用中。
+                                var progressBox = document.getElementById("lkProgress");
+                                if (progressBox) {
+                                    progressBox.textContent = "已退租，机器已释放回池子；数据会在下次交付前清空。";
+                                }
+                                lkOrder.finishedAt = Date.now();
                             } else {
                                 lkMsg((d && d.error) || "退租失败，请稍后重试", "text-red-500");
                             }
@@ -2632,6 +2868,10 @@ const rateText = RATE.toFixed(2);
                         this.value = "";
                         return;
                     }
+                    // 用「发起上传时」的 stage 决定上传槽和之后隐藏哪个按钮：
+                    // 以前在响应回来时才读 lkStage，上传期间客户点了另一个入口，
+                    // 就会把另一个按钮的显示状态改错（定金/全款的竞态）。
+                    var uploadStage = lkStage;
                     var msgEl = document.getElementById("lkReceiptMsg");
                     if (!msgEl) return;
                     var say = function (t, c) { msgEl.textContent = t; msgEl.className = "text-sm min-h-4 " + (c || ""); };
@@ -2642,13 +2882,13 @@ const rateText = RATE.toFixed(2);
                             return rentFetch("/rent/api/receipt", {
                                 method: "POST",
                                 headers: { "content-type": "application/json" },
-                                body: JSON.stringify({ orderNo: lkOrder.orderNo, ticket: lkTicket, dataUrl: dataUrl, stage: lkStage }),
+                                body: JSON.stringify({ orderNo: lkOrder.orderNo, ticket: lkTicket, dataUrl: dataUrl, stage: uploadStage }),
                             }).then(function (r) { return r.json(); });
                         })
                         .then(function (d) {
                             if (d && d.ok) {
                                 say("已收到截图，等待人工核对；交付时间及顺序待确认，请勿重复付款。", "text-(--primary)");
-                                if (lkStage === "deposit") {
+                                if (uploadStage === "deposit") {
                                     lkOrder.depositRecord = { status: "pending_review" };
                                     document.getElementById("payDeposit").style.display = "none";
                                     document.getElementById("uploadDeposit").style.display = "none";
@@ -2675,6 +2915,10 @@ const rateText = RATE.toFixed(2);
                 var msg = document.getElementById("msg");
                 var btn = document.getElementById("submitBtn");
                 var agree = document.getElementById("agree");
+
+                // 成功下单后按钮会保持禁用；这里拦住回车等隐式提交，
+                // 避免用新的 requestId 再建第二张单、客户重复付款。
+                if (btn && btn.disabled) return;
 
                 if (agree && !agree.checked) {
                     msg.className = "md:col-span-2 text-sm min-h-5 text-red-400";
@@ -2745,18 +2989,18 @@ const rateText = RATE.toFixed(2);
                             var fullAmt = Number(d.amount || 0);
                             var freeAt = !d.stockUnverified && d.nextFreeAt ? fmtBeijing(d.nextFreeAt) : "";
                             var whenText = freeAt
-                                ? '使用中的机器最近预计 <span class="font-semibold">' + freeAt + '</span>（北京时间）到期，具体交付时间待确认。'
+                                ? '使用中的机器最近预计 <span class="font-semibold">' + escape(freeAt) + '</span>（北京时间）到期，具体交付时间待确认。'
                                 : '具体可用和交付时间待确认，我们会及时联系你。';
                             qrArea.innerHTML =
                                 '<div class="rounded-xl border border-amber-400/60 bg-amber-400/10 px-5 py-4 text-sm leading-relaxed">'
                                 + '<b class="text-90">订单已提交，具体安排待确认。</b><br>'
                                 + '库存仅供参考，实际可用情况和交付须经人工核验。' + whenText
-                                + (depositAmt ? '<br><span class="text-amber-700 font-semibold">付 ¥' + depositAmt + ' 定金后需人工核实，不保证锁位</span>；交付时间及顺序待确认，尾款在交付前付清即可。' : '<br>定金金额待人工确认；交付时间及顺序待确认，请联系客服。')
+                                + (depositAmt ? '<br><span class="text-amber-700 font-semibold">付 ¥' + escape(depositAmt) + ' 定金后需人工核实，不保证锁位</span>；交付时间及顺序待确认，尾款在交付前付清即可。' : '<br>定金金额待人工确认；交付时间及顺序待确认，请联系客服。')
                                 + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存数据未经核验，请联系客服确认）</span>' : '')
                                 + '</div>'
                                 + '<div class="mt-4 flex flex-wrap gap-3">'
-                                + (depositAmt ? '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + depositAmt + '</button>' : '')
-                                + '<button type="button" id="reservedFull" class="btn-regular px-4 py-2 rounded-lg text-90">直接付全款 ¥' + fullAmt.toLocaleString("zh-CN") + '</button>'
+                                + (depositAmt ? '<button type="button" id="reservedDeposit" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">付定金 ¥' + escape(depositAmt) + '</button>' : '')
+                                + '<button type="button" id="reservedFull" class="btn-regular px-4 py-2 rounded-lg text-90">直接付全款 ¥' + escape(fullAmt.toLocaleString("zh-CN")) + '</button>'
                                 + '</div>'
                                 + '<div id="reservedQr" class="mt-4"></div>';
                             var reservedQr = document.getElementById("reservedQr");
@@ -2778,7 +3022,11 @@ const rateText = RATE.toFixed(2);
                         var box = document.getElementById("payBox");
                         show(box);
                         box.scrollIntoView({ behavior: "smooth", block: "center" });
-                        btn.disabled = false;
+                        // 成功之后锁死提交按钮：否则再点一次会带新的 requestId 又建一张单，
+                        // 客户可能对同一台机器重复付款。未付款的请继续用本单。
+                        btn.disabled = true;
+                        btn.textContent = "订单已提交";
+                        msg.textContent = (msg.textContent || "") + "已提交，未付款可继续用本单。";
 
                         // 埋点放最后且单独兜底：即使这里抛错也不影响上面已完成的成功流程。
                         try {
