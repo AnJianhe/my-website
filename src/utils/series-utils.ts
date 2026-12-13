@@ -1,6 +1,6 @@
 import { type CollectionEntry, getCollection } from "astro:content";
-import { seriesConfig } from "@/config/seriesConfig";
 import { getPostUrlBySlug, url } from "@utils/url-utils";
+import { seriesConfig } from "@/config/seriesConfig";
 
 /** 合集里的一篇文章（按合集中的顺序排好后的一篇） */
 export interface SeriesPost {
@@ -81,10 +81,7 @@ async function getSeriesEntries(): Promise<CollectionEntry<"posts">[]> {
 	});
 }
 
-function buildSeries(
-	id: string,
-	entries: CollectionEntry<"posts">[],
-): Series {
+function buildSeries(id: string, entries: CollectionEntry<"posts">[]): Series {
 	const meta = seriesConfig.find((item) => item.id === id);
 	const sorted = [...entries].sort(compareSeriesPosts);
 

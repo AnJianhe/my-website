@@ -1,11 +1,20 @@
 ---
 import MainGridLayout from "@/layouts/MainGridLayout.astro";
-import { CONTACT_EMAIL, CONTACT_PHONE, DIRECTIONS, TIME_OPTIONS } from "../../../worker/exam/config.js";
+import {
+	CONTACT_EMAIL,
+	CONTACT_PHONE,
+	DIRECTIONS,
+	TIME_OPTIONS,
+} from "../../../worker/exam/config.js";
 
 const title = "填写信息";
-const contact = CONTACT_PHONE ? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}` : CONTACT_EMAIL;
+const contact = CONTACT_PHONE
+	? `电话 ${CONTACT_PHONE} 或 ${CONTACT_EMAIL}`
+	: CONTACT_EMAIL;
 const phone = String(CONTACT_PHONE || "");
-const contactHref = phone ? `tel:${phone.replace(/\s/g, "")}` : `mailto:${CONTACT_EMAIL}`;
+const contactHref = phone
+	? `tel:${phone.replace(/\s/g, "")}`
+	: `mailto:${CONTACT_EMAIL}`;
 ---
 
 <MainGridLayout title={title} description="填写信息并选择考核方向。">

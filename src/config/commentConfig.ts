@@ -11,7 +11,8 @@ export const commentConfig: CommentConfig = {
 		envId: "",
 		lang: "zh-CN",
 		visitorCount: true,
-		jsUrl: "https://registry.npmmirror.com/twikoo/1.7.12/files/dist/twikoo.min.js",
+		jsUrl:
+			"https://registry.npmmirror.com/twikoo/1.7.12/files/dist/twikoo.min.js",
 		cssUrl: "",
 	},
 

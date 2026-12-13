@@ -1,8 +1,8 @@
 ---
-import { Icon } from "astro-icon/components";
 import MainGridLayout from "@layouts/MainGridLayout.astro";
-import { formatDateToYYYYMMDD } from "@/utils/date-utils";
 import { getAllSeries, type Series } from "@utils/series-utils";
+import { Icon } from "astro-icon/components";
+import { formatDateToYYYYMMDD } from "@/utils/date-utils";
 
 export async function getStaticPaths() {
 	const allSeries = await getAllSeries();

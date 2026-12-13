@@ -27,6 +27,7 @@ export const seriesConfig: SeriesConfig = [
 	{
 		id: "n1",
 		name: "N1 服务器",
-		description: "一台六十块钱的电视盒子，从刷机到寄到韩国常驻，两篇：一篇散文，一篇日志。",
+		description:
+			"一台六十块钱的电视盒子，从刷机到寄到韩国常驻，两篇：一篇散文，一篇日志。",
 	},
 ];
