@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  workflow_dispatch:
+
+# 同一分支重复推送时取消上一轮，省资源
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    name: node --test
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # 测试里有 import { DatabaseSync } from "node:sqlite"。
+      # 该模块在 Node 22 是实验特性（需要 --experimental-sqlite），24 起默认可用，
+      # 所以这里固定在 24，避免"本机绿、CI 红"。
+      - name: Setup Node.js
+        uses: actions/setup-node@cdca7365b2dadb8aad0a33bc7601856ffabcc48e # v4.3.0
+        with:
+          node-version: 24
+
+      - name: Show Node version
+        run: node --version
+
+      - name: Run worker tests
+        run: node --test "worker/**/*.test.mjs" "worker/**/*.test.js"
+
+      # 代理脚本与迁移对账工具的测试不依赖依赖安装，直接跑
+      - name: Run script tests
+        run: |
+          node --test scripts/rent-migration-audit.test.mjs
+          node --test scripts/rent-agent/*.test.cjs
