@@ -409,7 +409,7 @@ async function handle(request, env) {
 			receiptAt: o.receiptAt || 0,
 			deposit: depositFor(o.amount),
 			nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt,
-			stockUnverified: stock.stale === true,
+			stockUnverified: o.stockUnverified === true || stock.stale === true,
 			// 进度条与倒计时要用
 			createdAt: o.createdAt || 0,
 			paidAt: o.paidAt || 0,
@@ -450,7 +450,7 @@ async function handle(request, env) {
 			// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
 			const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
 			const showCredential = o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
-			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: stock.stale === true, createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
+			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
@@ -567,7 +567,7 @@ async function handle(request, env) {
 		const job = notifyNewOrder(env, env.ctx, order);
 		if (env.ctx && typeof env.ctx.waitUntil === "function") env.ctx.waitUntil(job);
 		else await job;
-		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: stock.stale === true });
+		return json({ ok: true, orderNo: id, amount, discount, planName: order.planName, reserved, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: order.stockUnverified === true });
 	}
 	// 客户说「我已付款」：只做提醒，不改订单状态（是否到账必须人工核对）
 	if (path === "/order/paid-claim" && request.method === "POST") {
