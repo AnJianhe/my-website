@@ -5,10 +5,12 @@ import vm from "node:vm";
 
 const source = readFileSync(new URL("../src/pages/rent.astro", import.meta.url), "utf8");
 const start = source.indexOf("            function fmtBeijing(ts) {");
-const end = source.indexOf("            loadStock();", start);
+const stop = source.indexOf("\n            loadStock();\n            startStockPolling();\n", start);
+if (stop < 0) throw new Error("找不到轮询启动处");
+const end = stop + 1;
 assert.ok(start >= 0 && end > start, "库存代码存在");
-const stockScript = source.slice(start, end);
-const fields = ["stockTotal", "stockInUse", "stockAvailable", "stockNext", "stockPending", "stockDeployment"];
+const stockScript = source.slice(start, end);// 页面已去掉「剩余可租」这一项，脚本不再写 stockAvailable。
+const fields = ["stockTotal", "stockInUse", "stockNext", "stockPending", "stockDeployment"];
 
 for (const [name, failure] of [
 	["HTTP 503 合法 JSON", () => Promise.resolve({ ok: false, json: async () => ({ ok: true, total: 99 }) })],

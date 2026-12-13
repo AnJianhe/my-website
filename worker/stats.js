@@ -83,42 +83,67 @@ function isDatacenter(cf) {
 	return false;
 }
 
-function shouldTrack(request, url) {
-	if (request.method !== "GET") return false;
+// 返回 "ok" 或过滤原因；datacenter 会被单独留一条精简记录，便于判断“有没有人来过”。
+function trackVerdict(request, url) {
+	if (request.method !== "GET") return "method";
 
 	const p = url.pathname.toLowerCase();
-	if (p.startsWith("/_astro/") || p.startsWith("/assets/") || p.startsWith("/pio/")) return false;
-	if (p === "/_stats" || p === "/_hit") return false;
+	if (p.startsWith("/_astro/") || p.startsWith("/assets/") || p.startsWith("/pio/")) return "asset";
+	if (p === "/_stats" || p === "/_hit") return "self";
 
 	// 扫描器路径
-	if (SCANNER_PATHS.some((s) => p.startsWith(s.toLowerCase()))) return false;
+	if (SCANNER_PATHS.some((s) => p.startsWith(s.toLowerCase()))) return "scanner";
 
 	// 只记「页面」，且必须是带斜杠的规范地址
 	// （不带斜杠的会被 308 跳到带斜杠，记两遍就是重复）
 	const last = p.split("/").pop() || "";
-	if (last.includes(".")) return false;
-	if (!p.endsWith("/")) return false;
+	if (last.includes(".")) return "asset";
+	if (!p.endsWith("/")) return "noslash";
 
 	// 机房 / 云厂商直接排除
-	if (isDatacenter(request.cf)) return false;
+	if (isDatacenter(request.cf)) return "datacenter";
 
 	// 爬虫 / 脚本 UA
 	const ua = request.headers.get("user-agent") || "";
-	if (!ua || isBotUA(ua)) return false;
+	if (!ua || isBotUA(ua)) return "bot";
 
-	if (request.headers.get("dnt") === "1") return false;
+	if (request.headers.get("dnt") === "1") return "dnt";
 
 	// 真实浏览器导航：现代浏览器都会带 sec-fetch-mode: navigate
 	const mode = request.headers.get("sec-fetch-mode");
 	if (mode) {
-		if (mode !== "navigate") return false;
+		if (mode !== "navigate") return "mode";
 	} else {
 		// 老浏览器没有该头时，退回看 Accept
 		const accept = request.headers.get("accept") || "";
-		if (!accept.includes("text/html")) return false;
+		if (!accept.includes("text/html")) return "accept";
 	}
 
-	return true;
+	return "ok";
+}
+
+/** 被机房/VPN 过滤的访问：只记时间、路径、国家、ASN，不存 IP，保留 24 小时。 */
+async function recordFilteredVisit(request, env, url) {
+	try {
+		const cf = request.cf || {};
+		const asn = Number.isFinite(cf.asn) ? String(cf.asn) : "";
+		const sig = "x|" + asn + "|" + url.pathname;
+		let h = 0;
+		for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
+		const dedupeKey = "dx:" + (h >>> 0).toString(36);
+		if (await env.STATS.get(dedupeKey)) return;
+		await env.STATS.put(dedupeKey, "1", { expirationTtl: 60 });
+		const rec = {
+			t: Date.now(),
+			p: url.pathname,
+			c: typeof cf.country === "string" ? cf.country : "",
+			asn,
+			asorg: typeof cf.asOrganization === "string" ? cf.asOrganization.slice(0, 60) : "",
+			why: "datacenter",
+		};
+		const key = "vx:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
+		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: 86400 });
+	} catch { /* 统计失败绝不影响页面 */ }
 }
 
 /* ---------- 记录 ---------- */
@@ -126,7 +151,13 @@ function shouldTrack(request, url) {
 export async function trackVisit(request, env, ctx) {
 	if (!env.STATS) return;
 	const url = new URL(request.url);
-	if (!shouldTrack(request, url)) return;
+	const verdict = trackVerdict(request, url);
+	if (verdict !== "ok") {
+		// 机房/VPN 出口不算真实访客，但留一条精简记录（不存 IP），
+		// 这样“今天有没有人打开过”还能判断出来。
+		if (verdict === "datacenter") ctx.waitUntil(recordFilteredVisit(request, env, url));
+		return;
+	}
 
 	const ip = request.headers.get("cf-connecting-ip") || "";
 	const cf = request.cf || {};
