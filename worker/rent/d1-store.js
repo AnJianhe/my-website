@@ -200,6 +200,65 @@ export async function releaseDevice(env, orderId) {
 	return { released: true, deviceId };
 }
 
+/**
+ * 确认到账后把 D1 订单行标成 paid。
+ *
+ * 为什么必须做：下单时没抢到设备的订单行是 status='reserved'（或旧数据里根本没有行），
+ * 确认到账后 D1 一直停在旧状态；而 preflight / drift 的对账查询都按 status='paid' 找
+ * 「已到账却没机器」的单——不回写就等于把最要紧的一类问题藏起来，页面关掉就没人记得。
+ *
+ * 两点细节：
+ *   · 先 INSERT ... ON CONFLICT DO NOTHING 兜住 D1 上线前的历史订单（没有行就查不出来）；
+ *   · 未付 → 已付时把 released_at 归零：D1 用 released_at=0 表示「这单还在租期内」，
+ *     滞留释放留下的历史时间不归零，对账查询照样会漏掉它（历史时间在 KV 的 holdReleasedAt 里）。
+ *     SQLite 的 SET 右侧读的是更新前的值，所以已 paid 的单不会被动到 released_at。
+ * 失败不阻塞「已记录到账」这个结论，返回的 changed=0 交给每日对账。
+ */
+export async function markOrderPaid(env, orderId, { createdAt = 0 } = {}) {
+	if (!hasDb(env)) return null;
+	if (typeof orderId !== "string" || !orderId) return { ok: false, reason: "bad_input" };
+	const db = env.RENT_DB;
+	const at = Date.now();
+	const created = Number.isFinite(Number(createdAt)) && Number(createdAt) > 0 ? Number(createdAt) : at;
+	try {
+		const results = await db.batch([
+			db.prepare("INSERT INTO orders (id, status, created_at, paid_at) VALUES (?1, 'paid', ?2, ?3) ON CONFLICT(id) DO NOTHING").bind(orderId, created, at),
+			db.prepare(
+				`UPDATE orders SET status = 'paid',
+					paid_at = CASE WHEN paid_at = 0 THEN ?2 ELSE paid_at END,
+					released_at = CASE WHEN status = 'paid' THEN released_at ELSE 0 END
+				 WHERE id = ?1`,
+			).bind(orderId, at),
+		]);
+		const changed = Number(results?.[1]?.meta?.changes) || 0;
+		return { ok: changed === 1, changed };
+	} catch {
+		return { ok: false, reason: "d1_write_failed" };
+	}
+}
+
+/**
+ * 退款后把 D1 订单行标成 refunded，并解开设备占用。
+ *
+ * 为什么必须做：KV 退款只改 KV，D1 里这单会永远停在 status='paid'、device_id 指着已退掉的机器，
+ * 对账看不出它已退款，那台设备也会被当成「已占用」再也分不出去。
+ * 正常路径上 releaseDevice 已经先跑过；这里再兜一次 device_id/released_at，防止两边状态打架。
+ */
+export async function markOrderRefunded(env, orderId) {
+	if (!hasDb(env)) return null;
+	if (typeof orderId !== "string" || !orderId) return { ok: false, reason: "bad_input" };
+	const at = Date.now();
+	try {
+		const info = await env.RENT_DB.prepare(
+			"UPDATE orders SET status = 'refunded', device_id = '', released_at = ?2 WHERE id = ?1",
+		).bind(orderId, at).run();
+		const changed = Number(info?.meta?.changes) || 0;
+		return { ok: changed === 1, changed };
+	} catch {
+		return { ok: false, reason: "d1_write_failed" };
+	}
+}
+
 /** 后台改设备台账时同步到 D1（成本、部署状态、预计可用时间）。 */
 export async function upsertDevice(env, device) {
 	if (!hasDb(env)) return null;
@@ -442,11 +501,23 @@ export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAUL
 		await db.batch([
 			db.prepare("UPDATE device_assignments SET released_at = ?2 WHERE device_id = ?1 AND order_id = ?3 AND released_at IS NULL").bind(deviceId, at, orderId),
 			db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?2 WHERE id = ?1 AND order_id = ?3").bind(deviceId, at, orderId),
-			db.prepare("UPDATE orders SET device_id = '', released_at = ?2 WHERE id = ?1").bind(orderId, at),
+			// 只把「还没付、还能再付款」的单退回预定；已退款/已取消的单不能因为清设备被一起改活。
+			db.prepare(
+				"UPDATE orders SET device_id = '', released_at = ?2, status = CASE WHEN status IN ('pending', 'reserved') THEN 'reserved' ELSE status END WHERE id = ?1",
+			).bind(orderId, at),
 		]);
 		// KV 侧也必须放开：否则下一轮台账同步会按 KV 把这台设备又写回本单，
 		// 而 orders.device_id 已经是空 —— 这台设备从此既不会被滞留释放（要求 device_id<>''），
 		// 也不会被到期释放（要求 status='paid'）选中，永久隐形占用。
+		//
+		// P0-1 的关键：滞留释放**不等于订单终结**。客户完全可能两小时后才付款，
+		// 所以这里必须清掉 KV 订单上的 deviceId、把它退回「待分配」状态（reserved），
+		// 否则客户付款后「确认到账」会看到 deviceId 还在，走「预绑定设备」分支撞上一台
+		// 已经被别的订单拿走的机器，交付再也发不出去。
+		//   · holdReleasedAt：滞留释放的专用时间戳，表示「设备被收回，但订单还活着」；
+		//   · releasedAt：为了兼容既有报表/后台展示再写一份，但它在「未付 → 已付」时会被
+		//     admin 的确认到账流程清掉（见 admin.js），不能当作订单终态使用；
+		//   · deviceTokenHash 一起清空：未付款单本不该有，留着会让付款后的绑定校验误判。
 		try {
 			const draw = await kv.get("dev:" + deviceId);
 			const drec = draw ? JSON.parse(draw) : null;
@@ -456,6 +527,11 @@ export async function releaseStaleHolds(env, { now = Date.now(), holdMs = DEFAUL
 					: [];
 				await kv.put("dev:" + deviceId, JSON.stringify({ ...drec, orderId: "", releasedAt: at, assignments }));
 			}
+			const status = typeof order.status === "string" ? order.status : "";
+			order.deviceId = "";
+			order.deviceTokenHash = "";
+			if (status === "pending" || status === "reserved" || status === "") order.status = "reserved";
+			order.holdReleasedAt = at;
 			order.releasedAt = at;
 			await kv.put("ord:" + orderId, JSON.stringify(order));
 		} catch {

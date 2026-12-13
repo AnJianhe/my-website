@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, forgetOrder, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, markOrderPaid, markOrderRefunded, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
 import { auditDrift } from "./drift.js";
 import { preflight } from "./preflight.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
@@ -221,15 +221,6 @@ async function readFunnel(kv) {
 }
 
 /**
- * 确认到账后的自动分配。
- *
- * 顺序是「D1 先原子占设备 → 再写 KV 台账 → 再发起交付」，每一步失败都要把上一步还回去：
- *   · D1 没抢到 → 直接退回人工，KV 一点没动；
- *   · 设备没有 token（还没下发） → 释放 D1 占用；
- *   · KV 写失败 → 释放 D1 占用并把订单恢复成未分配。
- * 宁可退回人工，也不要出现「机器被占着、订单却没有设备号」这种两边都不认的状态。
- */
-/**
  * 下单时已经认领设备、但交付还没发起的订单，在确认到账时补完分配。
  *
  * 为什么需要：下单（有货）时 D1 已经把这台设备记到订单上，KV 订单也带上了 deviceId。
@@ -311,6 +302,15 @@ const ASSIGN_REASONS = {
 	bad_expiry: "订单租期无效，算不出到期时间",
 };
 
+/**
+ * 确认到账后的自动分配。
+ *
+ * 顺序是「D1 先原子占设备 → 再写 KV 台账 → 再发起交付」，每一步失败都要把上一步还回去：
+ *   · D1 没抢到 → 直接退回人工，KV 一点没动；
+ *   · 设备没有 token（还没下发） → 释放 D1 占用；
+ *   · KV 写失败 → 释放 D1 占用并把订单恢复成未分配。
+ * 宁可退回人工，也不要出现「机器被占着、订单却没有设备号」这种两边都不认的状态。
+ */
 async function autoAssignAfterPayment(env, kv, order) {
 	if (order.isTest === true) return { ok: false, reason: "测试单不参与自动分配" };
 	if (order.deviceId) return { ok: false, reason: "这单已经绑定过设备" };
@@ -475,7 +475,8 @@ export async function handleRentAdmin(request, env) {
 				if (reason === "already_applied") return fail("定金已经在整单里抵扣了，不能再标退还", 409);
 				return fail("定金退还记账失败，请核对后重试", 409);
 			}
-		}		if (path === "deposit-submit" || path === "deposit-confirm") {
+		}
+		if (path === "deposit-submit" || path === "deposit-confirm") {
 			if (!idOk(body?.id)) return fail("订单号格式不对");
 			const order = await read(kv, "ord:" + body.id);
 			if (!order || order.id !== body.id) return fail("订单不存在", 404);
@@ -616,7 +617,8 @@ export async function handleRentAdmin(request, env) {
 			// 人工绑定同样要落进 D1，否则自动分配会把这台机器再分给下一单
 			const d1Bound = await recordManualBinding(env, { orderId, deviceId, deliveredAt: now, expiresAt }).catch(() => null);
 			return json({ ok: true, orderId, deviceId, deliveredAt: now, expiresAt, deliveryStarted, d1Synced: d1Bound ? d1Bound.ok : null, notice: NOTICE });
-		}		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
+		}
+		// 重发交付凭据邮件：交付已完成但客户没收到时用，重发的是同一份凭据（不再刷新验证码）
 		if (path === "delivery-mail") {
 			const orderId = typeof body.orderId === "string" ? body.orderId.trim() : "";
 			if (!idOk(orderId)) return fail("缺少有效订单号");
@@ -670,11 +672,41 @@ export async function handleRentAdmin(request, env) {
 			const deviceToken = [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
 			const hashBuf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deviceToken));
 			const tokenHash = [...new Uint8Array(hashBuf)].map((v) => v.toString(16).padStart(2, "0")).join("");
-			// orderId 为空表示这台机器现在空闲
-			await kv.put("dev:" + deviceId, JSON.stringify({ tokenHash, orderId: existing ? existing.orderId || "" : "" }));
+			const now = Date.now();
+			// reset:true 只换「凭据」，其余字段必须原样保留：assignments 是交付清理历史的依据
+			// （delivery.js 靠它判断上一任租客打过哪些「待清理」旗子），claimedAt/lastSeenAt/metrics/
+			// agentVersion/risk 是监控与风险判断的依据。以前整条记录重写成 {tokenHash, orderId}，
+			// 等于把一台在用机器从台账里抹成新机。orderId 为空表示这台机器现在空闲。
+			const base = existing && typeof existing === "object" && !Array.isArray(existing) ? existing : {};
+			const record = {
+				...base,
+				tokenHash,
+				orderId: typeof base.orderId === "string" ? base.orderId : "",
+				tokenUpdatedAt: now,
+			};
+			if (base.tokenHash) record.tokenResetAt = now;
+			else record.tokenIssuedAt = now;
+			await kv.put("dev:" + deviceId, JSON.stringify(record));
 			// 记进设备索引，自动分配时不必再列 KV
 			await rememberDevice(kv, deviceId);
-			return json({ ok: true, deviceId, deviceToken, notice: NOTICE });
+			// 订单侧的 deviceTokenHash 也要同步：/lease 用「订单上的 hash == 设备记录里的 hash」
+			// 判断这单是否还能接管机器，只换设备侧会让客户查单直接变成 state_unavailable。
+			let orderSynced = false;
+			const orderId = record.orderId;
+			if (idOk(orderId)) {
+				try {
+					const order = await read(kv, "ord:" + orderId);
+					if (order && order.id === orderId && order.deviceId === deviceId) {
+						order.deviceTokenHash = tokenHash;
+						order.deviceTokenUpdatedAt = now;
+						await kv.put("ord:" + orderId, JSON.stringify(order));
+						orderSynced = true;
+					}
+				} catch {
+					// 订单回写失败不阻塞 token 下发：下一次绑定/确认到账会再补上
+				}
+			}
+			return json({ ok: true, deviceId, deviceToken, orderSynced, notice: NOTICE });
 		}
 		if (path === "device") {
 			const id = body.deviceId;
@@ -801,6 +833,9 @@ export async function handleRentAdmin(request, env) {
 			if (body.refundAmount !== undefined && (!Number.isFinite(amount) || amount <= 0 || amount > Number(order.amount || 0))) {
 				return fail("退款金额必须大于 0 且不超过订单金额");
 			}
+			// 设备号先抓下来：退款后订单上这些字段必须清空，否则后台/对账会以为这台机器还属于
+			// 一个已经退款的单（机器早就被释放、甚至已经租给下一位客户了）。
+			const refundDeviceId = typeof order.deviceId === "string" ? order.deviceId : "";
 			order.status = "refunded";
 			order.refundedAt = Date.now();
 			order.refundAmount = Number.isFinite(amount) && amount > 0 ? amount : Number(order.amount || 0);
@@ -819,27 +854,34 @@ export async function handleRentAdmin(request, env) {
 				order.resetPending = true;
 				order.resetPendingReason = "refunded";
 			}
+			// 清掉绑定关系与交付状态：这单已经终结，任何后续流程都不该再按 deviceId/交付状态做事
+			order.deviceId = "";
+			order.deviceTokenHash = "";
+			order.deliveryState = "released";
 			await save();
 			// 退款后不再占排队位置
 			await leaveQueue(env, order.id).catch(() => null);
-			if (order.deviceId) {
-				const dkey = "dev:" + order.deviceId;
+			if (refundDeviceId) {
+				const dkey = "dev:" + refundDeviceId;
 				const draw = await kv.get(dkey);
 				let drec = null;
 				try { drec = draw ? JSON.parse(draw) : null; } catch { drec = null; }
 				if (drec && drec.orderId === order.id) {
-					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: Date.now() }));
+					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: refundAt }));
 				}
-				// D1 里也把占用还回去，否则这台机器在黑名单里永远「已占用」，再也分不出去。
-				await releaseDevice(env, order.id).catch(() => null);
 				// 没走完的交付待办也清掉，别让机器卡在 pending 状态挡住下一位租客
 				try {
-					const dlyKey = "dly:" + order.deviceId;
+					const dlyKey = "dly:" + refundDeviceId;
 					const dlyRaw = await kv.get(dlyKey);
 					const dly = dlyRaw ? JSON.parse(dlyRaw) : null;
 					if (dly && dly.orderId === order.id) await kv.delete(dlyKey);
 				} catch { /* 清待办失败不影响退款结论 */ }
 			}
+			// D1 里也把占用还回去 + 订单行标成 refunded：否则这台机器永远「已占用」，
+			// 而这单在对账里始终显示已到账（退款记录只存在 KV 里）。
+			// releaseDevice 兼容「KV 已清但 D1 还绑着」的漂移，所以无条件调一次。
+			await releaseDevice(env, order.id).catch(() => null);
+			await markOrderRefunded(env, order.id).catch(() => null);
 			// 通知客户：已退款（没配发信服务时静默跳过）
 			await sendCustomerStatus(env, order, "refunded");
 		} else if (path === "export") {
@@ -916,64 +958,83 @@ export async function handleRentAdmin(request, env) {
 			order.archived = body.archived !== false;
 			order.archivedAt = order.archived ? Date.now() : 0;
 			await save();
-			} else if (path === "mark-test") {
-				// 只打标记、不动任何业务数据；已付款/已交付的单也能标记，
-				// 之后要么归档，要么走「清理测试单」并留下审计快照。
-				if (body.isTest !== true && body.isTest !== false) return fail("请明确指定测试标记");
-				order.isTest = body.isTest;
-				order.isTestAt = body.isTest === true ? Date.now() : 0;
-				order.isTestBy = body.isTest === true ? (me.name || me.email || "admin") : "";
-				await save();
-			} else if (path === "delete-test") {
-				// 老接口：只允许删「从没付过款、没绑过设备」的单，保持原样。
-				if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可删除；已付款测试单请用「清理测试单」", 409);
-				if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt) return fail("已绑定或交付设备的订单禁止删除", 409);
-				if (order.isTest !== true || body.confirmOrderId !== id) return fail("只允许删除明确标记的测试订单，且须确认订单号", 409);
-				await kv.delete("ord:" + id);
-				// D1 侧也要清掉：下单时可能已经认领过设备，留着会变成孤儿占用
-				await forgetOrder(env, id).catch(() => null);
-				return json({ ok: true, notice: NOTICE });
-			} else if (path === "purge-test") {
-				// 清理已付款/已交付的测试单：先留审计快照，再按顺序收拾引用。
-				// 只清「订单」这一侧，不重置任何设备 token，也不动真实客户数据。
-				if (order.isTest !== true) return fail("只能清理明确标记为测试的订单", 409);
-				if (body.confirmOrderId !== id) return fail("请原样输入订单号确认", 409);
-				const at = Date.now();
-				const deviceId = typeof order.deviceId === "string" ? order.deviceId : "";
-				// 审计：整单快照留 1 年，事后能查清删了什么
-				await kv.put("del:" + id + ":" + at, JSON.stringify({ order, deviceId, at, by: me.name || me.email || "admin" }), { expirationTtl: 365 * 24 * 3600 });
-				const removed = [];
-				if (deviceId) {
-					if (deviceOk(deviceId)) {
-						const dly = await read(kv, "dly:" + deviceId);
-						if (dly && dly.orderId === id) { await kv.delete("dly:" + deviceId); removed.push("dly:" + deviceId); }
-						const dev = await read(kv, "dev:" + deviceId);
-						if (dev && typeof dev === "object" && dev.orderId === id) {
-							// 保留 tokenHash 与 assignments 历史，只把占用释放掉
-							await kv.put("dev:" + deviceId, JSON.stringify({ ...dev, orderId: "", claimedAt: 0 }));
-							removed.push("dev:" + deviceId + ".orderId");
-						}
+		} else if (path === "mark-test") {
+			// 只打标记、不动任何业务数据；已付款/已交付的单也能标记，
+			// 之后要么归档，要么走「清理测试单」并留下审计快照。
+			if (body.isTest !== true && body.isTest !== false) return fail("请明确指定测试标记");
+			order.isTest = body.isTest;
+			order.isTestAt = body.isTest === true ? Date.now() : 0;
+			order.isTestBy = body.isTest === true ? (me.name || me.email || "admin") : "";
+			await save();
+		} else if (path === "delete-test") {
+			// 老接口：只允许删「从没付过款、没绑过设备」的单，保持原样。
+			if (order.status !== "pending" || order.paidAt) return fail("仅未付款且无付款记录的订单可删除；已付款测试单请用「清理测试单」", 409);
+			if (order.deviceId || order.deviceTokenHash || order.deliveredAt || order.expiresAt) return fail("已绑定或交付设备的订单禁止删除", 409);
+			if (order.isTest !== true || body.confirmOrderId !== id) return fail("只允许删除明确标记的测试订单，且须确认订单号", 409);
+			await kv.delete("ord:" + id);
+			// D1 侧也要清掉：下单时可能已经认领过设备，留着会变成孤儿占用
+			await forgetOrder(env, id).catch(() => null);
+			return json({ ok: true, notice: NOTICE });
+		} else if (path === "purge-test") {
+			// 清理已付款/已交付的测试单：先留审计快照，再按顺序收拾引用。
+			// 只清「订单」这一侧，不重置任何设备 token，也不动真实客户数据。
+			if (order.isTest !== true) return fail("只能清理明确标记为测试的订单", 409);
+			if (body.confirmOrderId !== id) return fail("请原样输入订单号确认", 409);
+			const at = Date.now();
+			const deviceId = typeof order.deviceId === "string" ? order.deviceId : "";
+			// 审计：整单快照留 1 年，事后能查清删了什么
+			await kv.put("del:" + id + ":" + at, JSON.stringify({ order, deviceId, at, by: me.name || me.email || "admin" }), { expirationTtl: 365 * 24 * 3600 });
+			const removed = [];
+			if (deviceId) {
+				if (deviceOk(deviceId)) {
+					const dly = await read(kv, "dly:" + deviceId);
+					if (dly && dly.orderId === id) { await kv.delete("dly:" + deviceId); removed.push("dly:" + deviceId); }
+					const dev = await read(kv, "dev:" + deviceId);
+					if (dev && typeof dev === "object" && dev.orderId === id) {
+						// 保留 tokenHash 与 assignments 历史，只把占用释放掉
+						await kv.put("dev:" + deviceId, JSON.stringify({ ...dev, orderId: "", claimedAt: 0 }));
+						removed.push("dev:" + deviceId + ".orderId");
 					}
 				}
-				// 定金：先取出凭证引用，再删记录和截图
-				const dep = await read(kv, "deposit:" + id);
-				if (dep) {
-					if (dep.receiptRef) {
-						const rkey = "deposit-receipt:" + dep.receiptRef;
-						if (await read(kv, rkey)) { await kv.delete(rkey); removed.push(rkey); }
-					}
-					await kv.delete("deposit:" + id);
-					removed.push("deposit:" + id);
+			}
+			// 定金：先取出凭证引用，再删记录和截图
+			const dep = await read(kv, "deposit:" + id);
+			if (dep) {
+				if (dep.receiptRef) {
+					const rkey = "deposit-receipt:" + dep.receiptRef;
+					if (await read(kv, rkey)) { await kv.delete(rkey); removed.push(rkey); }
 				}
-				await kv.delete("ord:" + id);
-				// D1 里也要把订单和占用一并清掉，否则那台机器会被永久判定为「已占用」
-				await forgetOrder(env, id).catch(() => null);
-				return json({ ok: true, id, deviceId, removed, auditKey: "del:" + id + ":" + at, notice: NOTICE });
-			} else if (path === "paid") {
+				await kv.delete("deposit:" + id);
+				removed.push("deposit:" + id);
+			}
+			await kv.delete("ord:" + id);
+			// D1 里也要把订单和占用一并清掉，否则那台机器会被永久判定为「已占用」
+			await forgetOrder(env, id).catch(() => null);
+			return json({ ok: true, id, deviceId, removed, auditKey: "del:" + id + ":" + at, notice: NOTICE });
+		} else if (path === "paid") {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
+			// 变更前的状态：滞留释放的兼容标记只在「未付 → 已付」时清，
+			// 重复点「确认到账」不能把一张真正到期释放的单复活。
+			const priorStatus = order.status;
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
-			// 整单确认到账后，把已确认的定金标成「已抵扣」（只记账，不动金额）；`n			// 没定金、定金还没确认、已退还都不影响这次确认。
+			// 整单确认到账后，把已确认的定金标成「已抵扣」（只记账，不动金额）；
+			// 没定金、定金还没确认、已退还都不影响这次确认。
 			if (body.status === "paid") {
+				// P0-1：未付款超时被滞留释放过的单，客户现在真的付款了——清掉当时留下的
+				// releasedAt 兼容标记（holdReleasedAt 保留作历史）。
+				// 不清的话这单会被交付闸门 / 到期释放 / 续期一起当成「已终结」：
+				// 客户付了钱却永远拿不到机器。只在「未付 → 已付」且没有任何真正终态标记时清，
+				// 避免重复点确认把一张到期回收的单改活。
+				if (priorStatus !== "paid" && order.holdReleasedAt && !order.credentialsRevokedAt && !order.refundedAt && !order.finishedAt) {
+					order.releasedAt = 0;
+					order.holdReleaseClearedAt = Date.now();
+					await save();
+				}
+				// P1-C：无论后面能不能分到机器，D1 订单行都要先标成 paid。
+				// preflight / drift 都靠 status='paid' 找「已到账却没机器」的单，不回写等于把
+				// 最要紧的一类问题藏起来（下单没货时 D1 行是 reserved，永远查不到）。
+				// 失败不阻塞到账结论，交给每日对账。
+				await markOrderPaid(env, order.id, { createdAt: order.createdAt }).catch(() => null);
 				try { await applyDeposit(kv, order, { actor: me.name || me.email || "admin" }); } catch { /* 记账失败不影响到账 */ }
 				// 预定单的优惠码在下单时故意没核销（等真正成交）；到账这里补一次，并且只核一次。
 				// 不补的话，一次性优惠码可以被无限次用在预定单上（库存紧时新单全是预定单）。
@@ -1019,6 +1080,21 @@ export async function handleRentAdmin(request, env) {
 							notice: NOTICE,
 						});
 					}
+					// P1-B：已到账但「下单时预绑定的设备」准备失败，必须和自动分配失败一样主动告警。
+					// 只返回 manualActionRequired 的话，页面一关就没人记得这单收了钱却发不出凭据。
+					try {
+						await dispatchAlert(env, "P1", "[分配失败] 订单 " + order.id + " 已到账但预绑定设备准备失败：" + finished.reason, [
+							"确认到账成功，但下单时预绑定的设备没能完成交付准备：" + finished.reason,
+							"订单：" + order.id,
+							"设备：" + (order.deviceId || "（无）"),
+							"客户：" + (order.name || "") + "　" + (order.planName || ""),
+							"金额：¥" + Number(order.amount || 0).toLocaleString("zh-CN"),
+							"",
+							"到 /rent/admin/ 核对设备归属与 token 后人工处理。",
+						]);
+					} catch {
+						// 告警失败不影响「已记录到账」这个结论
+					}
 					return json({
 						ok: true, order: safeOrder(order), autoDelivered: true, deliveryStarted: false,
 						deviceId: order.deviceId, manualActionRequired: true,
@@ -1043,21 +1119,21 @@ export async function handleRentAdmin(request, env) {
 					});
 				}
 				// 自动分配失败 → 主动告警：这单已经收钱却没机器，页面关掉就没人记得了。
-			// 常见原因：没有 deployment_status='ready' 的空闲机器（待验收的设备不会自动分配）。
-			try {
-				await dispatchAlert(env, "P1", "[分配失败] 订单 " + order.id + " 已到账但没有机器", [
-					"确认到账成功，但自动分配没有成功：" + assigned.reason,
-					"订单：" + order.id,
-					"客户：" + (order.name || "") + "　" + (order.planName || ""),
-					"金额：¥" + Number(order.amount || 0).toLocaleString("zh-CN"),
-					"",
-					"要先确认有没有「已验收就绪」的空闲机器；后台设备卡片可以改部署状态。",
-					"到 /rent/admin/ 处理。",
-				]);
-			} catch {
-				// 告警失败不影响「已记录到账」这个结论
-			}
-			return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
+				// 常见原因：没有 deployment_status='ready' 的空闲机器（待验收的设备不会自动分配）。
+				try {
+					await dispatchAlert(env, "P1", "[分配失败] 订单 " + order.id + " 已到账但没有机器", [
+						"确认到账成功，但自动分配没有成功：" + assigned.reason,
+						"订单：" + order.id,
+						"客户：" + (order.name || "") + "　" + (order.planName || ""),
+						"金额：¥" + Number(order.amount || 0).toLocaleString("zh-CN"),
+						"",
+						"要先确认有没有「已验收就绪」的空闲机器；后台设备卡片可以改部署状态。",
+						"到 /rent/admin/ 处理。",
+					]);
+				} catch {
+					// 告警失败不影响「已记录到账」这个结论
+				}
+				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
 			}
 		} else if (path === "bind") {
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
@@ -1078,6 +1154,11 @@ export async function handleRentAdmin(request, env) {
 		} else if (path === "renew") {
 			const { months, requestId } = body;
 			if (!Number.isInteger(months) || months < 1 || months > 36 || typeof requestId !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(requestId)) return fail("续期需要 1–36 整月和唯一 requestId");
+			// 到期释放 / 客户退租之后订单已经终结：这单的设备早就回池子（甚至租给别人了），
+			// 再续期只会让 KV 的 expiresAt 变长，D1 和设备都不会认——客户付了钱拿不到机器。
+			// 必须在这里直接 409 说清原因，而不是先收了续期费再让他发现没机器。
+			if (order.releasedAt) return fail("这单已经到期释放，设备已回池，不能续期；请重新下单", 409);
+			if (order.finishedAt) return fail("这单已经退租结束，不能续期；请重新下单", 409);
 			if (order.status !== "paid" || !order.deviceId || !order.deviceTokenHash || !Number.isFinite(order.expiresAt) || order.expiresAt <= 0 || !Number.isFinite(order.deliveredAt)) return fail("仅已付款且已交付的订单可续期", 409);
 			if (order.renewals !== undefined && (!Array.isArray(order.renewals) || order.renewals.length > 100)) return fail("续期记录无效", 409);
 			const renewals = order.renewals || [], previous = renewals.find((r) => r.id === requestId);
