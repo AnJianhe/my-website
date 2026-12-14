@@ -64,7 +64,8 @@ export const QUEUE_STALE_MS = 7 * 24 * 3600 * 1000;
  * @returns {{ok:boolean, checked:number, pruned:number, removed:string[]}}
  */
 export async function pruneQueue(env, { kv = env.KV || env.STATS, now = Date.now(), maxAgeMs = QUEUE_STALE_MS } = {}) {
-	if (!hasDb(env)) return { ok: false, checked: 0, pruned: 0, removed: [] };
+	// 未绑定 KV 时无法核对订单状态，绝不能把「无法读取」当成「订单不存在」清空队列。
+	if (!hasDb(env) || !kv || typeof kv.get !== "function") return { ok: false, checked: 0, pruned: 0, removed: [] };
 	const queue = await readQueue(env);
 	if (!queue) return { ok: false, checked: 0, pruned: 0, removed: [] };
 	let pruned = 0;
