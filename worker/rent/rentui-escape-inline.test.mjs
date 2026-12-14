@@ -45,7 +45,7 @@ test("所有含动态值的 innerHTML 拼接都经过 escape()", () => {
 	const statements = [...SCRIPT.matchAll(/\.innerHTML\s*=\s*([\s\S]*?);/g)].map((m) => m[1]);
 	const markers = ["fmtBeijing(", "d.", "expireText", "freeAt", "depositAmt", "fullAmt", "stages[", "compensationDays"];
 	const dynamic = statements.filter((rhs) => rhs.trim() !== '""' && markers.some((m) => rhs.includes(m)));
-	assert.ok(dynamic.length >= 2, "至少应扫描到备份密码和下单结果两处动态 innerHTML");
+	assert.ok(dynamic.length >= 1, "至少应扫描到下单结果这一处动态 innerHTML");
 	for (const rhs of dynamic) {
 		assert.match(rhs, /escape\(/, "innerHTML 动态拼接必须经过 escape()：" + rhs.slice(0, 60));
 	}
@@ -73,7 +73,7 @@ test("下单结果的 qrArea 内联 HTML 也包了 escape()", () => {
 
 test("自助服务面板用 createElement/textContent 组装，不拼 innerHTML", () => {
 	const start = SCRIPT.indexOf("function renderService");
-	const end = SCRIPT.indexOf("function renderBackup", start);
+	const end = SCRIPT.indexOf("// 到期提醒邮件里的链接", start);
 	assert.ok(start >= 0 && end > start);
 	const service = SCRIPT.slice(start, end);
 	assert.doesNotMatch(service, /innerHTML/);

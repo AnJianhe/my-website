@@ -222,7 +222,6 @@ const rateText = RATE.toFixed(2);
                     <div id="lkInfo" class="result-info"></div>
                     <div id="lkProgress" class="result-progress"></div>
                     <div id="lkCredential" class="hidden credential"></div>
-                    <div id="lkBackup" class="hidden"></div>
                     <div id="lkService" class="hidden mt-3"></div>
 
                     <p class="warn">付款截图提交后需人工核账，不代表到账或锁位；如已付款请勿重复付款，遇到问题请联系客服。</p>
@@ -2439,168 +2438,6 @@ const rateText = RATE.toFixed(2);
                 });
             }
 
-            /** 数据备份：仅已付款订单可见。密码只显示一次，服务端只存哈希。 */
-            var backupState = { orderNo: "", password: "" };
-            function renderBackup(d) {
-                var box = document.getElementById("lkBackup");
-                if (!box) return;
-                if (!d.paid) { box.classList.add("hidden"); return; }
-                box.classList.remove("hidden");
-                box.innerHTML = '<p class="text-sm font-semibold text-90 mb-2">离租前数据备份 · ¥19</p>'
-                    + '<p class="text-xs text-75 leading-relaxed mb-3">到期不续费的话，机器会在下一次交付前清理后交给下一位客户。'
-                    + '花 ¥19 可以把你的项目文件、<code>~/.claude</code>、配置打包加密，存 7 天给你下载。</p>'
-                    + '<p class="text-xs text-amber-600 leading-relaxed mb-3">备份文件用你自己的密码加密，'
-                    + '<b>我们也打不开、也不需要你的密码</b>。密码只在生成时显示一次，忘了就永远解不开，'
-                    + '请立刻存进密码管理器。</p>'
-                    + '<p class="text-xs text-75 leading-relaxed mb-3">一个订单只能生成一次备份；'
-                    + '如果之前已经生成过，重复点击不会覆盖旧备份，需要重新备份请联系客服处理。</p>'
-                    + '<button type="button" id="backupCreate" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">生成备份密码</button>'
-                    + '<span id="backupMsg" class="text-sm ml-2"></span>'
-                    + '<div id="backupResult" class="mt-3"></div>';
-
-                var btn = document.getElementById("backupCreate");
-                if (btn) btn.addEventListener("click", function () { createBackupOrder(d.orderNo); });
-            }
-
-            function createBackupOrder(orderNo) {
-                var msg = document.getElementById("backupMsg");
-                var out = document.getElementById("backupResult");
-                var setMsg = function (text, cls) {
-                    if (msg) { msg.textContent = text; msg.className = "text-sm ml-2 " + (cls || "text-75"); }
-                };
-                setMsg("创建中…");
-                rentFetch("/rent/api/backup/create", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ orderId: orderNo, ticket: lkTicket }),
-                })
-                    // 保留 HTTP 状态码：后端对已有备份返回 409（且不会覆盖），
-                    // 但它自带的提示写的是「重新备份会覆盖上一次」，与真实行为矛盾，这里按状态码改写文案。
-                    .then(function (r) {
-                        return r.json().then(function (d) {
-                            d = d && typeof d === "object" ? d : {};
-                            d.__status = r.status;
-                            return d;
-                        });
-                    })
-                    .then(function (d) {
-                        if (!d || !d.ok) {
-                            var text = (d && d.error) || "创建失败";
-                            if (d && d.__status === 409) {
-                                text = "这个订单已经有备份了，不会覆盖也不会重新生成；如需重新备份，请等原备份过期（7 天）或联系客服处理。";
-                            }
-                            setMsg(text, "text-amber-600");
-                            return;
-                        }
-                        backupState = { orderNo: orderNo, password: d.password };
-                        setMsg("");
-                        var expire = new Date(Number(d.expiresAt));
-                        var expireText = expire.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
-                        out.innerHTML = '<div class="rounded-lg border-2 border-amber-400 p-3 bg-amber-50/40 dark:bg-amber-900/10">'
-                            + '<p class="text-xs font-bold text-amber-600 mb-1">备份密码（只显示这一次，请立刻存好）</p>'
-                            + '<p class="font-mono text-lg font-bold text-90 tracking-wider select-all">' + escape(d.password) + '</p>'
-                            + '<p class="text-xs text-amber-600 mt-2 leading-relaxed">忘了密码，备份文件就永远解不开，我们也无法帮你恢复。请现在复制到密码管理器。</p>'
-                            + '</div>'
-                            + '<p class="text-xs text-75 mt-2">备份在 ' + escape(expireText) + ' 自动删除。</p>'
-                            + '<p class="text-xs text-75 mt-1">密码只用于加密和解压，客服不需要它，也不会向你索取。'
-                            + '打包上传由机器上的脚本完成，上传完成后点下面的按钮下载。</p>'
-                            + '<div class="mt-2 flex flex-wrap gap-2">'
-                            + '<button type="button" id="backupDownload" class="btn-regular px-4 py-2 rounded-lg text-90 font-semibold">下载备份</button>'
-                            + '<button type="button" id="backupCopy" class="btn-regular px-4 py-2 rounded-lg text-90">复制密码</button>'
-                            + '</div>';
-                        var dl = document.getElementById("backupDownload");
-                        if (dl) dl.addEventListener("click", function () { downloadBackup(orderNo, d.password, dl); });
-                        var cp = document.getElementById("backupCopy");
-                        if (cp) cp.addEventListener("click", function () {
-                            try {
-                                navigator.clipboard.writeText(d.password);
-                                cp.textContent = "已复制";
-                            } catch (e) {
-                                cp.textContent = "请手动选中复制";
-                            }
-                        });
-                    })
-                    .catch(function () { setMsg("创建失败，请稍后重试", "text-amber-600"); });
-            }
-
-            /**
-             * 下载备份：以前直接 window.location.href 跳转，没上传完成时后端返回 409 JSON，
-             * 整页被导航成一段裸 JSON，只显示一次的备份密码也跟着丢了。
-             * 现在先查 /rent/api/backup/status 判断状态，再用 fetch → blob → 临时 <a download> 触发下载，
-             * 后端返回的 JSON 错误只渲染成页面内提示，不离开当前页。
-             * 注意：后端 /backup/status 与 /backup/download 目前只支持 GET + 查询参数里的密码，
-             * 所以密码仍在 URL（同源 HTTPS、cache-control: no-store）；等后端支持 POST 或一次性下载 token 再改。
-             */
-            function downloadBackup(orderNo, password, btn) {
-                var msg = document.getElementById("backupMsg");
-                var setMsg = function (text, cls) {
-                    if (msg) { msg.textContent = text; msg.className = "text-sm ml-2 " + (cls || "text-75"); }
-                };
-                var restore = function () {
-                    if (btn) { btn.disabled = false; btn.textContent = "下载备份"; }
-                };
-                var fail = function (text) {
-                    setMsg(text, "text-amber-600");
-                    restore();
-                };
-                var statusText = function (s) {
-                    if (s === "stored") return "已上传完成";
-                    if (s === "uploading") return "正在上传";
-                    if (s === "created") return "还没开始上传";
-                    if (s === "failed") return "上传失败";
-                    return s || "未知";
-                };
-                var statusUrl = "/rent/api/backup/status?no=" + encodeURIComponent(orderNo)
-                    + "&pass=" + encodeURIComponent(password);
-                var downloadUrl = "/rent/api/backup/download?no=" + encodeURIComponent(orderNo)
-                    + "&pass=" + encodeURIComponent(password);
-                if (btn) { btn.disabled = true; btn.textContent = "准备下载…"; }
-                setMsg("先检查备份状态…");
-                rentFetch(statusUrl)
-                    .then(function (r) { return r.json(); })
-                    .then(function (d) {
-                        if (!d || !d.ok) {
-                            fail((d && d.error) || "查不到备份记录，请确认密码后重试");
-                            return;
-                        }
-                        if (d.status !== "stored") {
-                            fail("备份还没上传完成（状态：" + statusText(d.status) + "），请等打包上传完成后再下载。");
-                            return;
-                        }
-                        setMsg("开始下载…");
-                        // 备份上限 10 GB，给足超时；真失败时仍走下面的页面内提示。
-                        return rentFetch(downloadUrl, {}, 600000).then(function (r) {
-                            if (!r.ok) {
-                                return r.json().then(function (e) {
-                                    fail((e && e.error) || "下载失败，请稍后重试");
-                                }, function () {
-                                    fail("下载失败（HTTP " + r.status + "），请稍后重试");
-                                });
-                            }
-                            return r.blob().then(function (blob) {
-                                var name = "backup-" + orderNo + ".tgz.enc";
-                                var disposition = r.headers && r.headers.get ? r.headers.get("content-disposition") || "" : "";
-                                var match = /filename="([^"]+)"/.exec(disposition);
-                                if (match && match[1]) name = match[1];
-                                var url = URL.createObjectURL(blob);
-                                var a = document.createElement("a");
-                                a.href = url;
-                                a.download = name;
-                                a.style.display = "none";
-                                document.body.appendChild(a);
-                                a.click();
-                                setTimeout(function () {
-                                    try { document.body.removeChild(a); } catch (e) {}
-                                    URL.revokeObjectURL(url);
-                                }, 0);
-                                setMsg("已开始下载，解压需要刚才显示的密码。", "text-(--primary)");
-                                restore();
-                            });
-                        });
-                    })
-                    .catch(function () { fail("下载失败，请检查网络后重试"); });
-            }
-
             // 到期提醒邮件里的链接形如 /rent/?renew=<订单号>，打开就自动查这一单
             (function () {
                 var renewNo = new URLSearchParams(location.search).get("renew");
@@ -2791,7 +2628,6 @@ const rateText = RATE.toFixed(2);
                             lkMsg(closed ? "这笔订单" + closed + "。" : d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
                             renderProgress(d);
                             renderCredential(d);
-                            renderBackup(d);
                             renderService();
                             document.getElementById("lookupResult").scrollIntoView({ behavior: "smooth", block: "center" });
                         })

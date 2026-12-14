@@ -142,36 +142,6 @@ test("邮箱找回只发信不返数据：接口不回订单号，非法邮箱�
 	}
 });
 
-// ---------- 备份服务降级 ----------
-
-test("备份创建：没有邮箱票据一律 401，不签发凭据", async () => {
-	const order = { ...BASE_ORDER, id: "0123456789abcdef", email: "test@example.com", status: "paid" };
-	const env = { KV: mockKv([["ord:" + order.id, JSON.stringify(order)]]) };
-	for (const body of [{ orderId: order.id }, { orderId: order.id, ticket: "ab".repeat(16) }]) {
-		const res = await post(env, "/backup/create", body);
-		assert.equal(res.status, 401);
-		const data = await res.json();
-		assert.equal(data.ok, false);
-		assert.equal(data.password, undefined);
-		assert.equal(data.downloadToken, undefined);
-	}
-});
-
-test("备份创建：票据有效但没绑定 R2 时返回 503，不抛错", async () => {
-	const order = { ...BASE_ORDER, id: "0123456789abcdef", email: "test@example.com", status: "paid" };
-	const ticket = "ab".repeat(16);
-	const sha = async (text) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map((v) => v.toString(16).padStart(2, "0")).join("");
-	const env = { KV: mockKv([
-		["ord:" + order.id, JSON.stringify(order)],
-		["tkt-v2:" + order.id, JSON.stringify({ hash: await sha(ticket), emailHash: await sha(order.email), exp: Date.now() + 600000 })],
-	]) };
-	const res = await post(env, "/backup/create", { orderId: order.id, ticket });
-	assert.equal(res.status, 503);
-	const data = await res.json();
-	assert.equal(data.ok, false);
-	assert.match(data.error, /暂未开通|联系客服/);
-});
-
 // ---------- 异常识别规则 ----------
 
 test("挖矿进程直接判定 P0", () => {

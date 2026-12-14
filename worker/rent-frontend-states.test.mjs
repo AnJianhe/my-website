@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 // 前端这几处都是「看着正常、点下去没反应」的类型，用源码断言守住：
-// 退款终态不能再付款 / 续费要真的填套餐 / 备份要带票据 / 查看订单要拿到交付字段。
+// 退款终态不能再付款 / 续费要真的填套餐 / 查看订单要拿到交付字段。
 const admin = readFileSync(new URL("../src/pages/rent/admin.astro", import.meta.url), "utf8");
 const rent = readFileSync(new URL("../src/pages/rent.astro", import.meta.url), "utf8");
 
@@ -30,10 +30,6 @@ test("客户页：续费按 plan 字段填回平台/档位/月数，不再靠中
 	assert.match(rent, /platEl\.value = platform/);
 	assert.match(rent, /monEl\.value = String\(months\)/);
 	assert.doesNotMatch(rent, /plan\.indexOf\("只租机器"\)/, "旧的错误字符串匹配必须消失");
-});
-
-test("客户页：创建备份要带上邮箱验证票据", () => {
-	assert.match(rent, /body: JSON\.stringify\(\{ orderId: orderNo, ticket: lkTicket \}\)/);
 });
 
 test("客户页：定金与全款截图是两个独立入口，付了定金不会落到全款槽", () => {

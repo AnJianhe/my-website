@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleRentApi } from "./index.js";
 
-// 付款截图只接受「邮箱验证过的票据」，订单号+邮箱不再是凭据；备份凭据签发仍然关闭。
+// 付款截图只接受「邮箱验证过的票据」，订单号+邮箱不再是凭据。
 function memoryKv(seed = {}) {
 	const data = new Map(Object.entries(seed));
 	return {
@@ -45,16 +45,6 @@ test("付款截图：伪造票据被拒绝且不写定金台账", async () => {
 	const res = await post("/receipt", { orderNo: ORDER, stage: "deposit", ticket: "ab".repeat(16), dataUrl: "data:image/png;base64,YQ==" }, { KV: kv });
 	assert.equal(res.status, 401);
 	assert.equal(kv.data.has("deposit:" + ORDER), false);
-});
-
-test("备份凭据签发要邮箱票据：没有票据时直接拒绝且不签发下载凭据", async () => {
-	const kv = memoryKv({ ["ord:" + ORDER]: JSON.stringify({ id: ORDER, status: "paid", amount: 1460, email: "buyer@example.test" }) });
-	const res = await post("/backup/create", { orderId: ORDER }, { KV: kv });
-	assert.equal(res.status, 401);
-	const result = await res.json();
-	assert.equal(result.ok, false);
-	assert.equal(result.downloadToken, undefined);
-	assert.equal(result.password, undefined);
 });
 
 const sha = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].map(x => x.toString(16).padStart(2, "0")).join("");
