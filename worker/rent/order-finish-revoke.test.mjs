@@ -68,3 +68,27 @@ test("重复点「我用完了」不会覆盖第一次的 credentialsRevokedAt",
 	assert.equal(second.duplicate, true);
 	assert.equal(JSON.parse(kv.data.get("ord:" + ORDER)).credentialsRevokedAt, first, "幂等返回不能改写作废时间");
 });
+
+test("退租时设备正常：订单与设备都挂上换新凭据待办；设备已换绑：不挂新机器、订单标记跳过", async (t) => {
+	t.mock.method(console, "log", () => {});
+	// 正常：设备还属于这一单
+	const kv1 = makeKv({ deviceId: "mac601" });
+	kv1.data.set("dev:mac601", JSON.stringify({ tokenHash: "h", orderId: ORDER, assignments: [{ orderId: ORDER, at: 1 }] }));
+	await finish(kv1);
+	const o1 = JSON.parse(kv1.data.get("ord:" + ORDER));
+	const d1 = JSON.parse(kv1.data.get("dev:mac601"));
+	assert.equal(o1.uuRotatePending, true, "订单要留轮换待办");
+	assert.equal(d1.uuRotatePending?.orderId, ORDER, "设备要挂轮换待办，代理心跳才会换新码");
+	assert.equal(d1.orderId, "", "释放后设备应回到空闲");
+
+	// 已换绑：设备已经挂到别的订单（下一位租客）
+	const kv2 = makeKv({ deviceId: "mac601" });
+	kv2.data.set("dev:mac601", JSON.stringify({ tokenHash: "h", orderId: "ffffffffffffffff" }));
+	await finish(kv2);
+	const o2 = JSON.parse(kv2.data.get("ord:" + ORDER));
+	const d2 = JSON.parse(kv2.data.get("dev:mac601"));
+	assert.equal(o2.uuRotatePending, false, "不能把旧单待办永远挂在订单上");
+	assert.ok(o2.uuRotateSkippedAt > 0, "跳过了要留痕，后台/导出能看出来");
+	assert.equal(d2.uuRotatePending, undefined, "绝不能把旧单轮换待办挂到新租客机器上");
+	assert.equal(d2.orderId, "ffffffffffffffff", "不能动新租客的设备归属");
+});

@@ -27,6 +27,8 @@ const FUNNEL_MAX_KEYS = 600;
 const FUNNEL_NOTICE = "KV 最终一致，写入非原子；同 IP 同步骤 60 秒内去重，数字是近似值，不是精确报表。submit 是前端上报的事件，实际订单数以订单表（ord:）为准。";
 const idOk = (id) => typeof id === "string" && /^[a-f0-9]{16}$/.test(id);
 const deviceOk = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{6,64}$/.test(id);
+const isTerminalOrder = (o) => ["refunded", "cancelled"].includes(o.status) || !!(o.refundedAt || o.finishedAt || o.credentialsRevokedAt) || !!(o.releasedAt && !(o.holdReleasedAt && o.releasedAt === o.holdReleasedAt && !o.holdReleaseClearedAt));
+const noBalanceDue = (o) => ["paid", "refunded", "cancelled"].includes(o.status);
 const safeOrder = (order) => { const { deviceTokenHash, ip, ...rest } = order; return rest; };
 // Device reports arrive every five minutes; allow three intervals for delayed KV writes.
 const DEVICE_ONLINE_MS = 15 * 60 * 1000;
@@ -259,6 +261,7 @@ async function completePreboundAssignment(env, kv, order) {
 	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
 	const device = await read(kv, "dev:" + deviceId);
 	if (!device || typeof device !== "object" || !device.tokenHash) return { ok: false, reason: ASSIGN_REASONS.device_without_token };
+	if (device.uuRotatePending) return { ok: false, reason: "设备轮换待完成，不能交付" };
 	// 这台机器在 KV 里可能已经属于别的订单（人工 bind 只写 KV、D1 不知情时就会出现）。
 	// 直接接管会把别人的租客顶掉，必须拒绝。
 	if (typeof device.orderId === "string" && device.orderId && device.orderId !== order.id) {
@@ -331,6 +334,16 @@ async function autoAssignAfterPayment(env, kv, order) {
 		await releaseDevice(env, order.id).catch(() => null);
 		return { ok: false, reason: ASSIGN_REASONS.device_without_token };
 	}
+	// 换新凭据待办没完成前不能把设备分给下一单：旧待办可能让代理在新租客拿到码之后又 reset-code，
+	// 把新验证码刷掉。设备归属冲突同理，交给人工核对，不能覆盖。
+	if (device.uuRotatePending) {
+		await releaseDevice(env, order.id).catch(() => null);
+		return { ok: false, reason: "设备还有换新凭据待办，暂不能分配" };
+	}
+	if (device.orderId && device.orderId !== order.id) {
+		await releaseDevice(env, order.id).catch(() => null);
+		return { ok: false, reason: "设备归属冲突，暂不能分配" };
+	}
 	try {
 		order.deviceId = deviceId;
 		order.deviceTokenHash = device.tokenHash;
@@ -387,7 +400,7 @@ export async function handleRentAdmin(request, env) {
 				try { rec = await readDeposit(kv, o.id); } catch { rec = null; }
 				const confirmed = rec && (rec.status === "confirmed" || rec.status === "applied") ? Number(rec.amount) || 0 : 0;
 				o.depositConfirmed = confirmed;
-				o.balanceDue = Math.max(0, Number(o.amount || 0) - confirmed);
+				o.balanceDue = noBalanceDue(o) ? 0 : Math.max(0, Number(o.amount || 0) - confirmed);
 			}));
 			return json({ ok: true, orders, notice: NOTICE });
 		}
@@ -476,6 +489,7 @@ export async function handleRentAdmin(request, env) {
 		if (path === "deposit-refund") {
 			// 定金退还（只记账，不转账）：客户不租了、定金已确认收到时用。
 			if (!idOk(body?.id)) return fail("订单号格式不对");
+			if (body.confirmOrderId !== body.id || typeof body.reference !== "string" || !body.reference.trim()) return fail("请确认订单号并填写退款备注", 409);
 			const order = await read(kv, "ord:" + body.id);
 			if (!order || order.id !== body.id) return fail("订单不存在", 404);
 			try {
@@ -599,12 +613,14 @@ export async function handleRentAdmin(request, env) {
 			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
 			if (target.isTest === true) return fail("测试单不参与交付绑定", 409);
 			if (target.status !== "paid") return fail("订单还没确认到账", 409);
+			if (isTerminalOrder(target)) return fail("订单已经终结，不能绑定设备", 409);
 			if (target.deviceId) return fail("这单已经绑定过设备了", 409);
 			const inventory = await read(kv, "rent:inventory:" + deviceId);
 			if (inventory?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
 			const device = await read(kv, "dev:" + deviceId);
 			if (!device || typeof device !== "object" || !device.tokenHash) return fail("这台设备还没有 token，请先下发 token", 409);
 			if (device.orderId) return fail("这台设备已经挂着别的订单，请人工核对", 409);
+			if (device.uuRotatePending) return fail("这台设备还有换新凭据待办，请等代理确认轮换完成后再绑定", 409);
 			const months = Number(target.months);
 			if (!Number.isInteger(months) || months < 1 || months > 36) return fail("订单租期无效，无法计算到期时间", 409);
 			const now = Date.now();
@@ -886,14 +902,26 @@ export async function handleRentAdmin(request, env) {
 				// 设备记录只读改写：保留 tokenHash / assignments / metrics / agentVersion 等原字段
 				// （参考 device-token 分支的注释）；已经挂到别的订单时 withRotatePending 返回 null，
 				// 不把旧单的轮换待办挂到新租客的机器上。
+				let rotateSkipped = false;
 				if (drec && drec.orderId === order.id) {
 					const base = { ...drec, orderId: "", releasedAt: refundAt };
 					const next = rotate ? withRotatePending(base, rotate) : base;
 					if (next) await kv.put(dkey, JSON.stringify(next));
+					else rotateSkipped = true;
 				} else if (drec && !drec.orderId && rotate) {
 					// 设备已经空闲（例如释放步骤之前成功过）：只补挂轮换待办，不碰其它字段。
 					const next = withRotatePending(drec, rotate);
 					if (next) await kv.put(dkey, JSON.stringify(next));
+					else rotateSkipped = true;
+				} else if (rotate) {
+					rotateSkipped = true;
+				}
+				// 设备已换绑到别的订单（不能把旧单待办挂到新租客机器上）时，订单上的
+				// uuRotatePending 不能永远挂着：清掉并留痕，后台/导出能看出「已跳过」。
+				if (rotateSkipped) {
+					order.uuRotatePending = false;
+					order.uuRotateSkippedAt = refundAt;
+					await save();
 				}
 				// 没走完的交付待办也清掉，别让机器卡在 pending 状态挡住下一位租客
 				try {
@@ -960,12 +988,13 @@ export async function handleRentAdmin(request, env) {
 				finishedBy: order.finishedBy || "",
 				// 定金与尾款（已确认定金从应付里扣掉；已到账的尾款为 0）
 				depositConfirmed: exportDepositConfirmed,
-				balanceDue: order.status === "paid" ? 0 : Math.max(0, Number(order.amount || 0) - exportDepositConfirmed),
+				balanceDue: noBalanceDue(order) ? 0 : Math.max(0, Number(order.amount || 0) - exportDepositConfirmed),
 				exportedAt: Date.now(),
 			};
 			return json({ ok: true, data: payload, notice: NOTICE });
 		} else if (path === "anonymize") {
 			// 个人信息删除：抹掉能识别到个人的字段，保留金额与时间用于对账报税
+			if (me.role !== "admin") return fail("只有 admin 能抹除个人信息", 403);
 			if (body.confirmOrderId !== id) return fail("请确认订单号后再抹除", 409);
 			order.name = "已匿名的客户";
 			order.contact = "";
@@ -1051,7 +1080,11 @@ export async function handleRentAdmin(request, env) {
 			if (body.status !== "pending" && body.status !== "paid") return fail("支付状态无效");
 			// 变更前的状态：滞留释放的兼容标记只在「未付 → 已付」时清，
 			// 重复点「确认到账」不能把一张真正到期释放的单复活。
-			const priorStatus = order.status;
+			if (isTerminalOrder(order)) return fail("订单已经终结，不能更改到账状态", 409);
+			if (body.status === "paid" && order.holdReleasedAt && order.releasedAt === order.holdReleasedAt && !order.holdReleaseClearedAt) {
+				order.releasedAt = 0;
+				order.holdReleaseClearedAt = Date.now();
+			}
 			order.status = body.status; if (body.status === "paid") order.paidAt = order.paidAt || Date.now(); await save();
 			// 整单确认到账后，把已确认的定金标成「已抵扣」（只记账，不动金额）；
 			// 没定金、定金还没确认、已退还都不影响这次确认。
@@ -1061,11 +1094,7 @@ export async function handleRentAdmin(request, env) {
 				// 不清的话这单会被交付闸门 / 到期释放 / 续期一起当成「已终结」：
 				// 客户付了钱却永远拿不到机器。只在「未付 → 已付」且没有任何真正终态标记时清，
 				// 避免重复点确认把一张到期回收的单改活。
-				if (priorStatus !== "paid" && order.holdReleasedAt && !order.credentialsRevokedAt && !order.refundedAt && !order.finishedAt) {
-					order.releasedAt = 0;
-					order.holdReleaseClearedAt = Date.now();
-					await save();
-				}
+
 				// P1-C：无论后面能不能分到机器，D1 订单行都要先标成 paid。
 				// preflight / drift 都靠 status='paid' 找「已到账却没机器」的单，不回写等于把
 				// 最要紧的一类问题藏起来（下单没货时 D1 行是 reserved，永远查不到）。
@@ -1172,6 +1201,7 @@ export async function handleRentAdmin(request, env) {
 				return json({ ok: true, order: safeOrder(order), autoDelivered: false, deliveryStarted: false, manualActionRequired: true, message: "已记录到账，但没能自动分配设备（" + assigned.reason + "），请人工处理。", notice: NOTICE });
 			}
 		} else if (path === "bind") {
+			if (isTerminalOrder(order)) return fail("订单已经终结，不能绑定设备", 409);
 			const deviceId = body.deviceId, deliveredAt = instant(body.deliveredAt);
 			if (!deviceOk(deviceId) || deliveredAt === null || deliveredAt > Date.now()) return fail("设备号或交付时间无效，交付时间需带时区且不在未来");
 			const months = order.plan === "custom" ? body.months : order.months;

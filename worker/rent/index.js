@@ -305,9 +305,15 @@ async function handle(request, env) {
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
 		const deliveryField = pendingDelivery ? { delivery: pendingDelivery } : {};
+		// D1 is authoritative where configured; an unknown owner fails closed.
+		let rotateOwnerSafe = !rec.orderId;
+		if (rotateOwnerSafe && env.RENT_DB) {
+			try { const owner = await env.RENT_DB.prepare("SELECT order_id FROM devices WHERE id = ?1").bind(deviceId).first(); rotateOwnerSafe = !!owner && !owner.order_id; }
+			catch { rotateOwnerSafe = false; }
+		}
 		// 换新凭据待办：到期 / 退租 / 退款后旧验证码要作废，心跳里只回「哪一单、为什么」，
 		// 代理自己调 assist reset-code 换新码，再 POST /device/rotate 确认。没有待办时不加这个字段。
-		const pendingRotate = rec.uuRotatePending && typeof rec.uuRotatePending === "object" ? rec.uuRotatePending : null;
+		const pendingRotate = rotateOwnerSafe && rec.uuRotatePending && typeof rec.uuRotatePending === "object" ? rec.uuRotatePending : null;
 		const rotateField = pendingRotate
 			? { rotate: { orderId: String(pendingRotate.orderId || ""), reason: String(pendingRotate.reason || "") } }
 			: {};
@@ -357,6 +363,11 @@ async function handle(request, env) {
 		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
 		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
 			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		if (rec.orderId) return json({ ok: false, error: "设备已有当前租客，不能确认旧轮换" }, 409);
+		if (env.RENT_DB) {
+			try { const owner = await env.RENT_DB.prepare("SELECT order_id FROM devices WHERE id = ?1").bind(deviceId).first(); if (!owner || owner.order_id) return json({ ok: false, error: "设备归属不明或已被占用" }, 409); }
+			catch { return json({ ok: false, error: "设备归属检查失败" }, 503); }
 		}
 		const now = Date.now();
 		const task = rec.uuRotatePending && typeof rec.uuRotatePending === "object" ? rec.uuRotatePending : null;
@@ -594,7 +605,7 @@ async function handle(request, env) {
 			try { depositRecord = await readDeposit(kv, o.id); } catch { depositRecord = null; }
 			const depositConfirmed = depositRecord && (depositRecord.status === "confirmed" || depositRecord.status === "applied")
 				? Number(depositRecord.amount) || 0 : 0;
-			const balanceDue = o.status === "paid" ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
+			const balanceDue = ["paid", "refunded", "cancelled"].includes(o.status) ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
 			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
@@ -858,6 +869,7 @@ async function handle(request, env) {
 			await putOrder(kv, order);
 			// D1 侧释放 + KV 设备记录放开（失败不阻塞，交给每日对账）
 			await releaseDevice(env, no).catch(() => null);
+			let rotateSkipped = false;
 			try {
 				const raw = await kv.get("dev:" + deviceId);
 				const rec = raw ? JSON.parse(raw) : null;
@@ -871,8 +883,17 @@ async function handle(request, env) {
 					const base = rec.orderId === no ? { ...rec, orderId: "", releasedAt: now, assignments } : rec;
 					const next = withRotatePending(base, rotate);
 					if (next) await kv.put("dev:" + deviceId, JSON.stringify(next));
+					else rotateSkipped = true;
+				} else {
+					rotateSkipped = true;
 				}
 			} catch { /* KV 失败不阻塞退租 */ }
+			// 设备已换绑时不能挂旧单待办：订单上的 uuRotatePending 不能永远挂着，清掉并留痕
+			if (rotateSkipped) {
+				order.uuRotatePending = false;
+				order.uuRotateSkippedAt = now;
+				await putOrder(kv, order).catch(() => null);
+			}
 			// 清掉这台机器上的交付待办（pending 会挡住下一位租客，done 留着只是脏数据）
 			try {
 				const dly = await kv.get("dly:" + deviceId);
