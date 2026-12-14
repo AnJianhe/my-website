@@ -190,6 +190,18 @@ curl() {
       fi
       printf '%s' "$line"
       ;;
+    */rent/api/device/rotate)
+      count=0
+      [[ -f "$MOCK_ROTATE_COUNT" ]] && count="$(cat "$MOCK_ROTATE_COUNT")"
+      count=$((count + 1))
+      printf '%s' "$count" > "$MOCK_ROTATE_COUNT"
+      line="$(sed -n "$count"p "$MOCK_ROTATE_FILE")"
+      if [[ "$line" == '__CURL_FAIL__' ]]; then
+        printf 'curl: (7) mock connection refused\n' >&2
+        exit 7
+      fi
+      printf '%s' "$line"
+      ;;
     *)
       printf '{"ok":false,"error":"unexpected url"}'
       ;;
@@ -239,6 +251,8 @@ function createSandbox(t) {
     resetResult: path.join(dir, 'reset-result.json'),
     resetResponses: path.join(dir, 'reset.responses'),
     resetCount: path.join(dir, 'reset.count'),
+    rotateResponses: path.join(dir, 'rotate.responses'),
+    rotateCount: path.join(dir, 'rotate.count'),
     jq: path.join(dir, 'jq.cjs'),
     uuyc: path.join(dir, 'uuyc-cli'),
     bashEnv: path.join(dir, 'bash-env.sh'),
@@ -253,6 +267,7 @@ function createSandbox(t) {
   fs.writeFileSync(files.reset, JSON.stringify({ code: 0, data: { code: CODE_SECRET } }));
   fs.writeFileSync(files.resetResult, JSON.stringify({ passed: true, items: RESET_ITEMS, reason: RESET_REASON_OK }));
   fs.writeFileSync(files.resetResponses, '{"ok":true}\n');
+  fs.writeFileSync(files.rotateResponses, '{"ok":true}\n');
   fs.writeFileSync(files.jq, FAKE_JQ);
   fs.writeFileSync(files.bashEnv, FAKE_BASH_ENV);
   fs.writeFileSync(files.handoverApplyJson, '{"passed":true,"mode":"apply","steps":{"reboot":{"ok":true,"skipped":false,"initiated":true}},"reason":"收尾完成"}\n');
@@ -280,6 +295,8 @@ function baseEnv(ctx, overrides) {
     MOCK_DELIVERY_COUNT: toPosix(ctx.files.deliveryCount),
     MOCK_RESET_FILE: toPosix(ctx.files.resetResponses),
     MOCK_RESET_COUNT: toPosix(ctx.files.resetCount),
+    MOCK_ROTATE_FILE: toPosix(ctx.files.rotateResponses),
+    MOCK_ROTATE_COUNT: toPosix(ctx.files.rotateCount),
     MOCK_RESET_JSON_FILE: toPosix(ctx.files.resetResult),
     MOCK_CALLS: toPosix(ctx.files.calls),
     ORDER_LOG: toPosix(ctx.files.order),
@@ -401,6 +418,17 @@ function resetCalls(ctx) {
   return callsTo(curlCalls(ctx), '/rent/api/device/reset');
 }
 
+function rotateCalls(ctx) {
+  return callsTo(curlCalls(ctx), '/rent/api/device/rotate');
+}
+
+// mock curl 对 /rent/api/device/rotate 的响应序列；'__CURL_FAIL__' 模拟 curl 失败。
+function setRotateSequence(ctx, responses) {
+  const lines = responses.map((item) => (typeof item === 'string' ? item : JSON.stringify(item)));
+  fs.writeFileSync(ctx.files.rotateResponses, `${lines.join('\n')}\n`);
+  fs.rmSync(ctx.files.rotateCount, { force: true });
+}
+
 function assertNoSecrets(value, label) {
   assert.equal(value.includes(ASSIST_SECRET), false, `${label} 里出现了协助 ID`);
   assert.equal(value.includes(CODE_SECRET), false, `${label} 里出现了验证码`);
@@ -437,7 +465,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '4');
+  assert.equal(body.agentVersion, '5');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -615,7 +643,7 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '4',
+    agentVersion: '5',
     scriptVersion: 'reset-macos-1',
   });
   assert.equal(resets[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '重置上报缺少设备 token');
@@ -642,7 +670,7 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '4');
+  assert.equal(body.agentVersion, '5');
   assert.equal(body.scriptVersion, 'reset-macos-1');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
@@ -701,7 +729,7 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '4',
+    agentVersion: '5',
     scriptVersion: 'reset-macos-1',
   });
 });
@@ -857,4 +885,157 @@ test('RESET_HANDOVER_NO_REBOOT=1 时给 handover 传 --no-reboot', { skip: skipN
   const handoverLine = orderLines(ctx).find((line) => line.startsWith('handover '));
   assert.ok(handoverLine, '应调用 handover');
   assert.equal(handoverLine.includes('--no-reboot'), true, '应带上 --no-reboot');
+});
+
+// ---------- 换新凭据（到期 / 退租 / 退款后重置 UU 验证码） ----------
+const ROTATE = { orderId: '0123456789abcdef', reason: 'expired' };
+
+test('心跳响应带 rotate：调一次 assist reset-code 换新码，再 POST /device/rotate 确认（顺序断言）', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, risk: { level: 'ok' }, rotate: ROTATE });
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, output);
+  assertNoSecrets(output, '换新凭据输出');
+  assert.equal(output.includes('换新凭据：已换新码'), true, '缺少「已换新码」固定事件');
+  assert.equal(output.includes('换新凭据：新码已生效并上报'), true, '缺少确认成功事件');
+
+  // 顺序：心跳 → reset-code → 确认 POST
+  assert.deepEqual(orderLines(ctx), [
+    `curl ${BASE}/rent/api/device/report`,
+    'uuyc assist reset-code --json',
+    `curl ${BASE}/rent/api/device/rotate`,
+  ]);
+  assert.deepEqual(uuycInvocations(ctx), ['assist reset-code --json'], '只应执行一次 reset-code');
+
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 1, '换码成功后应确认一次');
+  assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, rotated: true });
+  assert.equal(rotates[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '确认请求缺少设备 token');
+  assert.equal(rotates[0].args.includes('--data-binary'), true);
+  assert.equal(rotates[0].args.includes('@-'), true, '确认体应从 stdin 交给 curl');
+  // 新验证码只留在 UU 端，绝不打印
+  assert.equal(output.includes(CODE_SECRET), false, '不能打印新验证码');
+});
+
+test('心跳响应不带 rotate：不调 reset-code、不 POST rotate', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, risk: { level: 'ok' } });
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, output);
+  assertNoSecrets(output, '心跳输出');
+  assert.deepEqual(uuycInvocations(ctx), [], '没有 rotate 不应调用 uuyc-cli');
+  assert.equal(rotateCalls(ctx).length, 0, '没有 rotate 不应 POST /device/rotate');
+  assert.deepEqual(orderLines(ctx), [`curl ${BASE}/rent/api/device/report`]);
+});
+
+test('reset-code 失败：重试 3 次后上报 rotated:false，下一次心跳仍能正常换码并确认', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, risk: { level: 'ok' }, rotate: ROTATE });
+  // 两次心跳共用响应序列：第一次失败上报、第二次成功确认各拿一行
+  setRotateSequence(ctx, [{ ok: true }, { ok: true }]);
+
+  // 第一次心跳：reset-code 一直失败
+  const first = runAgent(ctx, [], { UUYC_RESET_FAIL: '1' });
+  assert.equal(first.result.status, 0, '换码失败不应影响心跳退出码');
+  assertNoSecrets(first.output, '换码失败输出');
+  assert.equal(first.output.includes('换新凭据：已换新码'), false, '失败时不应报告已换新码');
+  assert.equal(first.output.includes('换新凭据：刷新验证码失败，上报失败结果'), true, '缺少固定失败事件');
+  // 单轮最多 3 次尝试（首次 + 2 次重试），不无限刷请求
+  assert.deepEqual(uuycInvocations(ctx), [
+    'assist reset-code --json',
+    'assist reset-code --json',
+    'assist reset-code --json',
+  ]);
+  const failed = rotateCalls(ctx);
+  assert.equal(failed.length, 1, '失败应上报一次');
+  const failedBody = JSON.parse(failed[0].body);
+  assert.equal(failedBody.deviceId, DEVICE_ID);
+  assert.equal(failedBody.rotated, false);
+  assert.equal(typeof failedBody.error, 'string');
+  assert.equal(failedBody.error.length > 0, true, '失败要带 error 说明');
+  assert.equal(failed[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '失败上报也要带设备 token');
+
+  // 第二次心跳：服务端保留了待办（rotate 还在），这次 reset-code 成功 → 确认 rotated:true
+  fs.rmSync(ctx.files.uuycLog, { force: true });
+  const second = runAgent(ctx, []);
+  assert.equal(second.result.status, 0, second.output);
+  assertNoSecrets(second.output, '第二次心跳输出');
+  assert.equal(second.output.includes('换新凭据：已换新码'), true, '第二次应换码成功');
+  assert.deepEqual(uuycInvocations(ctx), ['assist reset-code --json']);
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 2, '第二次心跳应再确认一次');
+  assert.deepEqual(JSON.parse(rotates[1].body), { deviceId: DEVICE_ID, rotated: true });
+});
+
+test('同一轮心跳同时有 delivery 与 rotate：交付换过新码后直接确认，不再重复 reset-code', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, {
+    ok: true,
+    delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' },
+    rotate: { orderId: 'fedcba9876543210', reason: 'refunded' },
+  });
+  setDeliverySequence(ctx, [{ ok: true, deliveryState: 'done' }]);
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, output);
+  assertNoSecrets(output, '交付+换新输出');
+  // 交付的 reset-code 已经换过一次新码：不能再调一次把刚回传的新码刷掉
+  assert.deepEqual(uuycInvocations(ctx), ['assist id --json', 'assist reset-code --json']);
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 1, '应直接确认旧码已失效');
+  assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, rotated: true });
+  // 顺序：心跳 → 重置 → assist id → reset-code → 回传凭据 → 确认换新凭据
+  assert.deepEqual(orderLines(ctx), [
+    `curl ${BASE}/rent/api/device/report`,
+    'reset-script --apply --wipe-user-data',
+    `curl ${BASE}/rent/api/device/reset`,
+    'uuyc assist id --json',
+    'uuyc assist reset-code --json',
+    `curl ${BASE}/rent/api/device/delivery`,
+    `curl ${BASE}/rent/api/device/rotate`,
+  ]);
+});
+
+test('换码成功后确认上报失败：只重试 POST、不再刷新验证码，心跳退出码仍是 0', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, rotate: { orderId: '0123456789abcdef', reason: 'finished' } });
+  setRotateSequence(ctx, [{ ok: false, error: '临时失败' }, { ok: false, error: '还失败' }, { ok: false, error: '仍失败' }]);
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, '确认失败不应影响心跳退出码');
+  assertNoSecrets(output, '换新凭据输出');
+  assert.equal(output.includes('换新凭据：已换新码'), true);
+  assert.equal(output.includes('换新凭据：新码已生效，但结果上报失败，下次心跳重试'), true, '应说明下次心跳会重试');
+  assert.deepEqual(uuycInvocations(ctx), ['assist reset-code --json'], '确认失败不能重新刷新验证码');
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 3, '确认最多尝试 3 次');
+  for (const call of rotates) {
+    assert.deepEqual(JSON.parse(call.body), { deviceId: DEVICE_ID, rotated: true }, '重试只重复 POST，且都带同一确认体');
+  }
+});
+
+test('换新凭据时找不到 uuyc-cli：上报 rotated:false，心跳退出码仍是 0', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, rotate: ROTATE });
+
+  const { result, output } = runAgent(ctx, [], {
+    UUYC_CLI: toPosix(path.join(ctx.dir, 'no-such-uuyc-cli')),
+  });
+
+  assert.equal(result.status, 0, '缺少 uuyc-cli 不应影响心跳退出码');
+  assertNoSecrets(output, '换新凭据输出');
+  assert.equal(output.includes('换新凭据：已换新码'), false);
+  assert.deepEqual(uuycInvocations(ctx), []);
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 1);
+  const body = JSON.parse(rotates[0].body);
+  assert.equal(body.deviceId, DEVICE_ID);
+  assert.equal(body.rotated, false);
+  assert.match(body.error, /uuyc-cli/);
 });

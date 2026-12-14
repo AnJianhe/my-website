@@ -9,8 +9,8 @@
  *
  * 注意：
  *   - 这里只是「不需要管理口令」的公开面；每个接口自己还有订单号 + OTP 票据等校验。
- *   - 设备回传接口（device/report、device/delivery、device/reset）靠设备 token 鉴权，
- *     不属于客户页范围，但仍然需要在白名单里，否则机器人调不通。
+ *   - 设备回传接口（device/report、device/delivery、device/reset、device/rotate）靠设备 token
+ *     鉴权，不属于客户页范围，但仍然需要在白名单里，否则机器人调不通。
  */
 export const PUBLIC_RENT_PATHS = [
 	"/rent/api/track",
@@ -36,4 +36,7 @@ export const PUBLIC_RENT_PATHS = [
 	"/rent/api/device/report",
 	"/rent/api/device/delivery",
 	"/rent/api/device/reset",
+	// 换新凭据确认（到期 / 退租 / 退款后代理调完 assist reset-code 回来确认），
+	// 只控制入口不 404；设备 token 鉴权在接口内部做。
+	"/rent/api/device/rotate",
 ];

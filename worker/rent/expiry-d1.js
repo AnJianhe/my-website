@@ -15,6 +15,7 @@
 
 import { releaseStaleHolds } from "./d1-store.js";
 import { dispatchAlert } from "./alert.js";
+import { rotateTask, withRotatePending } from "./uu-rotate.js";
 
 const DEFAULT_GRACE_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_RUN = 20;
@@ -92,6 +93,10 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		order.resetPending = true;
 		order.resetPendingReason = "expired";
 		order.releasedBy = "expiry";
+		// 清空我们存的凭据只是「不再展示」，UU 那边的旧验证码还能用。给设备挂一个轮换待办，
+		// 代理下次心跳会调 assist reset-code 让旧码失效、换一个新码（订单上留痕，后台/导出能看到）。
+		const rotate = rotateTask(orderId, "expired", at);
+		order.uuRotatePending = true;
 		await kv.put("ord:" + orderId, JSON.stringify(order));
 		// 这单的交付待办一律清掉（pending 会挡住下一位租客，done 留着只是脏数据）
 		try {
@@ -106,11 +111,18 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		try {
 			const draw = await kv.get("dev:" + deviceId);
 			const drec = draw ? JSON.parse(draw) : null;
-			if (drec && typeof drec === "object" && drec.orderId === orderId) {
+			// 设备记录只读改写：保留 assignments / tokenHash / metrics 等原字段；已经绑到别的订单
+			// （orderId 既不是这一单也不为空）时 withRotatePending 返回 null，不能把旧单的轮换
+			// 待办挂到新租客的机器上。
+			if (drec && typeof drec === "object" && (!drec.orderId || drec.orderId === orderId)) {
 				const assignments = Array.isArray(drec.assignments)
 					? drec.assignments.map((a) => (a && a.orderId === orderId && !a.releasedAt ? { ...a, releasedAt: at } : a))
 					: [];
-				await kv.put("dev:" + deviceId, JSON.stringify({ ...drec, orderId: "", releasedAt: at, assignments }));
+				const base = drec.orderId === orderId
+					? { ...drec, orderId: "", releasedAt: at, assignments }
+					: drec;
+				const next = withRotatePending(base, rotate);
+				if (next) await kv.put("dev:" + deviceId, JSON.stringify(next));
 			}
 		} catch {
 			// KV 设备记录没写成功不影响 D1 的释放结论，但要在计数里体现

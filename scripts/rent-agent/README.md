@@ -1,11 +1,12 @@
 # Mac mini 上报代理（rent-agent）
 
-放在韩国那台 Mac mini 上，每 5 分钟跑一次，做两件事：
+放在韩国那台 Mac mini 上，每 5 分钟跑一次，做这几件事：
 
 1. **运行指标**（CPU / 内存 / 磁盘 / 网络流量 / 对外连接数 / 邮件端口连接 / 进程名）→ 服务器判断有没有被拿去做挖矿、扫描、发垃圾邮件；
-2. **交付待办**：心跳响应里带 `delivery` 时，先执行一次**客户隔离重置**（`reset-macos.sh --apply`）并把结果上报服务器，通过后才刷新一次 UU 远程验证码并回传给服务器，客户就能收到协助 ID 和验证码。
+2. **交付待办**：心跳响应里带 `delivery` 时，先执行一次**客户隔离重置**（`reset-macos.sh --apply`）并把结果上报服务器，通过后才刷新一次 UU 远程验证码并回传给服务器，客户就能收到协助 ID 和验证码；
+3. **换新凭据**：心跳响应里带 `rotate` 时（订单**到期 / 客户退租 / 退款**后），调用 `uuyc-cli assist reset-code` 让旧验证码失效、换一个新码，再把结果回传服务器。新码只留在 UU 端，不打印；旧客户手上的验证码随即作废。见[「换新凭据」](#换新凭据到期--退租--退款后)。
 
-没有交付待办时，脚本只上报指标，行为和以前完全一致。
+没有任何待办时，脚本只上报指标，行为和以前完全一致。
 
 另有**可选的「交付收尾」**（`handover-macos.sh`，默认关闭）：在整条交付链成功之后关闭所有前台应用、核对自启动与权限、尽力关闭开机提示音/配置自动登录，最后重启 Mac mini。见下文[「交付收尾」](#交付收尾handover-macossh重启整台机器)。
 
@@ -20,7 +21,7 @@
 brew install jq
 ```
 
-`uuyc-cli` 是 UU 远程自带的命令行工具，交付时才用到，默认路径 `/usr/local/bin/uuyc-cli`；装在别处时在 `rent-agent.env` 里加 `UUYC_CLI=/实际/路径`。
+`uuyc-cli` 是 UU 远程自带的命令行工具，**交付**和**换新凭据**（到期 / 退租 / 退款后重置验证码）时都会用到，默认路径 `/usr/local/bin/uuyc-cli`；装在别处时在 `rent-agent.env` 里加 `UUYC_CLI=/实际/路径`。没有 `uuyc-cli` 时交付会放弃、换新凭据会回传失败（服务端保留待办，下次心跳重试），但都不会影响指标上报。
 
 客户隔离重置脚本 `reset-macos.sh` 只用 macOS 自带的 bash + coreutils，不需要 jq / python / node。
 
@@ -35,7 +36,7 @@ chmod 700 ~/.rent-agent/rent-agent.sh ~/.rent-agent/reset-macos.sh ~/.rent-agent
 
 `reset-macos.sh` 必须和 `rent-agent.sh` 放在同一目录（交付前重置会按同目录查找，找不到就放弃本次交付）。可选的 `handover-macos.sh` 也在同目录（开了 `RESET_HANDOVER` 才用，找不到只记固定事件、不影响交付）。
 
-**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
+**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；代理 v5 起到期 / 退租 / 退款后还会自动换新 UU 验证码（同样依赖 `uuyc-cli`）；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
 
 - <https://mycathe.com/rent/agent/rent-agent.sh>
 - <https://mycathe.com/rent/agent/reset-macos.sh>
@@ -53,7 +54,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v3**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`，v3 = 交付前必须先完成客户隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`，v5 = 交付前隔离重置 + 到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
@@ -142,13 +143,13 @@ sudo pmset -a sleep 10 disksleep 10 displaysleep 10
    {"ok":true, "risk":{...}, "delivery":{"deliveryId":"…16 位十六进制…", "orderId":"…16 位十六进制…"}}
    ```
 
-   没有待办时响应里没有 `delivery`，脚本不执行重置、不碰 UU 凭据，和纯指标上报完全一样；
+   没有交付待办时响应里没有 `delivery`，脚本不执行重置、不走交付流程（若同一响应里带 `rotate`，按[「换新凭据」](#换新凭据到期--退租--退款后)处理）；
 3. 脚本按顺序执行（都在 `run_delivery()` 里）：
 
    | # | 步骤 | 命令 / 请求 | 说明 |
    |---|---|---|---|
    | 0 | 客户隔离重置 | `~/.rent-agent/reset-macos.sh --apply` | 最后一行 stdout 是结果 JSON；不存在/不可执行视为失败 |
-   | 0b | 上报重置结果 | `POST /rent/api/device/reset`，body `{deviceId, deliveryId, passed, items, reason, agentVersion:"3", scriptVersion:"reset-macos-1"}` | 服务端只认 `{"ok":true}`；请求/响应都不写日志 |
+   | 0b | 上报重置结果 | `POST /rent/api/device/reset`，body `{deviceId, deliveryId, passed, items, reason, agentVersion:"5", scriptVersion:"reset-macos-1"}` | 服务端只认 `{"ok":true}`；请求/响应都不写日志 |
    | 1 | 取协助 ID | `/usr/local/bin/uuyc-cli assist id --json` → `data.assistId` | 失败只记固定事件 |
    | 2 | 刷新验证码 | `/usr/local/bin/uuyc-cli assist reset-code --json` → `data.code` | **只调一次，失败不重试**（重试等于连续刷新凭据） |
    | 3 | 回传凭据 | `POST /rent/api/device/delivery`，Bearer 设备 token，body `{deviceId, deliveryId, assistId, code}` | 失败用**同一份凭据**最多再试 2 次（共 3 次） |
@@ -178,6 +179,49 @@ sudo pmset -a sleep 10 disksleep 10 displaysleep 10
    此时**不打印验证码**。可以在后台人工核对/重新发起交付；未完成的待办还在，设备下一次心跳会重新取到并自动再走一遍。
 
 交付失败或没开始，都不影响指标上报的退出码：心跳成功仍按成功退出（0），token 失效仍是 2，其余仍是 1。重置失败/上报失败只放弃本次交付，交付待办保持 `pending`，下一次心跳会重试。
+
+## 换新凭据（到期 / 退租 / 退款后）
+
+**为什么要做**：订单到期、客户自助退租或退款时，服务端只会清空自己存的 `uuCode / uuPass / uuAssistId` 并写 `credentialsRevokedAt` —— 那只是「我们不再展示 / 不再发给客户」，**机器上的 UU 验证码并没有变**，旧客户手上的验证码仍可能连得上机器。所以释放时服务端会给设备挂一个轮换待办，让机器上的代理调用 `uuyc-cli assist reset-code` **把旧码作废、换一个新码**（新码只留在 UU 端，不发给旧客户，也不需要回传）。
+
+### 服务端 ↔ 代理契约
+
+释放路径（`expiry-d1.js` 到期回收、`/order/finish` 客户退租、`admin.js` 退款）会写：
+
+- 设备记录 `dev:<设备号>.uuRotatePending = { orderId, reason: "expired" | "finished" | "refunded", at }`（读改写，保留 `tokenHash / assignments / metrics / agentVersion` 等原字段）；
+- 订单上 `uuRotatePending: true`（后台/导出能看到还有待执行的轮换）。
+
+设备心跳 `POST /rent/api/device/report` 的响应里，当该设备有 `uuRotatePending` 时多一个字段（没有待办就不加，旧响应结构不变）：
+
+```json
+{"ok":true,"risk":{...},"rotate":{"orderId":"…16 位十六进制…","reason":"expired"}}
+```
+
+脚本处理心跳里的 `rotate`（`run_rotate()`）：
+
+| # | 步骤 | 命令 / 请求 | 说明 |
+|---|---|---|---|
+| 1 | 换新验证码 | `/usr/local/bin/uuyc-cli assist reset-code --json` → 校验 `data.code` 非空、≤64 字符 | 只校验、**不打印新码**；失败最多尝试 3 次（首次 + 2 次重试） |
+| 2 | 确认成功 | `POST /rent/api/device/rotate`，body `{deviceId, rotated:true}` | 失败只重试 POST（最多 3 次），不会因此再刷新一次验证码 |
+| 3 | 确认失败 | `POST /rent/api/device/rotate`，body `{deviceId, rotated:false, error:"reset-code failed"}` | 服务端回 `ok` 但**不清待办**，下一次心跳还会下发 `rotate` 继续重试 |
+
+- 成功后服务端清掉 `dev.uuRotatePending`、写 `dev.uuRotatedAt = now`，并给对应订单写 `uuCredentialsRotatedAt = now`、把订单 `uuRotatePending` 置为 `false`（订单已经被删除/清理时忽略，不影响设备侧确认）。
+- 失败上报带 `error`（固定短语，例如 `reset-code failed` / `invalid code` / `uuyc-cli not executable`），不把 CLI 原始输出和验证码写进请求或日志。
+- 重复上报是幂等的：待办已经清掉时再 POST `rotated:true`，服务端返回 `{"ok":true,"rotated":true,"duplicate":true}`，不会刷新第一次的时间戳。
+- 单轮心跳最多尝试 3 次，**绝不阻塞后续心跳**：换码失败、找不到 `uuyc-cli`、确认 POST 失败都只记固定事件，心跳成功仍退出 0。
+- 同一轮心跳里同时有 `delivery` 和 `rotate` 时：交付流程本身就会 `reset-code` 换一次新码（旧码同样失效），所以脚本不再重复调 `reset-code`，交付完成后直接 POST `rotated:true` 确认——否则会把刚回传、即将发给客户的新验证码又刷掉。若交付在 `reset-code` 之前就失败了，才按上面的换新凭据流程单独处理。
+
+日志里只有固定事件（不打印新码/CLI 原始输出）：
+
+```
+换新凭据：已换新码
+换新凭据：新码已生效并上报
+换新凭据：刷新验证码失败，重试
+换新凭据：刷新验证码失败，上报失败结果
+换新凭据：新码已生效，但结果上报失败，下次心跳重试
+```
+
+> 换新凭据需要 `uuyc-cli`（默认 `/usr/local/bin/uuyc-cli`，可用 `UUYC_CLI` 指定）。和交付一样，它来自 UU 远程自带的命令行工具；重置脚本清 keychain 后 UU 需要重新登录，没登录时 `assist reset-code` 会失败，脚本会如实上报 `rotated:false` 并保留待办，下次心跳继续重试。
 
 ## 交付前客户隔离重置（部分隔离，不是保证）
 
@@ -354,8 +398,9 @@ handover 只把这些路径的「存在/可读」写进 JSON（`steps.permission
 | 设备编号 | 屏幕、剪贴板、浏览器记录 |
 | **仅在收到交付待办时**：客户隔离重置结果（`passed` / 被清理路径 `items` / 固定 `reason` / `agentVersion` / `scriptVersion`） | 任何被清理文件的内容 |
 | **仅在收到交付待办时**：交付编号、订单号、UU 协助 ID、当次验证码（直接回传服务器，落订单后发给客户） | UU 设备码以外的任何 UU 账号信息 |
+| **仅在收到换新凭据待办时**：订单号、释放原因（`rotate.orderId/reason`）与换码结果（`rotated` / 固定短语 `error`） | UU 换出来的新验证码；新码只留在 UU 端，不回传、不打印 |
 
-除了「收到交付待办后上报重置结果、回传当次凭据」这两条，没有别的数据出机器；这条是交付流程本身，写在《服务协议》里。
+除了「收到交付待办后上报重置结果、回传当次凭据」和「收到换新凭据待办后回传换码结果」这几条，没有别的数据出机器；它们分别属于交付流程与到期/退租/退款的凭据作废流程，写在《服务协议》里。
 **改脚本时不要越过这条线。** 可选的交付收尾 `handover-macos.sh` 全程只在本机操作，**不向服务器发送任何请求**；它的单行 JSON 只写到本机 stdout（也就是 launchd 日志），里面没有密码、没有凭据。
 
 ## 安全边界（凭据）
@@ -366,7 +411,9 @@ handover 只把这些路径的「存在/可读」写进 JSON（`steps.permission
 - 重置脚本的 stdout JSON 只解析、不写日志；重置结果上报的请求体和响应体也不写日志。`items` 里只有路径，不含凭据或 `rent-agent.env` 内容；
 - `--dry-run` 在发心跳之前就退出，**不执行交付、不跑重置、不读取任何 UU 凭据**；
 - 找不到重置脚本、重置未通过、重置结果上报失败、找不到 `uuyc-cli`、CLI 返回失败、凭据为空或超长、待办字段格式不对，都只记录固定事件并跳过本次交付，不影响指标上报；
-- 同一轮心跳里 `assist reset-code` 最多执行一次；回传重试只重复 POST，绝不重新刷新验证码；
+- 交付流程里 `assist reset-code` 只调一次，回传重试只重复 POST，绝不重新刷新验证码；
+- 换新凭据只按心跳里的 `rotate` 待办执行：**只校验 `data.code` 是否有效，不打印、不记录新码或 CLI 原始输出**；失败上报只带固定短语 `error`，不带 CLI stderr/原始返回；换码最多尝试 3 次、成功确认最多 POST 3 次、失败上报 POST 1 次，绝不阻塞后续心跳；
+- 同一轮心跳同时有 `delivery` 和 `rotate` 时，交付已经 `reset-code` 换过新码就直接确认 `rotated:true`，不再重复刷新验证码；失败上报不清服务端待办，下一次心跳继续按上限重试；
 - **自动登录密码**（`RESET_TARGET_PASSWORD`）：只用于生成 `/etc/kcpassword`，不打印、不写日志、不进 JSON、不放在命令行参数里；只允许从环境变量或 `~/.rent-agent/rent-agent.env`（600）读取；
 - 交付收尾只在整条交付链成功后执行；`RESET_HANDOVER` 默认关闭，未开时行为与旧版完全一致；
 - 两个交付脚本（`reset-macos.sh`、`handover-macos.sh`）和代理都兼容 macOS 自带的 **bash 3.2**（不用关联数组、`mapfile`、`${var^^}`、`&>>` 等新语法）。
@@ -401,9 +448,19 @@ token 不对或已被重置。到后台重新下发一个，更新 `rent-agent.e
 - `交付收尾：前置检查未通过或重启失败，未重启` → 手动跑 `~/.rent-agent/handover-macos.sh --apply --no-reboot --reset-json <上次重置结果>` 看哪一步 `ok:false`（常见：数据没清干净、自启动没注册、sudo 不是 NOPASSWD）；
 - `交付收尾：前置检查通过，未发起重启` → 正常（`RESET_HANDOVER=dry-run` 或 `RESET_HANDOVER_NO_REBOOT=1`）。
 
+**Q: 到期 / 退租 / 退款后，怎么确认机器上的旧验证码已经失效？**
+
+看设备日志里有没有 `换新凭据：` 开头的行：
+
+- `换新凭据：已换新码` → 本轮已调过 `assist reset-code`，旧码已经失效；
+- `换新凭据：新码已生效并上报` → 服务端已确认，设备记录写了 `uuRotatedAt`、订单写了 `uuCredentialsRotatedAt`，待办清掉；
+- `换新凭据：刷新验证码失败，上报失败结果` → 已上报 `rotated:false`，服务端保留待办；常见原因：UU 没登录（重置清 keychain 后需要重新登录）、没装/找不到 `uuyc-cli`。下一次心跳会继续重试；
+- `换新凭据：新码已生效，但结果上报失败，下次心跳重试` → 新码已经生成（旧码已失效），只是确认没送到服务端；下一次心跳会再跑一次换码流程，不用人工处理；
+- 后台订单导出里可以看 `uuRotatePending`（是否还有待机器执行的轮换）与 `uuCredentialsRotatedAt`（机器换码完成时间）；设备记录里对应 `uuRotatePending` / `uuRotatedAt`。
+
 **Q: 日志里为什么看不到验证码？**
 
-故意的。日志可能被转发、被工单系统收录，凭据只走订单和客户邮件，不在日志里留痕。
+故意的。日志可能被转发、被工单系统收录，凭据只走订单和客户邮件，不在日志里留痕。换新凭据换出来的新验证码也一样：只做有效性校验，不打印、不上报。
 
 ## 安全提醒
 
@@ -434,6 +491,11 @@ node --test "scripts/rent-agent/*.test.cjs"   # 三个测试一起跑
 - 重置结果上报失败（curl 失败 / 服务端 `ok:false`）时放弃交付，不碰 UU 凭据；
 - 找不到重置脚本时记固定事件、上报合成的失败结果、放弃交付；
 - 回传失败重试时不会重复执行 `reset-code`；3 次都失败时输出固定人工提示；
+- 心跳带 `rotate` 时按「`report` → `reset-code` → `/device/rotate`」顺序执行并回传 `{deviceId, rotated:true}`，新码不出现在输出里；
+- 心跳不带 `rotate` 时不调 `reset-code`、不 POST `/device/rotate`；
+- `reset-code` 失败时单轮最多尝试 3 次并上报 `{deviceId, rotated:false, error}`；下一次心跳仍能正常换码并确认；
+- 同一轮心跳同时有 `delivery` 与 `rotate` 时，交付换过新码后只再 POST 一次 `rotated:true`，不会第二次调 `reset-code`；
+- 换码成功后确认 POST 失败只重试 POST（最多 3 次），不会重新刷新验证码；找不到 `uuyc-cli` 时上报 `rotated:false` 且退出码仍是 0；
 - 协助 ID / 验证码不出现在 stdout、stderr 和命令行参数里；
 - `RESET_HANDOVER` 默认关闭；=1 时在凭据回传成功后才调用 `handover-macos.sh --apply` 并带上重置 JSON；dry-run 时调用收尾但不带 `--apply`；凭据回传失败时**不**调用（避免重启循环）；
 - 脚本不含 bash 4+ 专有语法（保持 bash 3.2 兼容）。
