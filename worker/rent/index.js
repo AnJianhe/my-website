@@ -14,7 +14,7 @@ import { listKv } from "../kv-list.js";
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordReset } from "./reset.js";
-import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
+import { claimAndInsertOrder, pendingRotateDeviceIds, releaseDevice } from "./d1-store.js";
 import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
@@ -703,7 +703,9 @@ async function handle(request, env) {
 		// 没绑定 RENT_DB（本地/预览）时返回 null，退回纯 KV 判断。
 		let reserved = reservedByStock;
 		try {
-			const claimedResult = await claimAndInsertOrder(env, order);
+			// 还没换完 UU 验证码的设备不能认领给新单：否则新单付款后待办未清、设备被占死。
+			const rotateBlocked = await pendingRotateDeviceIds(env, kv);
+			const claimedResult = await claimAndInsertOrder(env, order, { exclude: rotateBlocked });
 			if (claimedResult) {
 				reserved = claimedResult.reserved;
 				if (claimedResult.claimed) order.deviceId = claimedResult.claimed;

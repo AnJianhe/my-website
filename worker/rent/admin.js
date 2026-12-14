@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, forgetOrder, markOrderPaid, markOrderRefunded, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, markOrderPaid, markOrderRefunded, pendingRotateDeviceIds, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
 import { auditDrift } from "./drift.js";
 import { preflight } from "./preflight.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
@@ -326,8 +326,16 @@ async function autoAssignAfterPayment(env, kv, order) {
 	const comp = lateConfirmCompensation(order, now);
 	const expiresAt = addMonths(now, months) + comp.days * DAY_MS;
 	if (expiresAt === null) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
-	const picked = await assignDeviceToOrder(env, { orderId: order.id, deliveredAt: now, expiresAt });
-	if (!picked || !picked.ok) return { ok: false, reason: ASSIGN_REASONS[picked?.reason] || picked?.reason || "分配失败" };
+	// 先把「还没换完 UU 验证码」的设备排除掉，避免认领到待办机后付款却交付不了。
+	const rotateBlocked = await pendingRotateDeviceIds(env, kv);
+	const picked = await assignDeviceToOrder(env, { orderId: order.id, deliveredAt: now, expiresAt, exclude: rotateBlocked });
+	if (!picked || !picked.ok) {
+		// 有机器但全被换新凭据待办排除时，明确告诉管理员原因（不是「没机器」）。
+		if (rotateBlocked.length && picked && picked.reason === "no_ready_device") {
+			return { ok: false, reason: "设备还有换新凭据待办，暂不能分配" };
+		}
+		return { ok: false, reason: ASSIGN_REASONS[picked?.reason] || picked?.reason || "分配失败" };
+	}
 	const deviceId = picked.deviceId;
 	const device = await read(kv, "dev:" + deviceId);
 	if (!device || typeof device !== "object" || !device.tokenHash) {

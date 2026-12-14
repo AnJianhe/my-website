@@ -125,8 +125,8 @@
 `pending_review`（客户传了截图，待人工核对）→ `confirmed`（人工已核对金额）→
 `applied`（整单确认到账，自动抵扣）/ `refunded`（客户不租了，人工先在收款账户退钱，再在这里记账）。
 已抵扣的不能再标退还；重复操作幂等。定金退还**只记账不转账**。
-> 注意：按当前约定，重置脚本**默认会连租客主目录下的 `Documents / Downloads / Desktop / Movies / Music / Pictures` 一起清理**。
-> 如遇机器另有自用数据等特殊情况，可在执行时用运维开关临时关闭（具体开关见 `scripts/rent-agent/README.md`）。
+> 注意：按当前约定，**代理交付流程**默认会连租客主目录下的 `Documents / Downloads / Desktop / Movies / Music / Pictures` 一起清理（`rent-agent.sh` 会传 `--wipe-user-data`）；裸跑 `reset-macos.sh` 默认不带 `--wipe-user-data`。
+> 如遇机器另有自用数据等特殊情况，可在执行时用运维开关临时关闭（`RESET_WIPE_USER_DATA=0`，具体见 `scripts/rent-agent/README.md`）。
 > 即使打开，这也只是「用户级清理」：不清理系统级残留（`/Library`、`/Applications`、系统日志、其他账户等），
 > 不注销会话、不结束正在运行的应用，也不做整盘擦除。明细见 `scripts/rent-agent/README.md`。
 

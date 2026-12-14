@@ -157,3 +157,18 @@ test("没有绑定 D1 时直接返回失败，不做任何改动", async () => {
 	const result = await releaseExpiredRentals({ STATS: { async get() { return null; } } }, { now });
 	assert.equal(result.ok, false);
 });
+
+test("到期时设备 KV 记录已换绑到别的订单：不挂旧单轮换待办，订单标 skipped", async () => {
+	const expiresAt = now - 48 * HOUR;
+	const { env, kvData } = makeEnv({ d1ExpiresAt: expiresAt, kvOrder: { expiresAt, uuCode: "A", uuPass: "B" } });
+	const other = "ffffffffffffffff";
+	kvData.set("dev:" + DEVICE, JSON.stringify({ tokenHash: "hash", orderId: other, assignments: [{ orderId: other, at: 1 }] }));
+	const result = await releaseExpiredRentals(env, { now });
+	assert.equal(result.released, 1, JSON.stringify(result));
+	const order = JSON.parse(kvData.get("ord:" + ORDER));
+	assert.equal(order.uuRotatePending, false, "订单上的待办标记不能永远挂着");
+	assert.ok(order.uuRotateSkippedAt > 0, "跳过要留痕");
+	const dev = JSON.parse(kvData.get("dev:" + DEVICE));
+	assert.equal(dev.orderId, other, "绝不能动新租客的设备归属");
+	assert.equal(dev.uuRotatePending, undefined, "不能把旧单轮换待办挂到新租客机器上");
+});

@@ -112,6 +112,7 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		} catch {
 			// 清待办失败不影响释放结论
 		}
+		let rotateSkipped = false;
 		try {
 			const draw = await kv.get("dev:" + deviceId);
 			const drec = draw ? JSON.parse(draw) : null;
@@ -127,10 +128,19 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 					: drec;
 				const next = withRotatePending(base, rotate);
 				if (next) await kv.put("dev:" + deviceId, JSON.stringify(next));
+				else rotateSkipped = true;
+			} else {
+				rotateSkipped = true;
 			}
 		} catch {
 			// KV 设备记录没写成功不影响 D1 的释放结论，但要在计数里体现
 			needsReview++;
+		}
+		// 设备已换绑到别的订单：不把旧单待办挂过去，订单上的 uuRotatePending 也不能永远挂着
+		if (rotateSkipped) {
+			order.uuRotatePending = false;
+			order.uuRotateSkippedAt = at;
+			try { await kv.put("ord:" + orderId, JSON.stringify(order)); } catch { /* 回写失败留给对账 */ }
 		}
 		released++;
 		releasedIds.push(orderId);
