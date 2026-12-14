@@ -81,6 +81,10 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		]);
 
 		order.releasedAt = at;
+		// 释放后这单不再占着机器：KV 订单也清掉设备号（D1 那边 79-80 行已清），
+		// 否则查单/后台卡片仍显示它占着那台已经给别人用的机器。
+		order.deviceId = "";
+		order.deviceTokenHash = "";
 		// 到期回收时把远程凭据一起作废：租期已经结束（还过了 24 小时宽限期），
 		// 客户手上那组 UU 验证码不该还能连上机器。
 		// 注意：这里**不**立刻清数据 —— 按协议，没人接租时数据保留到客户自己

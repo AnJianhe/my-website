@@ -95,12 +95,14 @@ async function list(kv, prefix, source) {
 	return records.filter((r) => r.value !== null);
 }
 function addMonths(timestamp, months) {
-	const d = new Date(timestamp + 9 * 3600000);
+	// 按北京时间（UTC+8）算月：以前这里写的是 +9（首尔），与全站业务时间不一致，
+	// 交付时刻落在 UTC 15:00–16:00 且跨月末时会差一天甚至几天（与 index.js 口径对齐）。
+	const d = new Date(timestamp + 8 * 3600000);
 	const total = d.getUTCFullYear() * 12 + d.getUTCMonth() + months;
 	const y = Math.floor(total / 12), m = total % 12;
 	if (y < 2000 || y > 9999) return null;
 	const day = Math.min(d.getUTCDate(), new Date(Date.UTC(y, m + 1, 0)).getUTCDate());
-	return Date.UTC(y, m, day, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()) - 9 * 3600000;
+	return Date.UTC(y, m, day, d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds()) - 8 * 3600000;
 }
 function instant(s) {
 	if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(s)) return null;

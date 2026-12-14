@@ -94,6 +94,8 @@ test("到期回收同时作废远程凭据，并标记待清理", async () => {
 	assert.ok(order.credentialsRevokedAt > 0);
 	assert.equal(order.resetPending, true, "要标成待清理，交付闸门才会强制重置");
 	assert.equal(order.resetPendingReason, "expired");
+	assert.equal(order.deviceId, "", "释放后 KV 订单不该还挂着已经回池的机器号");
+	assert.equal(order.uuRotatePending, true, "要挂 UU 轮换待办，让代理换掉旧验证码");
 	assert.equal(kvData.has("dly:" + DEVICE), false, "没走完的交付待办要清掉，别挡下一位租客");
 });
 
