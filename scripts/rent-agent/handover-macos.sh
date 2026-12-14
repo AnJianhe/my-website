@@ -14,45 +14,62 @@
 #   3. 核对 LaunchAgent 自启动注册：launchctl 是否加载、plist 是否存在、
 #      ProgramArguments 是否指向存在的脚本、RunAtLoad/StartInterval 是否有值；
 #      不通过就不重启。
-#   4. 尽力检测 TCC（完全磁盘访问 / 屏幕录制）：只报告受保护路径可读性，
-#      **不能由脚本授予权限**，需要人工操作。
+#   4. 只读探测 TCC 相关路径（完全磁盘访问 / 屏幕录制）：只报告「存在/可读」，
+#      **不能由脚本授予权限，也不能把 ls 可读当成 TCC 已授权/已验证**（JSON 里 verified:false）；
+#      脚本不修改任何安全设置，权限需人工确认。
 #   5. 尝试关闭开机提示音（best effort，按机型和系统版本，失败只记录不阻塞）。
-#   6. 尝试配置开机自动登录（先检测 FileVault；写入 autoLoginUser +
-#      /etc/kcpassword，best effort，失败只记录不阻塞）。
-#   7. 前置检查通过后发起 1 分钟后重启（sudo /sbin/shutdown -r +1）。
+#   6. 自动登录（默认不写）：只检测 FileVault 并提示人工在系统设置配置；
+#      只有显式 RESET_AUTOLOGIN=1 才尝试写 autoLoginUser + /etc/kcpassword
+#      （best effort，失败只记录不阻塞）。**绝不自动关闭 FileVault 或改安全设置**。
+#   7. 重启闸门：硬前置通过 + sudo 可用 + 显式 RESET_REBOOT_CONFIRM=1（人工确认
+#      自动登录及必要权限已处理/接受）后，才发起 1 分钟后重启
+#      （sudo /sbin/shutdown -r +1）；缺任何一项都不重启（fail closed）。
 #
 # 用法：
 #   ./handover-macos.sh                       # dry-run：只打印计划 + 最后一行 JSON
-#   ./handover-macos.sh --apply               # 真执行（含重启）
-#   ./handover-macos.sh --apply --no-reboot   # 真执行，但不重启（分步验证用）
+#   ./handover-macos.sh --apply               # 真执行；还需 RESET_REBOOT_CONFIRM=1 才会重启
+#   RESET_REBOOT_CONFIRM=1 ./handover-macos.sh --apply
+#                                              # 人工确认自动登录/必要权限后真执行并重启
+#   ./handover-macos.sh --apply --no-reboot   # 真执行，但不重启（分步验证用；不需要确认开关）
 #   ./handover-macos.sh --reset-json FILE     # 指定重置结果 JSON（取最后一行）
 #                                              # 不指定时 --apply 会自己再跑一次
 #                                              # reset-macos.sh --apply --wipe-user-data
 #
-# 环境变量：
+# 环境变量（写成普通 KEY=1 行放进 ~/.rent-agent/rent-agent.env 也会被本脚本自己读取，
+# 不依赖 rent-agent.sh 是否 export）：
 #   RESET_TARGET_USER / HANDOVER_TARGET_USER  租客账户名，默认 rent（自动登录用）
-#   RESET_TARGET_PASSWORD                     自动登录密码；只用于生成 /etc/kcpassword，
-#                                             绝不打印、绝不写进 JSON/日志。不设时从
-#                                             ~/.rent-agent/rent-agent.env 读 RESET_TARGET_PASSWORD。
+#   RESET_TARGET_PASSWORD                     自动登录密码；只在 RESET_AUTOLOGIN=1 时用于生成
+#                                             /etc/kcpassword，绝不打印、绝不写进 JSON/日志。
+#                                             不设时从 ~/.rent-agent/rent-agent.env 读。
+#   RESET_AUTOLOGIN=1                         显式 opt-in：才允许自动写 autoLoginUser 与
+#                                             /etc/kcpassword；默认 0 只检测并提示人工配置。
+#   RESET_REBOOT_CONFIRM=1                    显式人工确认：确认自动登录（已配置/明确接受）
+#                                             与必要权限（TCC/FileVault 等）已处理、同意重启。
+#                                             --apply 且要重启时缺省一律不重启（fail closed）。
 #   RESET_SCRIPT                             重置脚本路径，默认同目录 reset-macos.sh
 #   HANDOVER_RESET_JSON_FILE                 等价于 --reset-json（LaunchAgent 传不了参数时用）
 #   HANDOVER_APP_WAIT_SECS                   退出应用后的等待秒数，默认 2
 #   HANDOVER_QUIT_TIMEOUT                    单个应用退出/枚举的超时秒数，默认 5
 #   HANDOVER_NO_REBOOT=1                     等价于 --no-reboot
 #
-# 输出：stdout 最后一行永远是单行 JSON，包含每一步的 ok/skipped/reason。
+# 输出：stdout 最后一行永远是单行 JSON，包含 dryRun 与每一步的 ok/skipped/reason。
 # 依赖：macOS 自带 bash 3.2 + 标准命令；不需要 jq / python / node。
 #
 # 安全边界：
-#   · 默认 dry-run：不关应用、不写任何偏好、不写 /etc/kcpassword、不重启；
-#   · 数据未确认清、自启动未确认、sudo 不可用时**不重启**；
+#   · 默认 dry-run：不关应用、不写任何偏好、不写 /etc/kcpassword、不重启；输出带 dryRun:true；
+#     硬前置失败时 dry-run 也 passed:false（不误导）；
+#   · 数据未确认清、自启动未确认、sudo 不可用、或缺少 RESET_REBOOT_CONFIRM=1 时**不重启**；
+#   · 自动登录默认不写；只有 RESET_AUTOLOGIN=1 才尝试写 autoLoginUser/kcpassword；
+#     FileVault 开启或状态未知时不写；**绝不自动关闭 FileVault、不改安全设置**；
+#   · 权限步骤只报告可读性（verified:false），不把 ls 可读当成 TCC 已授权；
 #   · --apply 只在 macOS 上、且当前账户等于租客账户时才进入系统级动作；
+#   · kcpassword 临时文件用 trap 在退出/中断时清理；
 #   · 密码只在进程内存和 /etc/kcpassword 里出现，不进命令行参数、不进日志、不进 JSON；
-#   · 不修改 sudoers：缺 NOPASSWD 时只在 JSON/README 里给出建议行。
+#   · 不修改 sudoers：缺 NOPASSWD 时只在 JSON/README 里给出建议行（含 /usr/bin/true 探测）。
 
 set -uo pipefail
 
-HANDOVER_VERSION="handover-2026-12-14"
+HANDOVER_VERSION="handover-2026-12-15"
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd -P)" || SCRIPT_DIR=""
 TARGET_USER="${HANDOVER_TARGET_USER:-${RESET_TARGET_USER:-rent}}"
 HOME_RAW="${HOME:-}"
@@ -73,12 +90,15 @@ SUDO_OK=0
 SUDO_REASON=""
 REBOOT_COMMAND="sudo /sbin/shutdown -r +1"
 PASSWORD=""
+KCP_TMP=""
+AUTOLOGIN_OPT_IN=0
+REBOOT_CONFIRM=0
 APP_WAIT_SECS="${HANDOVER_APP_WAIT_SECS:-2}"
 QUIT_TIMEOUT="${HANDOVER_QUIT_TIMEOUT:-5}"
 
 # 每个探测/操作完成后收集到这里的「人工还需要做什么」
 MANUAL_ACTIONS=(
-	"TCC 权限（完全磁盘访问 / 屏幕录制）无法由脚本授予：需要在「系统设置 → 隐私与安全性」里手动添加 /bin/bash（以及 Terminal）"
+	"TCC 权限（完全磁盘访问 / 屏幕录制）无法由脚本授予：需要在「系统设置 → 隐私与安全性」里手动添加 /bin/bash（以及 Terminal）；脚本只做只读探测（ls 可读不等于 TCC 已授权/已验证），需人工确认"
 )
 # 缺 NOPASSWD 时给出的建议行（不自动写入 /etc/sudoers）
 SUDOERS_LINES=()
@@ -99,13 +119,14 @@ esc() {
 }
 
 # 把参数拼成 JSON 字符串数组，结果放在 JSON_ARRAY 里；空数组是 []，单项过长截断。
+# 400 字节上限：manualActions 里的中文提示按字节计，160 会把「需人工确认」等关键尾巴截掉。
 JSON_ARRAY=""
 json_array() {
 	local out="" item
 	for item in "$@"; do
 		[ -n "$item" ] || continue
-		if [ "${#item}" -gt 160 ]; then
-			item="${item:0:157}..."
+		if [ "${#item}" -gt 400 ]; then
+			item="${item:0:397}..."
 		fi
 		esc "$item"
 		if [ -n "$out" ]; then
@@ -150,6 +171,7 @@ build_sudoers_lines() {
 		"# /etc/sudoers.d/rent-agent-handover 建议内容（chmod 440 root:wheel，改完用 visudo -cf 校验）"
 		"$TARGET_USER ALL=(root) NOPASSWD: /sbin/shutdown -r +1"
 		"$TARGET_USER ALL=(root) NOPASSWD: /sbin/reboot"
+		"$TARGET_USER ALL=(root) NOPASSWD: /usr/bin/true"
 		"$TARGET_USER ALL=(root) NOPASSWD: /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string $TARGET_USER"
 		"$TARGET_USER ALL=(root) NOPASSWD: /usr/bin/defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser"
 		"$TARGET_USER ALL=(root) NOPASSWD: /bin/cp * /etc/kcpassword"
@@ -163,8 +185,12 @@ build_sudoers_lines() {
 }
 
 emit_result() {
-	local passed="$1" reason="$2" command_json sudoers_json manual_json
+	local passed="$1" reason="$2" command_json sudoers_json manual_json dry_run_json
 	EMITTED=1
+	dry_run_json="false"
+	if [ "$MODE" != "apply" ]; then
+		dry_run_json="true"
+	fi
 	esc "$REBOOT_COMMAND"
 	command_json="$ESCAPED"
 	json_array "${SUDOERS_LINES[@]:-}"
@@ -172,18 +198,34 @@ emit_result() {
 	json_array "${MANUAL_ACTIONS[@]:-}"
 	manual_json="$JSON_ARRAY"
 	esc "$reason"
-	printf '{"passed":%s,"mode":"%s","scriptVersion":"%s","steps":{%s},"rebootCommand":"%s","sudoersSuggested":%s,"manualActions":%s,"reason":"%s"}\n' \
-		"$passed" "$MODE" "$HANDOVER_VERSION" "$STEPS_JSON" "$command_json" "$sudoers_json" "$manual_json" "$ESCAPED"
+	printf '{"passed":%s,"mode":"%s","dryRun":%s,"scriptVersion":"%s","steps":{%s},"rebootCommand":"%s","sudoersSuggested":%s,"manualActions":%s,"reason":"%s"}\n' \
+		"$passed" "$MODE" "$dry_run_json" "$HANDOVER_VERSION" "$STEPS_JSON" "$command_json" "$sudoers_json" "$manual_json" "$ESCAPED"
+}
+
+# kcpassword 临时文件只在这里统一清理：正常结束、失败 return、信号中断和意外退出都走 trap。
+cleanup_kcpassword_tmp() {
+	if [ -n "${KCP_TMP:-}" ]; then
+		rm -f -- "$KCP_TMP" 2>/dev/null || true
+		KCP_TMP=""
+	fi
 }
 
 # 兜底：任何意外退出都保证 stdout 最后一行是合法 JSON。
 on_exit() {
+	local dry_run_json="false"
+	cleanup_kcpassword_tmp
+	if [ "$MODE" != "apply" ]; then
+		dry_run_json="true"
+	fi
 	if [ "${EMITTED:-0}" -eq 0 ]; then
 		EMITTED=1
-		printf '{"passed":false,"mode":"%s","scriptVersion":"%s","steps":{},"reason":"脚本异常终止"}\n' "$MODE" "$HANDOVER_VERSION"
+		printf '{"passed":false,"mode":"%s","dryRun":%s,"scriptVersion":"%s","steps":{},"reason":"脚本异常终止"}\n' "$MODE" "$dry_run_json" "$HANDOVER_VERSION"
 	fi
 }
 trap on_exit EXIT
+trap 'cleanup_kcpassword_tmp; exit 130' INT
+trap 'cleanup_kcpassword_tmp; exit 143' TERM
+trap 'cleanup_kcpassword_tmp; exit 129' HUP
 
 emit_fail() {
 	local code="$1" reason="$2"
@@ -291,11 +333,11 @@ validate_base() {
 	esac
 }
 
-# launchd 启动的进程不保证带 HOME：--apply 时若 HOME 为空，按账户记录取回
-# /Users/<TARGET_USER>（仍然先要求 dscl 记录精确匹配，不放松校验）。
-resolve_home_for_apply() {
+# launchd 启动的进程不保证带 HOME：dry-run / --apply 若 HOME 为空，都按账户记录只读取回
+# /Users/<TARGET_USER>（仍然先要求 dscl 记录精确匹配，不放松校验；不写任何东西）。
+resolve_home_from_dscl() {
 	local desk_home
-	if [ -n "$HOME_RAW" ] || [ "$MODE" != "apply" ]; then
+	if [ -n "$HOME_RAW" ]; then
 		return 0
 	fi
 	if ! command -v dscl >/dev/null 2>&1; then
@@ -334,6 +376,16 @@ print_banner() {
 	printf '%s\n' "模式：$mode_label"
 	printf '%s\n' "租客账户（期望）：$TARGET_USER"
 	printf '%s\n' "主目录：$HOME_NORM"
+	if [ "$AUTOLOGIN_OPT_IN" -eq 1 ]; then
+		printf '%s\n' '自动登录：已显式 opt-in（RESET_AUTOLOGIN=1），--apply 才尝试写 autoLoginUser + /etc/kcpassword'
+	else
+		printf '%s\n' '自动登录：默认不自动写入（只检测并提示人工在系统设置配置；RESET_AUTOLOGIN=1 才写）'
+	fi
+	if [ "$REBOOT_CONFIRM" -eq 1 ]; then
+		printf '%s\n' '重启确认：已提供 RESET_REBOOT_CONFIRM=1（人工确认自动登录与必要权限已处理/接受）'
+	else
+		printf '%s\n' '重启确认：未提供 RESET_REBOOT_CONFIRM=1（--apply 缺省不重启；--no-reboot 不需要）'
+	fi
 	printf '%s\n' "重置结果来源：$([ -n "$RESET_JSON_FILE" ] && printf '%s' "$RESET_JSON_FILE" || printf '未指定（--apply 会自己跑 reset-macos.sh）')"
 	if [ "$NO_REBOOT" -eq 1 ]; then
 		printf '%s\n' '重启：已用 --no-reboot 跳过'
@@ -412,10 +464,9 @@ run_data_step() {
 	if [ "$rc" -ne 0 ]; then
 		step_extra '"source":"none"'
 		record_step dataClean false false "$RESET_LOAD_REASON"
-		if [ "$MODE" = "apply" ]; then
-			HARD_FAIL=1
-			HARD_REASON="数据未确认已清：$RESET_LOAD_REASON"
-		fi
+		# 硬前置失败：dry-run 也 passed:false（dryRun:true），不要误报「检查通过」
+		HARD_FAIL=1
+		HARD_REASON="数据未确认已清：$RESET_LOAD_REASON"
 		return 1
 	fi
 	esc "$RESET_SOURCE"
@@ -426,10 +477,8 @@ run_data_step() {
 	esac
 	if [ "$passed" -ne 1 ]; then
 		record_step dataClean false false "重置结果不是 passed:true，拒绝继续收尾"
-		if [ "$MODE" = "apply" ]; then
-			HARD_FAIL=1
-			HARD_REASON="数据未确认已清（重置结果 passed 不是 true）"
-		fi
+		HARD_FAIL=1
+		HARD_REASON="数据未确认已清（重置结果 passed 不是 true）"
 		return 1
 	fi
 	items_text=""
@@ -463,10 +512,8 @@ run_data_step() {
 	if [ "${#MISSING_DIRS[@]}" -gt 0 ]; then
 		reason="重置结果 passed:true，但以下用户目录仍然存在且不在 items 里：$(printf '%s ' "${MISSING_DIRS[@]}")"
 		record_step dataClean false false "$reason"
-		if [ "$MODE" = "apply" ]; then
-			HARD_FAIL=1
-			HARD_REASON="数据未确认已清（$reason）"
-		fi
+		HARD_FAIL=1
+		HARD_REASON="数据未确认已清（$reason）"
 		return 1
 	fi
 	record_step dataClean true false "六个用户目录均已清理或本来不存在"
@@ -789,10 +836,9 @@ run_autostart_step() {
 
 	if [ -n "$reasons" ]; then
 		record_step autostart false false "$reasons（不重启）"
-		if [ "$MODE" = "apply" ]; then
-			HARD_FAIL=1
-			HARD_REASON="自启动未确认：$reasons"
-		fi
+		# 硬前置失败：dry-run 也 passed:false（dryRun:true），不要误报「检查通过」
+		HARD_FAIL=1
+		HARD_REASON="自启动未确认：$reasons"
 		return 1
 	fi
 	record_step autostart true false "launchd 已注册，plist 与 ProgramArguments 有效"
@@ -839,12 +885,14 @@ run_permissions_step() {
 	step_extra "\"probes\":[$probes_json]"
 	step_extra "\"unreadable\":$denied"
 	step_extra "\"missing\":$missing"
+	step_extra '"verified":false'
+	step_extra '"tccGranted":"unknown"'
+	# 只读探测永远不算「已验证/已授权」：ls 可读不代表 TCC 真的放行。
+	ok="false"
 	if [ "$denied" -gt 0 ]; then
-		ok="false"
-		reason="有 $denied 个受保护路径不可读（TCC 拒绝或权限不足）；脚本无法授予权限，需人工在「系统设置 → 隐私与安全性」处理"
+		reason="有 $denied 个受保护路径不可读（TCC 拒绝或权限不足）；TCC 权限只能人工授予，脚本只报告现状（verified:false），需人工在「系统设置 → 隐私与安全性」处理"
 	else
-		ok="true"
-		reason="已探测受保护路径可读性；TCC 权限只能人工授予，脚本只报告现状"
+		reason="只读探测完成：受保护路径当前可读；但 ls 可读不等于 TCC 已授权，权限步骤只报告、不视为已验证（verified:false），TCC 权限只能人工授予"
 	fi
 	record_step permissions "$ok" false "$reason"
 }
@@ -1013,24 +1061,87 @@ password_available() {
 	return 1
 }
 
-# macOS 自动登录的 /etc/kcpassword：密码逐字节与固定 key 循环 XOR，尾部补 0x00
-# 对齐到 12 字节。纯 bash 实现，不依赖 python/node；密码只在本进程内存和临时文件里出现。
-KCP_KEY=(125 137 82 35 210 188 221 234 163 185 207 147)
+# 从 rent-agent.env 里读取单个开关（handover 由 rent-agent 以子进程调用；rent-agent 只是
+# source 而不 export，所以这里直接读文件，保证写进 rent-agent.env 的开关能生效）。
+ENV_VALUE=""
+read_env_value() {
+	local key="$1" f line val
+	ENV_VALUE=""
+	for f in "$HOME_NORM/.rent-agent/rent-agent.env" "$SCRIPT_DIR/rent-agent.env"; do
+		[ -f "$f" ] || continue
+		while IFS= read -r line; do
+			trim_into "$line"
+			line="$TRIMMED"
+			case "$line" in
+				'' | '#'*) continue ;;
+				"export $key"=*) val="${line#"export $key"=}" ;;
+				"$key"=*) val="${line#"$key"=}" ;;
+				*) continue ;;
+			esac
+			case "$val" in
+				\"*\") val="${val#\"}" val="${val%\"}" ;;
+				\'*\') val="${val#\'}" val="${val%\'}" ;;
+			esac
+			trim_into "$val"
+			val="${TRIMMED%%[[:space:]]*}"
+			[ -n "$val" ] || continue
+			ENV_VALUE="$val"
+			return 0
+		done <"$f"
+	done
+	return 1
+}
+
+# 两个安全开关只认字面量 1：环境变量优先，其次 ~/.rent-agent/rent-agent.env（或脚本同目录）。
+resolve_options() {
+	local v
+	AUTOLOGIN_OPT_IN=0
+	REBOOT_CONFIRM=0
+	if [ -n "${RESET_AUTOLOGIN:-}" ]; then
+		v="$RESET_AUTOLOGIN"
+	elif read_env_value RESET_AUTOLOGIN; then
+		v="$ENV_VALUE"
+	else
+		v="0"
+	fi
+	trim_into "$v"
+	[ "$TRIMMED" = "1" ] && AUTOLOGIN_OPT_IN=1
+	if [ -n "${RESET_REBOOT_CONFIRM:-}" ]; then
+		v="$RESET_REBOOT_CONFIRM"
+	elif read_env_value RESET_REBOOT_CONFIRM; then
+		v="$ENV_VALUE"
+	else
+		v="0"
+	fi
+	trim_into "$v"
+	[ "$TRIMMED" = "1" ] && REBOOT_CONFIRM=1
+}
+
+# macOS 自动登录的 /etc/kcpassword：
+#   · 固定 11 字节 key：7D 89 52 23 D2 BC DD EA A3 B9 1F；
+#   · 明文先补 0x00 到 12 字节的整数倍，且至少补 1 个 0（len%12==0 时补 12 个）；
+#   · 再逐字节与 key 循环 XOR（补的 0 也要 XOR，不是原样追加）。
+# 已知识别向量："short" -> 0ee13d51a6bcddeaa3b91f7d（12 字节）；12 字节密码 -> 24 字节。
+# 纯 bash 实现，不依赖 python/node；密码只在本进程内存和临时文件里出现。
+KCP_KEY=(125 137 82 35 210 188 221 234 163 185 31)
 
 write_kcpassword_file() {
-	local pass="$1" out="$2" byte dec key count rem
+	local pass="$1" out="$2" byte dec key count total
 	: >"$out" || return 1
 	count=0
 	for byte in $(printf '%s' "$pass" | od -An -tu1 -v); do
-		key="${KCP_KEY[$((count % 12))]}"
+		key="${KCP_KEY[$((count % 11))]}"
 		dec=$((byte ^ key))
 		printf "\\$(printf '%03o' "$dec")" >>"$out" || return 1
 		count=$((count + 1))
 	done
-	rem=$(((12 - (count % 12)) % 12))
-	while [ "$rem" -gt 0 ]; do
-		printf '\000' >>"$out" || return 1
-		rem=$((rem - 1))
+	# 至少补 1 个 0，并补到 12 的整数倍：count%12==0 时 12-(count%12) 正好是 12。
+	total=$((count + 12 - (count % 12)))
+	while [ "$count" -lt "$total" ]; do
+		key="${KCP_KEY[$((count % 11))]}"
+		dec=$((0 ^ key))
+		printf "\\$(printf '%03o' "$dec")" >>"$out" || return 1
+		count=$((count + 1))
 	done
 	chmod 600 "$out" 2>/dev/null || true
 	return 0
@@ -1049,9 +1160,13 @@ install_kcpassword() {
 }
 
 run_auto_login_step() {
-	local fdv filevault current reason tmp
+	local fdv filevault current reason tmp optin_json
 	STEP_EXTRA=""
 	filevault="unknown"
+	current=""
+	tmp=""
+	optin_json="false"
+	[ "$AUTOLOGIN_OPT_IN" -eq 1 ] && optin_json="true"
 
 	if command -v fdesetup >/dev/null 2>&1; then
 		fdv="$(fdesetup status 2>/dev/null)"
@@ -1062,33 +1177,62 @@ run_auto_login_step() {
 		esac
 	fi
 	step_extra "\"filevault\":\"$filevault\""
+	step_extra "\"optIn\":$optin_json"
+	step_extra '"verified":false'
+	step_extra '"manualRequired":true'
 
 	if [ "$filevault" = "on" ]; then
-		record_step autoLogin false true "FileVault 已开启：预启动需要密码，自动登录不可能；需先 sudo fdesetup disable 再重试（本次继续后面的步骤）"
+		MANUAL_ACTIONS+=("FileVault 已开启：自动登录不可行；脚本不会自动关闭 FileVault，也不会改任何安全设置；如需自动登录，请人工评估后关闭 FileVault 并重启，或接受不自动登录")
+		record_step autoLogin false true "FileVault 已开启：预启动需要密码，自动登录不可能；脚本不会自动关闭 FileVault（不自动改安全设置），本次不写 autoLoginUser/kcpassword"
 		return 0
 	fi
 
 	if [ "$MODE" != "apply" ]; then
+		if [ "$AUTOLOGIN_OPT_IN" -ne 1 ]; then
+			MANUAL_ACTIONS+=("自动登录默认不自动写入：请在「系统设置 → 用户与群组 → 自动登录」手动配置；或确认 FileVault 已关闭后设 RESET_AUTOLOGIN=1 并重跑")
+			record_step autoLogin false true "dry-run：未设置 RESET_AUTOLOGIN=1，默认不写 autoLoginUser/kcpassword；只检测 FileVault=$filevault 并提示人工在系统设置配置"
+			return 0
+		fi
+		if [ "$SUDO_OK" -ne 1 ]; then
+			MANUAL_ACTIONS+=("自动登录已 opt-in 但 sudo 不可用：先按 README 配置 NOPASSWD sudo，或手动在「系统设置 → 用户与群组 → 自动登录」配置")
+			record_step autoLogin false true "dry-run：已 opt-in 但 sudo 不可用（$SUDO_REASON），--apply 会跳过自动登录写入"
+			return 0
+		fi
 		if password_available; then
 			step_extra '"passwordAvailable":true'
 			printf '[dry-run] 将执行：sudo /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string %s\n' "$TARGET_USER"
-			printf '[dry-run] 将写入 /etc/kcpassword（600 root:wheel，密码不打印）\n'
-			record_step autoLogin true true "dry-run：FileVault=$filevault；--apply 会写入自动登录（密码已就位，不打印）"
+			printf '[dry-run] 将写入 /etc/kcpassword（600 root:wheel，密码不打印；11 字节 key XOR + 补零到 12 字节倍数）\n'
+			MANUAL_ACTIONS+=("自动登录写入后需人工确认生效：重启后验证自动登录；若未生效，手动在「系统设置 → 用户与群组 → 自动登录」配置")
+			record_step autoLogin true true "dry-run：已 opt-in 且 FileVault=$filevault；--apply 会写 autoLoginUser 与 /etc/kcpassword（密码不打印）"
 		else
 			step_extra '"passwordAvailable":false'
-			record_step autoLogin false true "dry-run：FileVault=$filevault，但缺少 RESET_TARGET_PASSWORD；--apply 时自动登录会跳过"
+			MANUAL_ACTIONS+=("自动登录已 opt-in 但缺少 RESET_TARGET_PASSWORD：把密码写进 ~/.rent-agent/rent-agent.env（权限 600）后重跑，或人工在系统设置配置")
+			record_step autoLogin false true "dry-run：已 opt-in，但缺少 RESET_TARGET_PASSWORD；--apply 时自动登录会跳过"
 		fi
 		return 0
 	fi
 
+	if [ "$AUTOLOGIN_OPT_IN" -ne 1 ]; then
+		MANUAL_ACTIONS+=("自动登录默认不自动写入：请在「系统设置 → 用户与群组 → 自动登录」手动配置；如需脚本写入，设 RESET_AUTOLOGIN=1 并确保 FileVault 关闭；确认自动登录与权限已处理后设 RESET_REBOOT_CONFIRM=1 再重启")
+		record_step autoLogin false true "未设置 RESET_AUTOLOGIN=1：默认不写 autoLoginUser/kcpassword，只提示人工配置（FileVault=$filevault）"
+		return 0
+	fi
+
+	if [ "$SUDO_OK" -ne 1 ]; then
+		MANUAL_ACTIONS+=("自动登录已 opt-in 但 sudo 不可用：先按 README 配置 NOPASSWD sudo，或手动在「系统设置 → 用户与群组 → 自动登录」配置")
+		record_step autoLogin false true "已 opt-in 但 sudo 不可用（$SUDO_REASON），跳过自动登录写入（不尝试 sudo 写入）"
+		return 0
+	fi
+
 	if [ "$filevault" != "off" ]; then
-		record_step autoLogin false true "无法确认 FileVault 状态（fdesetup 不可用），保守跳过自动登录"
+		MANUAL_ACTIONS+=("无法确认 FileVault 状态：自动登录保守跳过；请人工确认 FileVault 已关闭或接受不自动登录")
+		record_step autoLogin false true "无法确认 FileVault 状态（fdesetup 不可用或状态异常），保守跳过自动登录"
 		return 0
 	fi
 
 	if ! read_target_password; then
+		MANUAL_ACTIONS+=("自动登录已 opt-in 但缺少 RESET_TARGET_PASSWORD：把密码写进 ~/.rent-agent/rent-agent.env（权限 600）后重跑，或手动在「系统设置 → 用户与群组 → 自动登录」配置")
 		record_step autoLogin false false "缺少 RESET_TARGET_PASSWORD（环境变量或 ~/.rent-agent/rent-agent.env），无法生成 /etc/kcpassword；需人工配置自动登录"
-		MANUAL_ACTIONS+=("自动登录未配置：把 RESET_TARGET_PASSWORD 写进 ~/.rent-agent/rent-agent.env（权限 600）后重跑 handover，或手动在「系统设置 → 用户与群组 → 自动登录」配置")
 		return 0
 	fi
 	step_extra '"passwordAvailable":true'
@@ -1101,34 +1245,38 @@ run_auto_login_step() {
 	plan_cmd "sudo /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string $TARGET_USER"
 	if ! sudo /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string "$TARGET_USER" >/dev/null 2>&1; then
 		PASSWORD=""
+		MANUAL_ACTIONS+=("自动登录未完成：sudo defaults write 失败，参考 README 的 sudoers 建议或手动在「系统设置 → 用户与群组」配置")
 		record_step autoLogin false false "写入 autoLoginUser 失败（可能缺少 NOPASSWD sudo）"
-		MANUAL_ACTIONS+=("自动登录未配置：sudo defaults write 失败，参考 README 的 sudoers 建议或手动在「系统设置 → 用户与群组」配置")
 		return 0
 	fi
 
 	tmp="$(mktemp "${TMPDIR:-/tmp}/handover-kcp.XXXXXX" 2>/dev/null)"
 	if [ -z "$tmp" ]; then
 		PASSWORD=""
+		MANUAL_ACTIONS+=("自动登录未完成：创建 /etc/kcpassword 临时文件失败；请手动配置")
 		record_step autoLogin false false "创建 /etc/kcpassword 临时文件失败"
 		return 0
 	fi
+	KCP_TMP="$tmp"
 	if ! write_kcpassword_file "$PASSWORD" "$tmp"; then
-		rm -f "$tmp"
+		cleanup_kcpassword_tmp
 		PASSWORD=""
+		MANUAL_ACTIONS+=("自动登录未完成：生成 /etc/kcpassword 内容失败；请手动配置")
 		record_step autoLogin false false "生成 /etc/kcpassword 内容失败"
 		return 0
 	fi
 	plan_cmd "sudo /bin/cp <临时文件> /etc/kcpassword && sudo /usr/sbin/chown root:wheel /etc/kcpassword && sudo /bin/chmod 600 /etc/kcpassword"
 	if ! install_kcpassword "$tmp"; then
-		rm -f "$tmp"
+		cleanup_kcpassword_tmp
 		PASSWORD=""
-		record_step autoLogin false false "写入 /etc/kcpassword 失败（可能缺少 NOPASSWD sudo）"
 		MANUAL_ACTIONS+=("自动登录未完成：/etc/kcpassword 写入失败，参考 README 的 sudoers 建议或手动配置")
+		record_step autoLogin false false "写入 /etc/kcpassword 失败（可能缺少 NOPASSWD sudo）"
 		return 0
 	fi
-	rm -f "$tmp"
+	cleanup_kcpassword_tmp
 	PASSWORD=""
 	PASSWORD_SOURCE=""
+	MANUAL_ACTIONS+=("自动登录写入后需人工确认生效：重启后验证自动登录；若未生效，优先检查 FileVault/密码/sudo，并手动在「系统设置 → 用户与群组 → 自动登录」配置")
 
 	reason="已写入 autoLoginUser 和 /etc/kcpassword（600 root:wheel）；重启后应能自动登录"
 	if [ "$current" != "$TARGET_USER" ]; then
@@ -1140,57 +1288,82 @@ run_auto_login_step() {
 
 # ---------- 7. sudo / 重启 ----------
 probe_sudo() {
-	local sudo_json="false" sudo_reason="sudo -n true 失败：需要给 handover 用到的命令配 NOPASSWD（见 sudoersSuggested / README）"
+	local sudo_json="false" sudo_reason="sudo -n /usr/bin/true 失败：需要给 handover 用到的命令（含 /usr/bin/true）配 NOPASSWD（见 sudoersSuggested / README）"
 	STEP_EXTRA=""
 	SUDO_OK=0
 	if ! command -v sudo >/dev/null 2>&1; then
 		SUDO_REASON="找不到 sudo 命令"
-	elif sudo -n true >/dev/null 2>&1; then
+	elif sudo -n /usr/bin/true >/dev/null 2>&1; then
 		SUDO_OK=1
 		sudo_json="true"
-		sudo_reason="sudo -n 可用"
+		sudo_reason="sudo -n /usr/bin/true 可用"
 	fi
 	step_extra "\"available\":$sudo_json"
 	record_step sudo "$sudo_json" false "$sudo_reason"
 }
 
 run_reboot_step() {
+	local confirm_json="false" reboot_reason
 	STEP_EXTRA=""
+	if [ "$REBOOT_CONFIRM" -eq 1 ]; then
+		confirm_json="true"
+	fi
 	if [ "$MODE" != "apply" ]; then
 		printf '[dry-run] 将执行：%s\n' "$REBOOT_COMMAND"
 		step_extra '"initiated":false'
-		record_step reboot true true "dry-run 不重启；--apply 且前置检查通过时会执行 $REBOOT_COMMAND"
+		step_extra "\"confirmed\":$confirm_json"
+		if [ "$NO_REBOOT" -eq 0 ] && [ "$SUDO_OK" -ne 1 ]; then
+			record_step reboot false true "dry-run：sudo 不可用（$SUDO_REASON），--apply 将无法重启；需配 NOPASSWD（见 sudoersSuggested）"
+			HARD_FAIL=1
+			HARD_REASON="sudo 不可用，无法重启"
+			MANUAL_ACTIONS+=("给 handover 配 NOPASSWD sudo（见 sudoersSuggested / README「交付收尾」；含 /usr/bin/true），否则无法自动重启/自动登录")
+			return 0
+		fi
+		record_step reboot true true "dry-run 不重启；--apply 且硬前置通过、sudo 可用并显式设置 RESET_REBOOT_CONFIRM=1 时才会执行 $REBOOT_COMMAND"
 		return 0
 	fi
 	if [ "$NO_REBOOT" -eq 1 ]; then
 		step_extra '"initiated":false'
-		record_step reboot true true "--no-reboot：前置检查通过，未发起重启"
+		step_extra "\"confirmed\":$confirm_json"
+		record_step reboot true true "--no-reboot：前置检查通过，未发起重启（不需要 RESET_REBOOT_CONFIRM）"
 		return 0
 	fi
 	if [ "$HARD_FAIL" -ne 0 ]; then
 		step_extra '"initiated":false'
+		step_extra "\"confirmed\":$confirm_json"
 		record_step reboot false true "前置检查未通过，不重启：$HARD_REASON"
 		return 0
 	fi
 	if [ "$SUDO_OK" -ne 1 ]; then
 		step_extra '"initiated":false'
+		step_extra "\"confirmed\":$confirm_json"
 		record_step reboot false true "sudo 不可用（$SUDO_REASON），未重启；需给 handover 配 NOPASSWD（见 sudoersSuggested）"
 		HARD_FAIL=1
 		HARD_REASON="sudo 不可用，无法重启"
-		MANUAL_ACTIONS+=("给 handover 配 NOPASSWD sudo（见 sudoersSuggested / README「交付收尾」），否则无法自动重启/自动登录")
+		MANUAL_ACTIONS+=("给 handover 配 NOPASSWD sudo（见 sudoersSuggested / README「交付收尾」；含 /usr/bin/true），否则无法自动重启/自动登录")
 		return 0
 	fi
-	printf '即将执行：%s\n' "$REBOOT_COMMAND"
+	if [ "$REBOOT_CONFIRM" -ne 1 ]; then
+		step_extra '"initiated":false'
+		step_extra '"confirmed":false'
+		record_step reboot false true "缺少人工确认：未设置 RESET_REBOOT_CONFIRM=1，拒绝重启（fail closed）"
+		HARD_FAIL=1
+		HARD_REASON="缺少人工重启确认（RESET_REBOOT_CONFIRM=1）"
+		MANUAL_ACTIONS+=("重启人工确认：确认自动登录（已按需配置或明确接受不自动登录）与必要权限（TCC/FileVault）已处理，再在 rent-agent.env 设 RESET_REBOOT_CONFIRM=1 后重跑；缺省一律不重启")
+		return 0
+	fi
+	step_extra '"confirmed":true'
+	printf '即将执行：%s（已人工确认 RESET_REBOOT_CONFIRM=1）\n' "$REBOOT_COMMAND"
 	if sudo /sbin/shutdown -r +1 >/dev/null 2>&1; then
 		step_extra '"initiated":true'
-		record_step reboot true false "已发起重启（1 分钟后；JSON 输出后本进程立即退出）"
+		record_step reboot true false "已人工确认并已发起重启（1 分钟后；JSON 输出后本进程立即退出）"
 		printf '收尾：已发起重启（1 分钟后）。\n'
 		return 0
 	fi
 	printf 'shutdown 失败，尝试 sudo /sbin/reboot\n'
 	if sudo /sbin/reboot >/dev/null 2>&1; then
 		step_extra '"initiated":true'
-		record_step reboot true false "已发起重启（reboot）"
+		record_step reboot true false "已人工确认并已发起重启（reboot）"
 		printf '收尾：已发起重启。\n'
 		return 0
 	fi
@@ -1203,7 +1376,7 @@ run_reboot_step() {
 
 # ---------- 主流程 ----------
 usage() {
-	sed -n '2,60p' "${BASH_SOURCE[0]}" 2>/dev/null | sed 's/^# \{0,1\}//'
+	sed -n '2,/^set -uo pipefail$/p' "${BASH_SOURCE[0]}" 2>/dev/null | sed 's/^# \{0,1\}//' | sed '$d'
 }
 
 main() {
@@ -1241,8 +1414,9 @@ main() {
 		RESET_JSON_FILE="$HANDOVER_RESET_JSON_FILE"
 	fi
 
-	resolve_home_for_apply
+	resolve_home_from_dscl
 	validate_base
+	resolve_options
 	build_sudoers_lines
 	build_exclusions
 	check_platform_for_apply
@@ -1281,7 +1455,7 @@ main() {
 		finish 1 "$HARD_REASON"
 	fi
 	if [ "$MODE" = "apply" ] && [ "$NO_REBOOT" -eq 0 ]; then
-		finish 0 "收尾完成：数据已清、应用已关、自启动有效，已发起重启"
+		finish 0 "收尾完成：数据已清、应用已关、自启动有效，已人工确认并已发起重启"
 	fi
 	finish 0 "收尾检查完成：前置条件通过（未重启）"
 }
