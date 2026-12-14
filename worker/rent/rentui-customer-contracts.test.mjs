@@ -1,6 +1,6 @@
 // 客户页 /rent/ 的前后端契约回归。
 //
-// 这里全是「前端读后端根本不返回的字段」「下载把整页导航成裸 JSON」「成功后还能再下第二单」
+// 这里全是「前端读后端根本不返回的字段」「成功后还能再下第二单」
 // 这类线上会真实坑到客户的缺陷，用源码文本断言守住，避免以后又被改回去。
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -28,42 +28,6 @@ test("找回订单按钮有 busy 态和 60 秒冷却，避免连点重复发信"
 	assert.match(SCRIPT, /findBtn\.textContent = "发送中…";/);
 	assert.match(SCRIPT, /findCooldownUntil = Date\.now\(\) \+ FIND_COOLDOWN_MS;/);
 	assert.match(SCRIPT, /waitMs > 0/);
-});
-
-test("下载备份先查 status 再 fetch/blob，不把整页导航成裸 JSON", () => {
-	// 后端 /backup/status 的签名是 GET ?no=<订单号>&pass=<密码>
-	assert.match(SCRIPT, /\/rent\/api\/backup\/status\?no=/);
-	assert.match(SCRIPT, /function downloadBackup\(orderNo, password, btn\)/);
-	assert.match(SCRIPT, /URL\.createObjectURL\(blob\)/);
-	assert.match(SCRIPT, /a\.download = name;/);
-	assert.match(SCRIPT, /r\.blob\(\)/);
-	// 关键：不能再有整页跳转
-	assert.doesNotMatch(SCRIPT, /window\.location\.href\s*=/);
-	assert.doesNotMatch(SCRIPT, /location\.href\s*=/);
-
-	const fn = SCRIPT.slice(SCRIPT.indexOf("function downloadBackup"));
-	const statusAt = fn.indexOf("/rent/api/backup/status?no=");
-	const downloadAt = fn.indexOf("/rent/api/backup/download?no=");
-	assert.ok(statusAt >= 0 && downloadAt > statusAt, "必须先查 status 再拼下载地址");
-	assert.match(fn, /d\.status !== "stored"/, "只有 stored 状态才允许下载");
-});
-
-test("备份下载失败只在页面内提示（backupMsg），不离开当前页", () => {
-	const fn = SCRIPT.slice(SCRIPT.indexOf("function downloadBackup"));
-	assert.match(fn, /var fail = function \(text\)/);
-	assert.match(fn, /fail\(\(e && e\.error\) \|\| "下载失败，请稍后重试"\)/);
-	assert.match(fn, /fail\("下载失败，请检查网络后重试"\)/);
-	// 后端这两个接口目前只支持 GET + query 里的密码，注释里要写清楚，不能假装已经支持 token
-	assert.match(SCRIPT, /只支持 GET/);
-});
-
-test("备份文案不再自相矛盾，且如实说明「已有备份不会覆盖」", () => {
-	assert.doesNotMatch(PAGE, /把密码发给客服/);
-	assert.match(PAGE, /我们也打不开、也不需要你的密码/);
-	// 后端已有备份时返回 409 且不会覆盖，但它的 error 文案写成「重新备份会覆盖上一次」
-	assert.match(SCRIPT, /__status === 409/);
-	assert.match(SCRIPT, /不会覆盖也不会重新生成/);
-	assert.match(SCRIPT, /不会覆盖旧备份/);
 });
 
 test("退租确认框换行是真正的 \\n，不是字面量反斜杠 n", () => {

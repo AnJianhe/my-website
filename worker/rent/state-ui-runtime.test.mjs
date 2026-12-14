@@ -19,7 +19,7 @@ function harness() {
     if (!els.has(id)) els.set(id, { textContent:'', innerHTML:'', style:{}, classList:{add(){},remove(){}}, scrollIntoView(){}, addEventListener(){} });
     return els.get(id);
   }
-  const ctx = { document:{getElementById:element}, escape:String, fmtBeijing:()=> '日期', renderCredential(){}, renderBackup(){}, renderService(){}, lkMsg(){}, codeEl:null, Number, Date, Math, Event:class {}, startRenew(){}, selected:new Set(), queuePositions:new Map(), STATUS_LABEL:{pending:'待付款',paid:'已到账',refunded:'已退款',cancelled:'已取消'}, date:()=> '日期', rentUnconfirmedHours:()=>null, orderTimeline:()=>'' };
+  const ctx = { document:{getElementById:element}, escape:String, fmtBeijing:()=> '日期', renderCredential(){}, renderService(){}, lkMsg(){}, codeEl:null, Number, Date, Math, Event:class {}, startRenew(){}, selected:new Set(), queuePositions:new Map(), STATUS_LABEL:{pending:'待付款',paid:'已到账',refunded:'已退款',cancelled:'已取消'}, date:()=> '日期', rentUnconfirmedHours:()=>null, orderTimeline:()=>'' };
   vm.createContext(ctx);
   vm.runInContext(progress + '\n' + card + '\nfunction applyLookup(d) {\n' + lookup + '\n}', ctx);
   return { ctx, element };

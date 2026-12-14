@@ -12,7 +12,6 @@ import { listKv } from "../kv-list.js";
  */
 
 import { dispatchAlert, shouldAlert } from "./alert.js";
-import { backupStatus, createBackup, downloadBackup, uploadBackup } from "./backup.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordReset } from "./reset.js";
 import { claimAndInsertOrder, releaseDevice } from "./d1-store.js";
@@ -463,49 +462,6 @@ async function handle(request, env) {
 			} catch { /* 记录失败不影响交付结果 */ }
 		}
 		return json({ ok: true, orderId: result.orderId, deliveryState: "done", duplicate: result.duplicate === true, mailed });
-	}
-	// 自助备份：必须先用订单邮箱验证码换到票据，单凭订单号不签发任何下载凭据。
-	if (path === "/backup/create" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const body = await readJson(request);
-		const no = String(body?.orderId || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		const o = await getOrder(kv, no);
-		if (!o || o.id !== no) return json({ ok: false, error: "验证失败，请核对订单号或重新验证邮箱。" }, 401);
-		if (!(await verifyTicket(kv, o, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
-		return createBackup(env, kv, no);
-	}
-	// 客户数据备份：Mac 端上传密文（设备 token 认证）
-	if (path === "/backup/upload" && request.method === "POST") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
-		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
-		const deviceId = String(url.searchParams.get("device") || "").trim();
-		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
-		const draw = await kv.get(DEVICE_PREFIX + deviceId);
-		let drec;
-		try { drec = JSON.parse(draw); } catch { drec = null; }
-		if (!drec || typeof drec !== "object" || !drec.tokenHash || !equal(await hashToken(token), drec.tokenHash)) {
-			return json({ ok: false, error: "设备认证失败" }, 401);
-		}
-		if (!drec.orderId) return json({ ok: false, error: "这台设备当前没有绑定订单" }, 409);
-		return uploadBackup(env, kv, drec.orderId, request);
-	}
-	// 客户数据备份：查状态
-	if (path === "/backup/status" && request.method === "GET") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const no = String(url.searchParams.get("no") || "").trim();
-		const pw = String(url.searchParams.get("pass") || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		return backupStatus(env, kv, no, pw);
-	}
-	// 客户数据备份：下载
-	if (path === "/backup/download" && request.method === "GET") {
-		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
-		const no = String(url.searchParams.get("no") || "").trim();
-		const pw = String(url.searchParams.get("pass") || "").trim();
-		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号格式不对" }, 400);
-		return downloadBackup(env, kv, no, pw);
 	}
 	// 自助开票 / 报障：必须持有该订单的邮箱验证票据，避免他人凭订单号代提。
 	if (path === "/order/request" && request.method === "POST") {

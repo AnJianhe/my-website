@@ -24,7 +24,7 @@ function makeRentFetch(fetchImpl) {
 test("客户页不再有裸 fetch 直接打 /rent/api/", () => {
 	const bare = PAGE.match(/(^|[^t])fetch\("\/rent\/api\//g) || [];
 	assert.deepEqual(bare, [], "还有接口请求绕过了超时封装：" + bare.join(", "));
-	assert.equal((PAGE.match(/rentFetch\("\/rent\/api\//g) || []).length, 12, "客户端接口调用应该都走 rentFetch");
+	assert.equal((PAGE.match(/rentFetch\("\/rent\/api\//g) || []).length, 11, "客户端接口调用应该都走 rentFetch");
 });
 
 test("默认超时是 15 秒，不是无限等", () => {
