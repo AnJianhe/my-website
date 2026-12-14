@@ -88,6 +88,7 @@ export async function startDelivery(kv, orderId) {
 	const order = await readRecord(kv, ORDER_PREFIX + orderId);
 	if (!order || order.id !== orderId) return fail("没有这个订单", 404);
 	if (order.status !== "paid") return fail("订单尚未付款，不能发起交付", 409);
+	if (order.refundedAt || order.finishedAt || order.credentialsRevokedAt || (order.releasedAt && !order.holdReleasedAt)) return fail("订单已经终结，不能发起交付", 409);
 
 	const deviceId = typeof order.deviceId === "string" ? order.deviceId : "";
 	if (!DEVICE_ID_RE.test(deviceId)) return fail("订单还没有绑定设备，不能发起交付", 409);

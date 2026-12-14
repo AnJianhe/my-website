@@ -98,6 +98,13 @@ const devicePost = (path, body) => new Request("https://x.test/rent/api/device/"
 	body: JSON.stringify({ deviceId: DEVICE, ...body }),
 });
 
+// 到期/退租后设备会挂上「换新 UU 验证码」待办；下一单分配会等它完成，
+// 真实流程里是代理在心跳里调 reset-code 后回 /device/rotate。测试里直接模拟这个确认。
+const finishRotation = async (env) => {
+	const res = await handleRentApi(devicePost("rotate", { rotated: true }), env);
+	assert.equal(res.status, 200, await res.text());
+};
+
 test("交付 → 到期回收作废凭据 → 下一单不重新重置就发不出凭据", async (t) => {
 	t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
 	t.mock.method(console, "log", () => {});
@@ -132,7 +139,10 @@ test("交付 → 到期回收作废凭据 → 下一单不重新重置就发不�
 	assert.equal(order.resetPending, true, "要标记待清理");
 	assert.equal(kv.data.has("dly:" + DEVICE), false, "没走完的交付待办要清掉");
 	assert.equal(JSON.parse(kv.data.get("dev:" + DEVICE)).orderId, "", "设备要回池子");
+	assert.equal(JSON.parse(kv.data.get("dev:" + DEVICE)).uuRotatePending?.orderId, orderNo, "到期后要给设备挂换新凭据待办");
 	assert.equal(d1.sqlite.prepare("SELECT order_id FROM devices WHERE id=?").get(DEVICE).order_id, "");
+	// 真实流程：代理先完成 UU 换新并确认，设备才能分给下一单（防止旧待办刷掉新租客验证码）
+	await finishRotation(env);
 
 	// 下一单：交付闸门要求「这次交付之后」重新跑过重置
 	const next = await createAndPay(env, kv, mails);
@@ -179,11 +189,13 @@ test("客户自助退租：设备立即回池、凭据立刻失效、下一单�
 	assert.equal(order.uuCode, "");
 	assert.equal(order.uuPass, "");
 	assert.equal(JSON.parse(kv.data.get("dev:" + DEVICE)).orderId, "");
+	assert.equal(JSON.parse(kv.data.get("dev:" + DEVICE)).uuRotatePending?.orderId, orderNo, "退租后要挂换新凭据待办");
 	assert.equal(kv.data.has("dly:" + DEVICE), false);
 
 	// 重复点不会把状态搞乱
 	const again = await (await handleRentApi(new Request("https://x.test/rent/api/order/finish", json({ no: orderNo, ticket })), env)).json();
 	assert.equal(again.ok, true);
+	await finishRotation(env);
 	assert.equal(again.duplicate, true);
 
 	// 下一单：仍然必须先重置
