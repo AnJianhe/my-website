@@ -2244,6 +2244,7 @@ const rateText = RATE.toFixed(2);
             function renderProgress(d) {
                 var box = document.getElementById("lkProgress");
                 if (!box) return;
+                if (d.finishedAt) { box.textContent = "已提交退租，设备回收状态以后台核对为准；数据按清理政策处理。"; return; }
                 if (!d.paid) { box.innerHTML = ""; return; }
                 var now = Date.now();
                 var stages = ["待付款", "已付款", "已交付", "使用中"];
@@ -2765,7 +2766,7 @@ const rateText = RATE.toFixed(2);
                             if (codeEl) codeEl.value = "";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
-                            var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : "";
+                            var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : d.finishedAt ? "已退租" : "";
                             var stateText = closed || (d.paid ? "已到账" : d.reserved ? "预定中" : "待付款");
                             document.getElementById("lkInfo").textContent =
                                 d.planName + "　应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
@@ -2775,7 +2776,7 @@ const rateText = RATE.toFixed(2);
                             var dep = d.depositRecord;
                             if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : dep.status === "applied" ? "已在整单里抵扣" : dep.status === "refunded" ? "已退还" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
                             // 尾款 = 订单金额 − 已确认定金（只认人工核对过的定金；未到账才显示）
-                            if (!d.paid && Number(d.depositConfirmed) > 0) {
+                            if (!d.paid && !closed && Number(d.depositConfirmed) > 0) {
                                 document.getElementById("lkInfo").textContent += "　尾款：¥" + Number(d.balanceDue).toLocaleString("zh-CN")
                                     + "（应付 ¥" + Number(d.amount).toLocaleString("zh-CN") + " − 已确认定金 ¥" + Number(d.depositConfirmed).toLocaleString("zh-CN") + "）";
                             }
@@ -2787,7 +2788,7 @@ const rateText = RATE.toFixed(2);
                             document.getElementById("finishRent").style.display = d.paid && !closed && !d.finishedAt ? "" : "none";
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
-                            lkMsg(d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
+                            lkMsg(closed ? "这笔订单" + closed + "。" : d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
                             renderProgress(d);
                             renderCredential(d);
                             renderBackup(d);
@@ -2832,7 +2833,7 @@ const rateText = RATE.toFixed(2);
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
                             if (d && d.ok) {
-                                lkMsg(d.message || "已退租，感谢使用。", "text-(--primary)");
+                                lkMsg("已提交退租，设备回收状态以后台核对为准；数据按清理政策处理。", "text-(--primary)");
                                 document.getElementById("payDeposit").style.display = "none";
                                 document.getElementById("uploadDeposit").style.display = "none";
                                 document.getElementById("uploadFull").style.display = "none";
@@ -2843,7 +2844,7 @@ const rateText = RATE.toFixed(2);
                                 // 否则客户会以为还处在使用中。
                                 var progressBox = document.getElementById("lkProgress");
                                 if (progressBox) {
-                                    progressBox.textContent = "已退租，机器已释放回池子；数据会在下次交付前清空。";
+                                    progressBox.textContent = "已提交退租，设备回收状态以后台核对为准；数据按清理政策处理。";
                                 }
                                 lkOrder.finishedAt = Date.now();
                             } else {

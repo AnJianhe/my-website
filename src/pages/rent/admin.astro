@@ -1533,7 +1533,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + '<div class="oc-meta-row"><dt>设备</dt><dd>' + escape(o.deviceId || '—') + '</dd></div>'
                 + '<div class="oc-meta-row"><dt>到期</dt><dd>' + escape(date(o.expiresAt)) + '</dd></div>'
                 // 尾款 = 订单金额 − 已确认定金；已到账/没有确认定金就不显示，避免噪音
-                + (o.status !== 'paid' && Number(o.depositConfirmed) > 0
+                + (o.status !== 'paid' && o.status !== 'refunded' && o.status !== 'cancelled' && !o.finishedAt && Number(o.depositConfirmed) > 0
                     ? '<div class="oc-meta-row"><dt>尾款</dt><dd>¥' + escape(String(Number(o.balanceDue).toLocaleString('zh-CN')))
                         + ' <span class="text-xs text-75">（¥' + escape(String(Number(o.amount || 0).toLocaleString('zh-CN'))) + ' − 定金 ¥'
                         + escape(String(Number(o.depositConfirmed).toLocaleString('zh-CN'))) + '）</span></dd></div>'
@@ -2872,7 +2872,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 if (reference === null) return;
                 if (!reference.trim()) { status.textContent = '备注为空，已取消退还记账。'; toast('备注不能为空，已取消退还记账', 'warn'); return; }
                 path = 'deposit-refund';
-                body = { id, reference: reference.trim() };
+                body = { id, confirmOrderId: id, reference: reference.trim() };
             } else if (button.dataset.action === 'edit-email') {
                 if (!order) return;
                 const input = prompt('修改订单邮箱（只保存邮箱，不发送邮件）', order.email || '');
