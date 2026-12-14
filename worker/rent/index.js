@@ -534,7 +534,14 @@ async function handle(request, env) {
 			// 客户页会同时显示「已退款」和「按协议你可以要求退款」，自相矛盾；
 			// 补偿天数同理（退款之后这 N 天使用时间已经没有意义），一并按 status==="paid" 收口。
 			const showAdjustment = o.status === "paid";
-			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(await readDeposit(kv, o.id)), nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
+			// 定金抵扣展示：已确认（或被抵扣）的定金从应付里扣掉，给出「尾款」；
+			// 只认人工核对过的 confirmed/applied，pending_review 的截图不算数。
+			let depositRecord = null;
+			try { depositRecord = await readDeposit(kv, o.id); } catch { depositRecord = null; }
+			const depositConfirmed = depositRecord && (depositRecord.status === "confirmed" || depositRecord.status === "applied")
+				? Number(depositRecord.amount) || 0 : 0;
+			const balanceDue = o.status === "paid" ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
+			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。

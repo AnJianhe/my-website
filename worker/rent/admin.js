@@ -376,6 +376,16 @@ export async function handleRentAdmin(request, env) {
 		}
 		if (request.method === "GET" && path === "orders") {
 			const orders = (await list(kv, "ord:", "http.rent.admin.orders")).map((r) => safeOrder(r.value)).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+			// 给未到账的单子补上「已确认定金 / 尾款」，后台卡片直接显示，不用再点开定金核账去算。
+			// 只对未到账的单子读定金记录（最多 100 条），避免列表接口 KV 读放大。
+			const pending = orders.filter((o) => o && o.status !== "paid").slice(0, 100);
+			await Promise.all(pending.map(async (o) => {
+				let rec = null;
+				try { rec = await readDeposit(kv, o.id); } catch { rec = null; }
+				const confirmed = rec && (rec.status === "confirmed" || rec.status === "applied") ? Number(rec.amount) || 0 : 0;
+				o.depositConfirmed = confirmed;
+				o.balanceDue = Math.max(0, Number(o.amount || 0) - confirmed);
+			}));
 			return json({ ok: true, orders, notice: NOTICE });
 		}
 		// 排队顺序：只返回顺序，不返回客户信息；前端拿订单列表自己对应。
@@ -886,6 +896,10 @@ export async function handleRentAdmin(request, env) {
 			await sendCustomerStatus(env, order, "refunded");
 		} else if (path === "export") {
 			// 个人信息导出：把这一单里跟客户有关的信息整理成 JSON 交给他（个保法权利）
+			let exportDeposit = null;
+			try { exportDeposit = await readDeposit(kv, order.id); } catch { exportDeposit = null; }
+			const exportDepositConfirmed = exportDeposit && (exportDeposit.status === "confirmed" || exportDeposit.status === "applied")
+				? Number(exportDeposit.amount) || 0 : 0;
 			const payload = {
 				orderNo: order.id,
 				name: order.name || "",
@@ -925,6 +939,9 @@ export async function handleRentAdmin(request, env) {
 				credentialsRevokedAt: order.credentialsRevokedAt || 0,
 				finishedAt: order.finishedAt || 0,
 				finishedBy: order.finishedBy || "",
+				// 定金与尾款（已确认定金从应付里扣掉；已到账的尾款为 0）
+				depositConfirmed: exportDepositConfirmed,
+				balanceDue: order.status === "paid" ? 0 : Math.max(0, Number(order.amount || 0) - exportDepositConfirmed),
 				exportedAt: Date.now(),
 			};
 			return json({ ok: true, data: payload, notice: NOTICE });
