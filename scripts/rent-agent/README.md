@@ -370,7 +370,7 @@ RESET_REBOOT_CONFIRM=1 ~/.rent-agent/handover-macos.sh --apply --reset-json /tmp
 
 ### dry-run 的 `passed` 语义（三个脚本不同，别混用）
 
-- `reset-macos.sh` dry-run：`passed` **恒为 `false`**、`dryRun:true`，表示「未执行」，不是检查通过；硬前置失败会写进 `reason`/`blocked`。
+- `reset-macos.sh` dry-run：`passed` 为 `false`（表示本次没有执行删除），输出不含 `dryRun` 字段；只打印计划与受保护项，硬前置失败会写进 `reason`/`blocked`。
 - `handover-macos.sh` dry-run：`dryRun:true`；硬前置（数据已清、自启动有效、sudo 可用；未 `--no-reboot` 时）通过时可以 `passed:true`，表示「计划可执行、但什么都没执行」；**硬前置失败时 `passed:false` 并非零退出**，不误导。
 - `rent-agent.sh --dry-run`：只打印指标 payload，在发心跳前就退出；**不发请求、不执行交付/重置、不调用 handover、不读取任何 UU 凭据**。
 
@@ -593,7 +593,7 @@ node --test "scripts/rent-agent/*.test.cjs"   # 三个测试一起跑
 `reset-macos.test.cjs` 在临时 HOME（哨兵文件 + 受保护的 `rent-agent.env`）上验证：
 
 - `bash -n` 语法检查、bash 3.2 兼容扫描；`reset-macos.sh` 与站点托管副本逐字节一致；
-- dry-run 的最后一行 stdout 是合法 JSON：`passed:false`、`dryRun:true`，哨兵文件和 `rent-agent.env` 全部保留；手动 `--apply` 默认不纳入六个用户目录，加 `--wipe-user-data` 才纳入；
+- dry-run 的最后一行 stdout 是合法 JSON：`passed:false`（输出不含 `dryRun` 字段），哨兵文件和 `rent-agent.env` 全部保留；手动 `--apply` 默认不纳入六个用户目录，加 `--wipe-user-data` 才纳入；
 - 在非 macOS 上 `--apply` fail closed：非零退出、`passed:false`、不删除任何东西；
 - 未知参数 fail closed。
 
