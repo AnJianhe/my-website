@@ -713,6 +713,19 @@ run_apply() {
 		exit 1
 	fi
 
+	# 收集阶段就被 blocked 的条目（例如 /Users/Shared 下属于其他普通用户、租客账户删不掉的
+	# 上一位租客数据）不在 CANDIDATES 里，residual 会是 0——不能因此当成清理干净放行。
+	if [ "${#BLOCKED[@]}" -gt 0 ]; then
+		if [ "$ALLOW_BLOCKED" -eq 1 ]; then
+			printf '%d 项被跳过/受保护（见 blocked），按 --allow-blocked 放行。\n' "${#BLOCKED[@]}"
+			emit_result true "已清理可控项；${#BLOCKED[@]} 项被 blocked（受保护或共享目录属主不可删），已按 --allow-blocked 放行"
+			exit 0
+		fi
+		printf '残留校验失败：%d 项被 blocked（受保护或共享目录属主不可删，见 blocked）。\n' "${#BLOCKED[@]}"
+		emit_result false "残留校验失败：${#BLOCKED[@]} 项被 blocked（没有清理干净，需人工处理或显式 --allow-blocked）"
+		exit 1
+	fi
+
 	printf '残留校验通过：所有计划删除的路径均已清除。\n'
 	emit_result true "清理完成"
 	exit 0
