@@ -524,10 +524,10 @@ const rateText = RATE.toFixed(2);
                             </div>
                             <div class="renew-item">
                                 <b>不续费</b>
-                                <p>到期后机器数据自动清空，机器收回。</p>
+                                <p>到期后远程凭据先作废，机器收回；下一次交付前会清理上一位租客的用户级数据（含文稿 / 下载 / 桌面等）。</p>
                             </div>
                         </div>
-                        <p class="hint">机器上的东西请自己备份到网盘或别处。到期不续费会清空，清空之后找不回来。</p>
+                        <p class="hint">机器上的东西请自己备份到网盘或别处。到期不续费会清理，清空之后找不回来；系统级残留不保证彻底清除。</p>
                     </div>
                 </div>
             </div>
@@ -544,7 +544,7 @@ const rateText = RATE.toFixed(2);
                 <div class="proto">
                     <a href="/rent/terms/">
                         <b>用户服务协议 →</b>
-                        <span>服务内容、租期费用、交付验收、使用红线、到期清空、退款规则。</span>
+                        <span>服务内容、租期费用、交付验收、使用红线、到期回收、退款规则。</span>
                     </a>
                     <a href="/rent/privacy/">
                         <b>隐私声明 →</b>
@@ -553,7 +553,7 @@ const rateText = RATE.toFixed(2);
                 </div>
 
                 <p class="hint">
-                    三句话版本：<b>不看你机器里的东西</b>、<b>不卖你的联系方式</b>、<b>到期不续费就清空数据，请自己备份</b>。
+                    三句话版本：<b>只采运行指标、不读你的文件</b>、<b>不卖你的联系方式</b>、<b>到期作废凭据、下次交付前清数据，请自己备份</b>。
                 </p>
             </div>
         </section>
@@ -2446,7 +2446,7 @@ const rateText = RATE.toFixed(2);
                 if (!d.paid) { box.classList.add("hidden"); return; }
                 box.classList.remove("hidden");
                 box.innerHTML = '<p class="text-sm font-semibold text-90 mb-2">离租前数据备份 · ¥19</p>'
-                    + '<p class="text-xs text-75 leading-relaxed mb-3">到期不续费的话，机器会清空交给下一位客户。'
+                    + '<p class="text-xs text-75 leading-relaxed mb-3">到期不续费的话，机器会在下一次交付前清理后交给下一位客户。'
                     + '花 ¥19 可以把你的项目文件、<code>~/.claude</code>、配置打包加密，存 7 天给你下载。</p>'
                     + '<p class="text-xs text-amber-600 leading-relaxed mb-3">备份文件用你自己的密码加密，'
                     + '<b>我们也打不开、也不需要你的密码</b>。密码只在生成时显示一次，忘了就永远解不开，'
