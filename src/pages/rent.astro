@@ -2774,6 +2774,11 @@ const rateText = RATE.toFixed(2);
                                 + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
                             var dep = d.depositRecord;
                             if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : dep.status === "applied" ? "已在整单里抵扣" : dep.status === "refunded" ? "已退还" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
+                            // 尾款 = 订单金额 − 已确认定金（只认人工核对过的定金；未到账才显示）
+                            if (!d.paid && Number(d.depositConfirmed) > 0) {
+                                document.getElementById("lkInfo").textContent += "　尾款：¥" + Number(d.balanceDue).toLocaleString("zh-CN")
+                                    + "（应付 ¥" + Number(d.amount).toLocaleString("zh-CN") + " − 已确认定金 ¥" + Number(d.depositConfirmed).toLocaleString("zh-CN") + "）";
+                            }
                             document.getElementById("payDeposit").style.display = d.paid || closed || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
                             document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
