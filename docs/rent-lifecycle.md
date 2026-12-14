@@ -116,6 +116,7 @@
 | `resetRequiredAt` + `rst:<设备>` | 重置闸门：设备必须在这之后、用同一个交付号跑过重置 |
 | `resetPending` / `resetPendingReason` | 租期结束（到期 / 退租 / 退款）后待清理；下次交付成功时自动收掉 |
 | `credentialsRevokedAt` | 远程凭据作废时间（到期回收、退款、客户退租都会写） |
+| `uuRotatePending` / `uuCredentialsRotatedAt` | 到期 / 退租 / 退款后要求**机器上**也换新 UU 验证码：订单与 `dev:<设备>` 各写一份待办，代理心跳拿到 `rotate` 后调 `uuyc-cli assist reset-code` 并回 `POST /rent/api/device/rotate`；成功后清待办、设备写 `uuRotatedAt`、订单写 `uuCredentialsRotatedAt` |
 | `compensation` / `lateConfirmDays` / `refundEligibleAt` | 12 小时补偿与 24 小时退款资格 |
 | `finishedAt` / `finishedBy` | 客户自助「我用完了」 |
 

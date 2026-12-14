@@ -15,6 +15,7 @@ import { enqueueOrder, leaveQueue, readQueue } from "./queue-d1.js";
 import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 import { dispatchAlert } from "./alert.js";
 import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
+import { rotateTask, withRotatePending } from "./uu-rotate.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -859,6 +860,10 @@ export async function handleRentAdmin(request, env) {
 			order.uuAssistId = "";
 			order.uuUpdatedAt = 0;
 			order.credentialsRevokedAt = refundAt;
+			// 清空我们存的凭据只是不再展示，UU 那边的旧验证码还能用：给设备挂轮换待办，
+			// 代理下次心跳调 assist reset-code 让旧码失效、换一个新码；订单上留痕便于后台/导出看到。
+			const rotate = refundDeviceId ? rotateTask(order.id, "refunded", refundAt) : null;
+			if (rotate) order.uuRotatePending = true;
 			// 交付过的机器上还留着客户数据：标待清理，下次交付前闸门会强制重置
 			if (Number(order.deliveredAt) > 0 || order.deliveryState === "done") {
 				order.resetPending = true;
@@ -876,8 +881,17 @@ export async function handleRentAdmin(request, env) {
 				const draw = await kv.get(dkey);
 				let drec = null;
 				try { drec = draw ? JSON.parse(draw) : null; } catch { drec = null; }
+				// 设备记录只读改写：保留 tokenHash / assignments / metrics / agentVersion 等原字段
+				// （参考 device-token 分支的注释）；已经挂到别的订单时 withRotatePending 返回 null，
+				// 不把旧单的轮换待办挂到新租客的机器上。
 				if (drec && drec.orderId === order.id) {
-					await kv.put(dkey, JSON.stringify({ ...drec, orderId: "", releasedAt: refundAt }));
+					const base = { ...drec, orderId: "", releasedAt: refundAt };
+					const next = rotate ? withRotatePending(base, rotate) : base;
+					if (next) await kv.put(dkey, JSON.stringify(next));
+				} else if (drec && !drec.orderId && rotate) {
+					// 设备已经空闲（例如释放步骤之前成功过）：只补挂轮换待办，不碰其它字段。
+					const next = withRotatePending(drec, rotate);
+					if (next) await kv.put(dkey, JSON.stringify(next));
 				}
 				// 没走完的交付待办也清掉，别让机器卡在 pending 状态挡住下一位租客
 				try {
@@ -937,6 +951,9 @@ export async function handleRentAdmin(request, env) {
 				resetPending: order.resetPending === true,
 				resetPendingReason: order.resetPendingReason || "",
 				credentialsRevokedAt: order.credentialsRevokedAt || 0,
+				// 换新凭据：是否还有待机器执行的轮换、机器什么时候换完
+				uuRotatePending: order.uuRotatePending === true,
+				uuCredentialsRotatedAt: order.uuCredentialsRotatedAt || 0,
 				finishedAt: order.finishedAt || 0,
 				finishedBy: order.finishedBy || "",
 				// 定金与尾款（已确认定金从应付里扣掉；已到账的尾款为 0）

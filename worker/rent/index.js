@@ -24,6 +24,7 @@ import { customerDeposit, handleDepositReceipt, readDeposit } from "./deposit-kv
 import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
+import { rotateTask, withRotatePending } from "./uu-rotate.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -304,6 +305,12 @@ async function handle(request, env) {
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
 		const deliveryField = pendingDelivery ? { delivery: pendingDelivery } : {};
+		// 换新凭据待办：到期 / 退租 / 退款后旧验证码要作废，心跳里只回「哪一单、为什么」，
+		// 代理自己调 assist reset-code 换新码，再 POST /device/rotate 确认。没有待办时不加这个字段。
+		const pendingRotate = rec.uuRotatePending && typeof rec.uuRotatePending === "object" ? rec.uuRotatePending : null;
+		const rotateField = pendingRotate
+			? { rotate: { orderId: String(pendingRotate.orderId || ""), reason: String(pendingRotate.reason || "") } }
+			: {};
 		// 这个接口只做两件事：上报运行指标、取交付待办。
 		// 曾经它还会把 body 里的 code/pass 直接写进订单——那等于开了一条绕过「交付前必须隔离重置」
 		// 的侧门（不需要 deliveryId，也不需要重置记录）。凭据只能经 /device/delivery 落库，那里有闸门。
@@ -328,11 +335,58 @@ async function handle(request, env) {
 				}
 				console.log("alert: 已触发");
 			}
-			return json({ ok: true, risk, alert: alertSent, ...deliveryField });
+			return json({ ok: true, risk, alert: alertSent, ...deliveryField, ...rotateField });
 		}
 
 		// 只要带了指标或心跳就正常回；凭据不再走这里。
-		return json({ ok: true, at: Date.now(), ...deliveryField, ignoredCredential });
+		return json({ ok: true, at: Date.now(), ...deliveryField, ...rotateField, ignoredCredential });
+	}
+	// 设备确认 UU 验证码轮换结果（到期 / 退租 / 退款后代理调完 assist reset-code 回来确认）。
+	// 鉴权方式与 /device/report 一致：Bearer 设备 token + body.deviceId。
+	// 成功：清 dev.uuRotatePending、写 dev.uuRotatedAt；对应订单清 uuRotatePending、写 uuCredentialsRotatedAt。
+	// 失败/带 error：只回 ok 不清待办（下次心跳还会下发 rotate），不抛错阻断心跳。
+	if (path === "/device/rotate" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const body = await readJson(request);
+		const deviceId = String(body?.deviceId || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const raw = await kv.get(DEVICE_PREFIX + deviceId);
+		let rec;
+		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
+		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
+			return json({ ok: false, error: "设备认证失败" }, 401);
+		}
+		const now = Date.now();
+		const task = rec.uuRotatePending && typeof rec.uuRotatePending === "object" ? rec.uuRotatePending : null;
+		const error = typeof body?.error === "string" ? body.error.trim().slice(0, 200) : "";
+		// 只有明确 rotated:true 且没有 error 才算成功：宁可下次心跳重试，也不能把没换掉的旧码当成已失效。
+		if (body?.rotated !== true || error) {
+			if (task) console.log({ event: "device_rotate_failed", deviceId, orderId: String(task.orderId || ""), error: error || "rotated!=true", at: now });
+			return json({ ok: true, deviceId, rotated: false, retry: true, orderId: task ? String(task.orderId || "") : "" });
+		}
+		if (!task) {
+			// 幂等：重复上报（或本来就没有待办）一律返回 ok，不改动任何时间戳。
+			return json({ ok: true, deviceId, rotated: true, duplicate: true });
+		}
+		const orderId = String(task.orderId || "");
+		// 设备记录只改待办与轮换时间，保留 tokenHash / assignments / metrics 等原有字段。
+		const next = { ...rec, uuRotatedAt: now };
+		delete next.uuRotatePending;
+		await kv.put(DEVICE_PREFIX + deviceId, JSON.stringify(next));
+		// 订单可能已经被删除/清理：拿不到就忽略，不影响设备侧确认成功。
+		if (orderId) {
+			try {
+				const order = await getOrder(kv, orderId);
+				if (order && order.id === orderId) {
+					order.uuRotatePending = false;
+					order.uuCredentialsRotatedAt = now;
+					await putOrder(kv, order);
+				}
+			} catch { /* 订单回写失败不阻塞设备确认 */ }
+		}
+		return json({ ok: true, deviceId, rotated: true, duplicate: false, orderId, rotatedAt: now });
 	}
 	// 设备上报交付前的客户隔离重置结果（Mac 上跑完 reset-macos.sh 后调用）。
 	// 认证方式与 /device/delivery 一致：Bearer 设备 token + body.deviceId。
@@ -796,6 +850,10 @@ async function handle(request, env) {
 		order.credentialsRevokedAt = now;
 		if (order.deviceId) {
 			const deviceId = order.deviceId;
+			// 清空 uuCode/uuPass 只是不再展示，UU 那边的旧验证码还能用：挂一个轮换待办，
+			// 让代理下次心跳调 assist reset-code 把旧码作废、换一个新码。
+			const rotate = rotateTask(no, "finished", now);
+			order.uuRotatePending = true;
 			order.deviceId = "";
 			await putOrder(kv, order);
 			// D1 侧释放 + KV 设备记录放开（失败不阻塞，交给每日对账）
@@ -803,11 +861,16 @@ async function handle(request, env) {
 			try {
 				const raw = await kv.get("dev:" + deviceId);
 				const rec = raw ? JSON.parse(raw) : null;
-				if (rec && typeof rec === "object" && rec.orderId === no) {
+				// 只改释放字段与轮换待办，保留 assignments / tokenHash / metrics 等原有字段；
+				// 设备若已经挂到别的订单（orderId 既不是空也不是这一单），withRotatePending 返回 null，
+				// 不覆盖新租客的机器状态。
+				if (rec && typeof rec === "object" && (!rec.orderId || rec.orderId === no)) {
 					const assignments = Array.isArray(rec.assignments)
 						? rec.assignments.map((a) => (a && a.orderId === no && !a.releasedAt ? { ...a, releasedAt: now } : a))
 						: [];
-					await kv.put("dev:" + deviceId, JSON.stringify({ ...rec, orderId: "", releasedAt: now, assignments }));
+					const base = rec.orderId === no ? { ...rec, orderId: "", releasedAt: now, assignments } : rec;
+					const next = withRotatePending(base, rotate);
+					if (next) await kv.put("dev:" + deviceId, JSON.stringify(next));
 				}
 			} catch { /* KV 失败不阻塞退租 */ }
 			// 清掉这台机器上的交付待办（pending 会挡住下一位租客，done 留着只是脏数据）

@@ -1,10 +1,12 @@
 #!/bin/bash
 # rent-agent.sh —— Mac mini 端上报脚本
 #
-# 每 5 分钟做两件事：
+# 每 5 分钟做这些事：
 #   1. 上报运行指标（CPU/内存/磁盘/流量/连接数/进程名），服务器判断有没有异常使用；
 #   2. 心跳响应里带交付待办（delivery）时，先做客户隔离重置并上报结果，
-#      通过后才刷新一次 UU 远程验证码并回传给服务器，由服务器落订单后发给客户。
+#      通过后才刷新一次 UU 远程验证码并回传给服务器，由服务器落订单后发给客户；
+#   3. 心跳响应里带换新凭据待办（rotate）时（到期 / 退租 / 退款后），调用
+#      `uuyc-cli assist reset-code` 换掉旧验证码并回传结果：旧凭据随即失效、换一个新凭据。
 #      没有待办时只做第 1 件事，行为和以前完全一致。
 #
 # 用法：
@@ -33,7 +35,7 @@
 #   RESET_TARGET_PASSWORD  可选，自动登录密码；只给 handover-macos.sh 用（它自己也会读
 #                     ~/.rent-agent/rent-agent.env），不会出现在代理日志/请求里
 #
-# 依赖：curl、jq（brew install jq）；交付时需要 uuyc-cli（UU 远程自带）；
+# 依赖：curl、jq（brew install jq）；交付和换新凭据时都需要 uuyc-cli（UU 远程自带）；
 #       交付前需要同目录的 reset-macos.sh（bash 3.2 兼容，无需 jq/python）；
 #       交付收尾需要同目录的 handover-macos.sh（可选，见 RESET_HANDOVER）
 #
@@ -43,7 +45,9 @@
 #   · 重置结果上报/交付响应体一律不写日志，日志里只有固定事件名；
 #   · dry-run 在发心跳、跑重置、读任何 UU 凭据之前就退出；
 #   · 重置未通过/上报失败、找不到 uuyc-cli、CLI 失败、凭据无效都只记固定事件，
-#     只放弃本次交付，不影响指标上报的退出码。
+#     只放弃本次交付，不影响指标上报的退出码；
+#   · 换新凭据时只验证 `assist reset-code` 返回的号有效、不打印它；新码只留在 UU 端，
+#     日志里只有「已换新码」这类固定事件，失败也绝不阻塞后续心跳。
 
 set -uo pipefail
 
@@ -66,8 +70,9 @@ RESET_WIPE_USER_DATA="${RESET_WIPE_USER_DATA:-1}"
 HANDOVER_SCRIPT="${HANDOVER_SCRIPT:-${SCRIPT_DIR}/handover-macos.sh}"
 RESET_HANDOVER="${RESET_HANDOVER:-0}"
 RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
-# 代理版本：3 = 交付前必须先完成客户隔离重置并上报（reset-macos.sh）
-AGENT_VERSION="4"
+# 代理版本：5 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
+#           4 = 只有交付前隔离重置；3 = 更早
+AGENT_VERSION="5"
 # 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
 RESET_SCRIPT_VERSION="reset-macos-1"
 
@@ -264,6 +269,11 @@ run_delivery() {
 	local assist_json reset_code_json assist_id code assist_esc code_esc
 	local attempt ok resp rc
 
+	# 全局标记：本轮交付是否已经成功执行 reset-code 换过新码。
+	# 主流程据此判断同一轮心跳里的 rotate 待办是否已被这次交付顺手完成，
+	# 避免再调一次 reset-code 把刚回传、即将发给客户的新验证码又刷掉。
+	DELIVERY_FRESH_CODE=0
+
 	# 0. 客户隔离重置：必须在碰 UU 凭据之前完成，并把结果上报给服务端。
 	reset_script_ok=1
 	# 只要求文件存在：仓库/GitHub Actions 里推上去的 .sh 默认没有可执行位（644），
@@ -395,6 +405,8 @@ run_delivery() {
 		log "交付：验证码无效，跳过本次交付"
 		return 0
 	fi
+	# 新验证码已经生成：旧码此时已经失效，和「到期/退租/退款后换新凭据」是同一件事。
+	DELIVERY_FRESH_CODE=1
 
 	# 3. 回传凭据。值只经 stdin 进 jq、进 curl，命令行参数里只有设备号 / 交付编号。
 	assist_esc="$(printf '%s' "$assist_id" | json_string)"
@@ -437,6 +449,104 @@ run_delivery() {
 	return 0
 }
 
+# ---------- 换新凭据（到期 / 退租 / 退款后重置 UU 验证码） ----------
+# 服务端在设备记录上挂 uuRotatePending，心跳响应里带 rotate:{orderId, reason}。
+# 代理调 `assist reset-code` 让旧验证码失效并换出新码，然后 POST /device/rotate 确认：
+#   · 成功：rotated:true → 服务端清待办并记 uuRotatedAt / 订单 uuCredentialsRotatedAt；
+#   · 失败：rotated:false + error → 服务端保留待办，下次心跳继续重试；
+#   · 单轮心跳最多尝试 3 次，绝不阻塞后续心跳；新码只留在 UU 端，不打印、不落日志/文件。
+# 参数：$1=orderId $2=reason $3=1 表示本轮交付已经 reset-code 换过新码（不用再调一次，
+#       否则会把刚回传给客户的新验证码刷掉）。
+run_rotate() {
+	local rotate_order="$1" rotate_reason="$2" fresh="${3:-0}"
+	local device_esc error_esc payload resp rc attempt ready failure_reason code reset_json
+
+	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
+	if [[ -z "$device_esc" ]]; then
+		log "换新凭据：设备号编码失败，跳过"
+		return 0
+	fi
+
+	ready=0
+	failure_reason=""
+	if [[ "$fresh" == "1" ]]; then
+		# 本轮交付已经调过 reset-code，旧码已经失效、新码已经回传，直接确认即可。
+		ready=1
+		log "换新凭据：本轮交付已换新码，直接上报"
+	else
+		if [[ ! -x "$UUYC_CLI" ]]; then
+			failure_reason="uuyc-cli not executable"
+		else
+			# 失败最多再试 2 次（共 3 次）。没换成功之前旧码仍在，重试不会凭空多出凭据。
+			attempt=1
+			while [[ $attempt -le 3 ]]; do
+				# 只取 data.code 做有效性校验；原始输出不写日志、不进命令行参数。
+				if reset_json="$("$UUYC_CLI" assist reset-code --json 2>/dev/null)"; then
+					code="$(json_field "$reset_json" '.data.code')"
+					if [[ -n "$code" && ${#code} -le 64 ]]; then
+						ready=1
+						break
+					fi
+					failure_reason="invalid code"
+				else
+					failure_reason="reset-code failed"
+				fi
+				if [[ $attempt -lt 3 ]]; then
+					log "换新凭据：刷新验证码失败，重试"
+				fi
+				attempt=$((attempt + 1))
+			done
+			if [[ $ready -eq 1 ]]; then
+				# 只记固定事件：绝不打印新验证码或 CLI 原始输出。
+				log "换新凭据：已换新码"
+			fi
+		fi
+	fi
+
+	if [[ $ready -ne 1 ]]; then
+		[[ -n "$failure_reason" ]] || failure_reason="reset-code failed"
+		log "换新凭据：刷新验证码失败，上报失败结果"
+		error_esc="$(printf '%s' "$failure_reason" | json_string)"
+		payload="{\"deviceId\":$device_esc,\"rotated\":false,\"error\":$error_esc}"
+		# 服务端收到失败只回 ok、不清待办；上报本身失败也不影响心跳退出码。
+		printf '%s' "$payload" | curl -sS --max-time 30 \
+			-X POST \
+			-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
+			-H "Content-Type: application/json" \
+			--data-binary @- \
+			"${RENT_API_BASE}/rent/api/device/rotate" >/dev/null 2>&1
+		return 0
+	fi
+
+	# 换码成功后再确认。确认接口是幂等的：网络失败只重试 POST，绝不因此再刷一次验证码。
+	payload="{\"deviceId\":$device_esc,\"rotated\":true}"
+	attempt=1
+	ready=0
+	while [[ $attempt -le 3 ]]; do
+		resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+			-X POST \
+			-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
+			-H "Content-Type: application/json" \
+			--data-binary @- \
+			"${RENT_API_BASE}/rent/api/device/rotate" 2>/dev/null)"
+		rc=$?
+		if [[ $rc -eq 0 && -n "$resp" ]] && printf '%s' "$resp" | grep -q '"ok":true'; then
+			ready=1
+			break
+		fi
+		if [[ $attempt -lt 3 ]]; then
+			log "换新凭据：结果上报失败，重试"
+		fi
+		attempt=$((attempt + 1))
+	done
+	if [[ $ready -eq 1 ]]; then
+		log "换新凭据：新码已生效并上报"
+	else
+		log "换新凭据：新码已生效，但结果上报失败，下次心跳重试"
+	fi
+	return 0
+}
+
 # ---------- 主流程 ----------
 metrics="$(collect_metrics)"
 
@@ -462,14 +572,28 @@ log "上报结果：$resp"
 
 # 401 说明 token 失效，提示但不退出非零（避免 launchd 反复重启刷日志）
 if printf '%s' "$resp" | grep -q '"ok":true'; then
-	# 心跳成功后才看交付待办；没有 delivery 字段时行为和纯指标上报完全一致。
+	# 心跳成功后才看交付待办与换新凭据待办；没有对应字段时行为和纯指标上报完全一致。
 	delivery_id="$(json_field "$resp" '.delivery.deliveryId')"
 	order_id="$(json_field "$resp" '.delivery.orderId')"
+	rotate_order="$(json_field "$resp" '.rotate.orderId')"
+	rotate_reason="$(json_field "$resp" '.rotate.reason')"
+	rotate_pending=0
+	if [[ -n "$rotate_order" || -n "$rotate_reason" ]]; then rotate_pending=1; fi
+	DELIVERY_FRESH_CODE=0
 	if [[ -n "$delivery_id" || -n "$order_id" ]]; then
 		if is_hex16 "$delivery_id" && is_hex16 "$order_id"; then
 			run_delivery "$delivery_id"
 		else
 			log "交付：待办字段无效，跳过本次交付"
+		fi
+	fi
+	if [[ $rotate_pending -eq 1 ]]; then
+		# 交付刚好换了新码：旧码已经失效，直接确认即可，不再重复刷新
+		# （否则会把刚回传、即将发给客户的新验证码又刷掉）。
+		if [[ "$DELIVERY_FRESH_CODE" == "1" ]]; then
+			run_rotate "$rotate_order" "$rotate_reason" 1
+		else
+			run_rotate "$rotate_order" "$rotate_reason" 0
 		fi
 	fi
 	exit 0

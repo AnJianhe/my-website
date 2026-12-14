@@ -34,8 +34,8 @@ test("白名单本身没有重复、前缀正确", () => {
 	}
 });
 
-test("设备回传接口仍然放行（机器人要靠它上报心跳/交付/重置结果）", () => {
-	for (const p of ["/rent/api/device/report", "/rent/api/device/delivery", "/rent/api/device/reset"]) {
+test("设备回传接口仍然放行（机器人要靠它上报心跳/交付/重置结果/换新凭据结果）", () => {
+	for (const p of ["/rent/api/device/report", "/rent/api/device/delivery", "/rent/api/device/reset", "/rent/api/device/rotate"]) {
 		assert.ok(PUBLIC_RENT_PATHS.includes(p), p + " 不在白名单里，机器人会调不通");
 	}
 });
