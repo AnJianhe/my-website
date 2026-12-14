@@ -7,6 +7,8 @@
 
 没有交付待办时，脚本只上报指标，行为和以前完全一致。
 
+另有**可选的「交付收尾」**（`handover-macos.sh`，默认关闭）：在整条交付链成功之后关闭所有前台应用、核对自启动与权限、尽力关闭开机提示音/配置自动登录，最后重启 Mac mini。见下文[「交付收尾」](#交付收尾handover-macossh重启整台机器)。
+
 > **重置是「部分隔离」，不是「保证隔离 / 彻底清除」**：它只降低上一租客的用户级数据残留，见下文[「交付前客户隔离重置」](#交付前客户隔离重置部分隔离不是保证)。
 
 ## 安装（在那台 Mac 上执行）
@@ -26,24 +28,28 @@ brew install jq
 
 ```bash
 mkdir -p ~/.rent-agent
-# 把 rent-agent.sh、reset-macos.sh 和 com.cathe.rentagent.plist 拷进 ~/.rent-agent/
-chmod 700 ~/.rent-agent/rent-agent.sh ~/.rent-agent/reset-macos.sh
+# 把 rent-agent.sh、reset-macos.sh、com.cathe.rentagent.plist 拷进 ~/.rent-agent/
+# 需要自动收尾重启时再把 handover-macos.sh 也拷进去（可选）
+chmod 700 ~/.rent-agent/rent-agent.sh ~/.rent-agent/reset-macos.sh ~/.rent-agent/handover-macos.sh 2>/dev/null
 ```
 
-`reset-macos.sh` 必须和 `rent-agent.sh` 放在同一目录（交付前重置会按同目录查找，找不到就放弃本次交付）。
+`reset-macos.sh` 必须和 `rent-agent.sh` 放在同一目录（交付前重置会按同目录查找，找不到就放弃本次交付）。可选的 `handover-macos.sh` 也在同目录（开了 `RESET_HANDOVER` 才用，找不到只记固定事件、不影响交付）。
 
-**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新。两个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这两个地址：
+**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
 
 - <https://mycathe.com/rent/agent/rent-agent.sh>
 - <https://mycathe.com/rent/agent/reset-macos.sh>
+- <https://mycathe.com/rent/agent/handover-macos.sh>（可选）
 
 ```bash
 curl -fsSL https://mycathe.com/rent/agent/rent-agent.sh -o /tmp/rent-agent.sh && shasum -a 256 /tmp/rent-agent.sh
 curl -fsSL https://mycathe.com/rent/agent/reset-macos.sh -o /tmp/reset-macos.sh && shasum -a 256 /tmp/reset-macos.sh
+curl -fsSL https://mycathe.com/rent/agent/handover-macos.sh -o /tmp/handover-macos.sh && shasum -a 256 /tmp/handover-macos.sh
 # 哈希与仓库 scripts/rent-agent/ 下同名文件一致时再装
 install -m 700 /tmp/rent-agent.sh ~/.rent-agent/rent-agent.sh
 install -m 700 /tmp/reset-macos.sh ~/.rent-agent/reset-macos.sh
-rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh
+install -m 700 /tmp/handover-macos.sh ~/.rent-agent/handover-macos.sh
+rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
@@ -71,6 +77,7 @@ chmod 600 ~/.rent-agent/rent-agent.env
 ~/.rent-agent/rent-agent.sh --dry-run   # 只打印指标 payload，不打印 token 或 UU 凭据，不发请求
 ~/.rent-agent/rent-agent.sh --uu-check  # 只读检查 UU 是否已登录（会跑一次 assist id，不上报、不重置）
 ~/.rent-agent/reset-macos.sh            # 只打印客户隔离重置计划（dry-run，默认不删除任何文件）
+~/.rent-agent/handover-macos.sh         # 只打印交付收尾计划（dry-run，不关应用、不写设置、不重启）
 ~/.rent-agent/rent-agent.sh             # 真跑一次（没有交付待办时不会执行重置）
 ```
 
@@ -145,6 +152,7 @@ sudo pmset -a sleep 10 disksleep 10 displaysleep 10
    | 1 | 取协助 ID | `/usr/local/bin/uuyc-cli assist id --json` → `data.assistId` | 失败只记固定事件 |
    | 2 | 刷新验证码 | `/usr/local/bin/uuyc-cli assist reset-code --json` → `data.code` | **只调一次，失败不重试**（重试等于连续刷新凭据） |
    | 3 | 回传凭据 | `POST /rent/api/device/delivery`，Bearer 设备 token，body `{deviceId, deliveryId, assistId, code}` | 失败用**同一份凭据**最多再试 2 次（共 3 次） |
+   | 4（可选） | 交付收尾 | `~/.rent-agent/handover-macos.sh --apply --reset-json <重置结果>` | 只有 `RESET_HANDOVER=1` **且**上面全部成功时才执行；会关应用、写自动登录/提示音设置并重启，见[「交付收尾」](#交付收尾handover-macossh重启整台机器) |
 
    **重置没通过、或重置结果没上报成功时，脚本直接放弃本次交付**：不调用 `uuyc-cli`、不刷新、不回传任何凭据（服务端同样会拒绝没有有效重置结果的交付）。日志只输出固定事件：
 
@@ -229,6 +237,111 @@ echo 'RESET_WIPE_USER_DATA=1' >> ~/.rent-agent/rent-agent.env
 `/Users/<租客账户>` 里的东西确实只是租客的。开启后这些路径会出现在重置结果的 `items` 里，后台看得见。
 
 
+## 交付收尾（handover-macos.sh，重启整台机器）
+
+交付链（重置 → 重置结果上报 → 凭据回传）全部成功之后，可选的 `handover-macos.sh` 按固定顺序把机器收尾成「下一位客户开机即可用」的状态：
+
+1. **核对数据已清**：读 `reset-macos.sh --apply --wipe-user-data` 的结果 JSON，要求 `passed:true`，并且 `Documents / Downloads / Desktop / Movies / Music / Pictures` 六个用户目录要么出现在 `items` 里（表示已清），要么现在已不存在；否则**拒绝继续**并给出原因。
+2. **关闭所有前台应用**：`osascript` 枚举 `background only is false` 的进程，一次 AppleScript 里逐个 `quit`（优雅），超时后 `killall -TERM`；**排除** `Finder`、`Dock`、`SystemUIServer`、`loginwindow`、自己所在的终端（`TERM_PROGRAM`）、代理/重置/收尾脚本自身。关掉了哪些/哪些没关掉写进 JSON（应用没关掉不阻塞重启，重启本来就会强制关闭）。
+3. **核对自启动注册**：`launchctl print gui/$(id -u)/com.cathe.rentagent`（失败再 `launchctl list`）+ plist 存在 + `ProgramArguments` 指向存在的 `.sh` + `RunAtLoad`/`StartInterval` 有有效值；**任一不通过就不重启**。
+4. **权限（TCC）尽力检测**：`ls` `~/Library/Safari`、`~/Library/Mail`、`~/Library/Application Support/com.apple.TCC`、`~/Library/Messages` 和系统 TCC.db，把每个路径「存在/可读」写进 JSON。**脚本不能授予 TCC 权限**，只报告现状（见下）。
+5. **开机提示音（best effort）**：按机型和系统版本尝试，结果写进 JSON；失败只记录，不影响收尾。
+6. **开机自动登录（best effort + 前置检查）**：先 `fdesetup status` 检测 FileVault；开着就报告「不可行」并继续重启。关闭时写 `autoLoginUser` + `/etc/kcpassword`（600 root:wheel）。密码只从 `RESET_TARGET_PASSWORD` 或 `~/.rent-agent/rent-agent.env` 读，**不打印、不进 JSON、不进命令行参数**。
+7. **重启**：所有前置检查通过后 `sudo /sbin/shutdown -r +1`（1 分钟后重启；失败再试 `sudo /sbin/reboot`），把「已发起重启」写进 JSON 后立即退出。
+
+### 怎么开
+
+默认**关闭**（`RESET_HANDOVER=0`，行为与旧版完全一致）。写进 `~/.rent-agent/rent-agent.env`：
+
+```bash
+RESET_HANDOVER=1              # 1 = 真执行（含重启）；dry-run = 只跑收尾的 dry-run，不重启
+# RESET_HANDOVER_NO_REBOOT=1  # 分步验证用：关应用/写设置但不重启
+# RESET_TARGET_PASSWORD=...   # 自动登录密码；handover 会自己读，不进代理日志/请求
+```
+
+**为什么放在「凭据回传成功」之后**：收尾会重启机器，如果在回传 UU 凭据之前重启，本轮协助 ID/验证码就丢了；更麻烦的是，一旦凭据一直回传失败，每次心跳都重启一次会变成重启循环。所以只有在整条交付链完成后才收尾。
+
+服务端接口本期**不改**：`RESET_HANDOVER` 就是「服务端允许收尾」的本地占位。以后服务端在交付响应里返回允许字段（例如 `handover:true`）时，把 `rent-agent.sh` 里 `maybe_run_handover()` 的开关判断换成读那个字段即可，其它逻辑不用动。
+
+### 手动 dry-run（建议第一次先在真机上看计划）
+
+```bash
+# 1) 先跑一次重置并保存结果（会真删数据！确认机器上确实只有租客数据）
+~/.rent-agent/reset-macos.sh --apply --wipe-user-data | tail -n 1 > /tmp/reset.json
+
+# 2) 只看收尾计划：不关应用、不写偏好、不重启
+~/.rent-agent/handover-macos.sh --reset-json /tmp/reset.json
+
+# 3) 真执行但不重启：关应用、写自动登录/提示音设置，便于分步验证
+~/.rent-agent/handover-macos.sh --apply --no-reboot --reset-json /tmp/reset.json
+```
+
+最后一行 stdout 永远是单行 JSON，每一步都有 `ok` / `skipped` / `reason`。看到 `"passed":true` 且 `steps.reboot.initiated:true` 就表示已发起重启。
+
+> `--apply` 会用 `id -un` 校验当前账户必须是租客账户（默认 `rent`）——收尾本来就该在租客账户下跑。用管理员账户手动验证时只能跑 dry-run（不加 `--apply`），或者 `su - rent` 后再跑。
+
+### 必须人工做的四件事（脚本不能替代）
+
+**① 给 handover 配 NOPASSWD sudo**（否则写自动登录/提示音/重启都会失败；`sudo -n true` 探测失败时，JSON 的 `sudoersSuggested` 里会给出建议行）：
+
+```bash
+# /etc/sudoers.d/rent-agent-handover（chmod 440 root:wheel，写完用 visudo -cf 校验）
+rent ALL=(root) NOPASSWD: /sbin/shutdown -r +1
+rent ALL=(root) NOPASSWD: /sbin/reboot
+rent ALL=(root) NOPASSWD: /usr/bin/defaults write /Library/Preferences/com.apple.loginwindow autoLoginUser -string rent
+rent ALL=(root) NOPASSWD: /usr/bin/defaults read /Library/Preferences/com.apple.loginwindow autoLoginUser
+rent ALL=(root) NOPASSWD: /bin/cp * /etc/kcpassword
+rent ALL=(root) NOPASSWD: /usr/sbin/chown root:wheel /etc/kcpassword
+rent ALL=(root) NOPASSWD: /bin/chmod 600 /etc/kcpassword
+rent ALL=(root) NOPASSWD: /usr/bin/stat -f * /etc/kcpassword
+rent ALL=(root) NOPASSWD: /usr/bin/defaults write /Library/Preferences/Audio/com.apple.audio.SystemSettings PlayStartupSound -bool false
+rent ALL=(root) NOPASSWD: /usr/sbin/nvram SystemAudioVolume=%00
+rent ALL=(root) NOPASSWD: /usr/sbin/nvram StartupMute=%01
+```
+
+> 上面把账户名写死成 `rent`；租客账户名不是 `rent` 时按实际账户改。**不要自己用脚本改 `/etc/sudoers`**：手写一行错了可能把 sudo 锁死，用 `visudo -f /etc/sudoers.d/rent-agent-handover` 编辑。
+
+**② FileVault 必须关闭**（自动登录的前置条件）：`fdesetup status` 显示 `FileVault is On.` 时，预启动阶段必须输密码，**自动登录不可能**；handover 会直接报告「不可行」并继续重启，不会因此失败。要用自动登录：
+
+```bash
+fdesetup status                 # 确认是 FileVault is Off.
+sudo fdesetup disable           # 关闭（会要求重启完成解密；这一步没有自动化）
+```
+
+**③ 开机提示音**：macOS 14+（含 Apple Silicon）系统设置里有「启动时播放声音」，但 **Apple 没有提供文档化的 CLI 键**；handover 会尽力写一个候选 `defaults` 键 + `nvram SystemAudioVolume=%00` 并读回，**但不能保证真的静音**。重启后仍然听到「噔」就人工关：
+
+```text
+系统设置 → 声音 → 关闭「启动时播放声音」
+```
+
+Intel 老机型（macOS 13 及以下）：脚本走 `sudo nvram StartupMute=%01` / `sudo nvram SystemAudioVolume=%00` 并读回 `nvram -p` 确认。Apple Silicon 上 `nvram` 写入通常无效，这是硬件/固件限制，不是脚本 bug。
+
+**④ TCC 权限**（完全磁盘访问 / 屏幕录制）：无法用脚本授予。重置脚本要删 `~/Library/Safari` 之类受保护路径、收尾脚本要读它们，都需要人工给运行脚本的解释器授权：
+
+```text
+系统设置 → 隐私与安全性 → 完全磁盘访问权限 → ＋ → ⌘⇧G → 输入 /bin/bash
+（手动在终端里跑时，Terminal / iTerm 本身也要加）
+```
+
+handover 只把这些路径的「存在/可读」写进 JSON（`steps.permissions.probes`），不声称能授权。
+
+### 自动登录的安全含义（必读）
+
+- **自动登录 = 物理接触机器的人直接进入已登录桌面**。这台机器是租给陌生人的：如果开机自动登录到租客账户，等于把「谁都能开机即用、无需密码」交出去。所以只有在**租客已经离开、数据已清、机器已经交给下一位客户**的窗口里才应该开启；这也是为什么 handover 必须排在重置之后。
+- `/etc/kcpassword` 是**固定 key 的 XOR 混淆，不是加密**：任何能读 root 文件的人都能还原出密码。它只是让 macOS 自动登录流程拿到密码，不能当凭据保护。
+- 密码只写在 `/etc/kcpassword`（600 root:wheel）和 `rent-agent.env`（600）里；不要写进任何日志、聊天记录或工单。
+- 如果自动登录没生效：优先怀疑 FileVault、密码错误或 sudo 没配 NOPASSWD。可以手动在「系统设置 → 用户与群组 → 自动登录」重新设置一次，让 macOS 自己写一份正确的 `kcpassword`。
+
+### 明确做不到 / 不可靠的部分
+
+- TCC 权限不能用脚本授予，只能检测；
+- macOS 14+/Apple Silicon 的开机提示音没有可靠 CLI 键（候选键可能写了也没效果，JSON 里会标 `"reliable":false`）；
+- FileVault 开着时自动登录不可行；
+- `/etc/kcpassword` 的 XOR 混淆不是安全存储；
+- plist 解析只支持 XML 格式的 LaunchAgent（安装脚本拷进去的就是 XML；用 `plutil -convert binary1` 转成二进制后脚本会判「无法解析」，请保持 XML）；
+- 关应用用的是 AppleScript `quit`，遇到带未保存对话框的应用可能弹窗/超时，超时后会 `killall -TERM`；仍有残留只记录、不阻塞重启；
+- 这些逻辑目前只在 Git Bash 上用假命令做过回归（本机没有 macOS），真机第一次启用前请先 `dry-run`，再 `--apply --no-reboot` 分步确认。
+
 ## 它上报什么、不上报什么
 
 | 上报 | 不上报 |
@@ -243,7 +356,7 @@ echo 'RESET_WIPE_USER_DATA=1' >> ~/.rent-agent/rent-agent.env
 | **仅在收到交付待办时**：交付编号、订单号、UU 协助 ID、当次验证码（直接回传服务器，落订单后发给客户） | UU 设备码以外的任何 UU 账号信息 |
 
 除了「收到交付待办后上报重置结果、回传当次凭据」这两条，没有别的数据出机器；这条是交付流程本身，写在《服务协议》里。
-**改脚本时不要越过这条线。**
+**改脚本时不要越过这条线。** 可选的交付收尾 `handover-macos.sh` 全程只在本机操作，**不向服务器发送任何请求**；它的单行 JSON 只写到本机 stdout（也就是 launchd 日志），里面没有密码、没有凭据。
 
 ## 安全边界（凭据）
 
@@ -254,7 +367,9 @@ echo 'RESET_WIPE_USER_DATA=1' >> ~/.rent-agent/rent-agent.env
 - `--dry-run` 在发心跳之前就退出，**不执行交付、不跑重置、不读取任何 UU 凭据**；
 - 找不到重置脚本、重置未通过、重置结果上报失败、找不到 `uuyc-cli`、CLI 返回失败、凭据为空或超长、待办字段格式不对，都只记录固定事件并跳过本次交付，不影响指标上报；
 - 同一轮心跳里 `assist reset-code` 最多执行一次；回传重试只重复 POST，绝不重新刷新验证码；
-- 两个脚本都兼容 macOS 自带的 **bash 3.2**（不用关联数组、`mapfile`、`${var^^}`、`&>>` 等新语法）。
+- **自动登录密码**（`RESET_TARGET_PASSWORD`）：只用于生成 `/etc/kcpassword`，不打印、不写日志、不进 JSON、不放在命令行参数里；只允许从环境变量或 `~/.rent-agent/rent-agent.env`（600）读取；
+- 交付收尾只在整条交付链成功后执行；`RESET_HANDOVER` 默认关闭，未开时行为与旧版完全一致；
+- 两个交付脚本（`reset-macos.sh`、`handover-macos.sh`）和代理都兼容 macOS 自带的 **bash 3.2**（不用关联数组、`mapfile`、`${var^^}`、`&>>` 等新语法）。
 
 ## 常见问题
 
@@ -277,6 +392,15 @@ token 不对或已被重置。到后台重新下发一个，更新 `rent-agent.e
 - `读取协助 ID 失败` / `刷新验证码失败` → 在设备上手动跑对应命令排查，再让管理员重新发起；
 - `交付凭据未能上报，请到后台人工处理` → 凭据已生成但没上去，到后台核对订单并人工补发。
 
+**Q: 客户已经收到凭据了，但机器没有重启（收尾没执行）**
+
+按顺序检查：
+
+- 日志里有没有 `交付收尾：` 开头的行？没有就是没开开关：`~/.rent-agent/rent-agent.env` 里加 `RESET_HANDOVER=1` 后 `launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent`；
+- `交付收尾：找不到 handover-macos.sh，跳过本次收尾` → 把脚本装到 `~/.rent-agent/handover-macos.sh`；
+- `交付收尾：前置检查未通过或重启失败，未重启` → 手动跑 `~/.rent-agent/handover-macos.sh --apply --no-reboot --reset-json <上次重置结果>` 看哪一步 `ok:false`（常见：数据没清干净、自启动没注册、sudo 不是 NOPASSWD）；
+- `交付收尾：前置检查通过，未发起重启` → 正常（`RESET_HANDOVER=dry-run` 或 `RESET_HANDOVER_NO_REBOOT=1`）。
+
 **Q: 日志里为什么看不到验证码？**
 
 故意的。日志可能被转发、被工单系统收录，凭据只走订单和客户邮件，不在日志里留痕。
@@ -293,11 +417,14 @@ token 不对或已被重置。到后台重新下发一个，更新 `rent-agent.e
 ```bash
 bash -n scripts/rent-agent/rent-agent.sh
 bash -n scripts/rent-agent/reset-macos.sh
+bash -n scripts/rent-agent/handover-macos.sh
 node --test scripts/rent-agent/rent-agent.test.cjs
 node --test scripts/rent-agent/reset-macos.test.cjs
+node --test scripts/rent-agent/handover-macos.test.cjs
+node --test "scripts/rent-agent/*.test.cjs"   # 三个测试一起跑
 ```
 
-`rent-agent.test.cjs` 使用隔离目录和模拟命令（`curl`、`uuyc-cli`、`jq`、`reset-macos.sh` 都是 mock），覆盖：
+`rent-agent.test.cjs` 使用隔离目录和模拟命令（`curl`、`uuyc-cli`、`jq`、`reset-macos.sh`、`handover-macos.sh` 都是 mock），覆盖：
 
 - dry-run 不调用网络、不执行重置、不读取 UU 凭据、不输出 token；
 - 正常上报的请求体只有设备编号和指标，认证 token 只放在请求头；
@@ -308,7 +435,19 @@ node --test scripts/rent-agent/reset-macos.test.cjs
 - 找不到重置脚本时记固定事件、上报合成的失败结果、放弃交付；
 - 回传失败重试时不会重复执行 `reset-code`；3 次都失败时输出固定人工提示；
 - 协助 ID / 验证码不出现在 stdout、stderr 和命令行参数里；
+- `RESET_HANDOVER` 默认关闭；=1 时在凭据回传成功后才调用 `handover-macos.sh --apply` 并带上重置 JSON；dry-run 时调用收尾但不带 `--apply`；凭据回传失败时**不**调用（避免重启循环）；
 - 脚本不含 bash 4+ 专有语法（保持 bash 3.2 兼容）。
+
+`handover-macos.test.cjs` 用 `BASH_ENV` 注入假 `uname/id/sw_vers/osascript/killall/launchctl/fdesetup/defaults/nvram/sudo/shutdown`，在临时 HOME 上验证：
+
+- `bash -n`、bash 3.2 兼容扫描、站点托管副本与 `scripts/rent-agent/` 逐字节一致；
+- dry-run 不关应用、不写偏好、不写 `/etc/kcpassword`、不重启；
+- 重置结果不是 `passed:true`、或用户目录还在且不在 `items` 里时拒绝收尾（不关应用、不重启）；
+- 关闭应用时排除 Finder / Dock / SystemUIServer / loginwindow / 自己终端；先 `quit`，关不掉再 `killall -TERM`，结果写进 `closed/failed`；
+- 自启动项缺失、`ProgramArguments` 指向不存在脚本时不重启；`launchctl print` 失败时用 `launchctl list` 兜底；
+- FileVault 开启时自动登录跳过但继续重启；FileVault 关闭 + 有密码时按固定 key 做 XOR 校验 `/etc/kcpassword` 字节，密码不出现在 stdout/stderr/JSON；
+- `--no-reboot` 不重启；`sudo -n` 不可用时输出 `sudoersSuggested` 且不重启；非 macOS 上 `--apply` fail closed；
+- 开机提示音按 Apple Silicon/macOS 14+ 与 Intel 两条路径分别尝试并记录。
 
 `reset-macos.test.cjs` 在临时 HOME（哨兵文件 + 受保护的 `rent-agent.env`）上验证：
 

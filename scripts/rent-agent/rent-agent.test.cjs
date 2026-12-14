@@ -197,6 +197,27 @@ curl() {
 }
 `;
 
+// 假 handover-macos.sh：记录调用参数，校验 --reset-json 文件内容，输出可配置 JSON。
+// 只有带 --apply 才报告 initiated:true，用来区分真执行和 dry-run。
+const FAKE_HANDOVER = String.raw`#!/bin/bash
+printf 'handover %s\n' "$*" >> "$ORDER_LOG"
+printf '%s\n' "$*" >> "$HANDOVER_LOG"
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--reset-json" ]; then
+    if grep -q '"passed":true' "$arg"; then printf 'reset-json-ok\n' >> "$HANDOVER_LOG"; else printf 'reset-json-bad\n' >> "$HANDOVER_LOG"; fi
+  fi
+  prev="$arg"
+done
+for arg in "$@"; do
+  if [ "$arg" = "--apply" ]; then
+    cat "$MOCK_HANDOVER_JSON_APPLY"
+    exit 0
+  fi
+done
+cat "$MOCK_HANDOVER_JSON_DRYRUN"
+`;
+
 // 每个用例都在独立临时目录里跑：脚本副本、mock、记录文件都只属于这个用例。
 function createSandbox(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rent-agent-'));
@@ -221,6 +242,10 @@ function createSandbox(t) {
     jq: path.join(dir, 'jq.cjs'),
     uuyc: path.join(dir, 'uuyc-cli'),
     bashEnv: path.join(dir, 'bash-env.sh'),
+    handover: path.join(dir, 'handover-macos.sh'),
+    handoverLog: path.join(dir, 'handover.log'),
+    handoverApplyJson: path.join(dir, 'handover-apply.json'),
+    handoverDryJson: path.join(dir, 'handover-dry.json'),
   };
   fs.writeFileSync(files.report, '{"ok":true,"risk":{"level":"ok"}}');
   fs.writeFileSync(files.delivery, '{"ok":true,"deliveryState":"done"}\n');
@@ -230,8 +255,11 @@ function createSandbox(t) {
   fs.writeFileSync(files.resetResponses, '{"ok":true}\n');
   fs.writeFileSync(files.jq, FAKE_JQ);
   fs.writeFileSync(files.bashEnv, FAKE_BASH_ENV);
+  fs.writeFileSync(files.handoverApplyJson, '{"passed":true,"mode":"apply","steps":{"reboot":{"ok":true,"skipped":false,"initiated":true}},"reason":"收尾完成"}\n');
+  fs.writeFileSync(files.handoverDryJson, '{"passed":true,"mode":"dry-run","steps":{"reboot":{"ok":true,"skipped":true,"initiated":false}},"reason":"收尾检查完成"}\n');
   writeExecutable(files.uuyc, FAKE_UUYC);
   writeExecutable(files.resetScript, FAKE_RESET);
+  writeExecutable(files.handover, FAKE_HANDOVER);
 
   return { dir, script, files };
 }
@@ -258,6 +286,10 @@ function baseEnv(ctx, overrides) {
     UUYC_LOG: toPosix(ctx.files.uuycLog),
     UUYC_ASSIST_FILE: toPosix(ctx.files.assist),
     UUYC_RESET_FILE: toPosix(ctx.files.reset),
+    HANDOVER_SCRIPT: toPosix(ctx.files.handover),
+    HANDOVER_LOG: toPosix(ctx.files.handoverLog),
+    MOCK_HANDOVER_JSON_APPLY: toPosix(ctx.files.handoverApplyJson),
+    MOCK_HANDOVER_JSON_DRYRUN: toPosix(ctx.files.handoverDryJson),
     ...overrides,
   };
 }
@@ -740,4 +772,89 @@ test('RESET_WIPE_USER_DATA=0 时只清登录态/会话（不带 --wipe-user-data
   const order = fs.existsSync(ctx.files.order) ? fs.readFileSync(ctx.files.order, 'utf8') : '';
   assert.doesNotMatch(order, /--wipe-user-data/, '设了 0 就不该带这个参数：' + order);
   assert.match(order, /reset-script --apply/, '但 --apply 仍要有');
+});
+// ---------- 交付收尾（RESET_HANDOVER，可选） ----------
+const HANDOVER_DELIVERY = { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' };
+
+function handoverInvocations(ctx) {
+  if (!fs.existsSync(ctx.files.handoverLog)) return [];
+  return fs
+    .readFileSync(ctx.files.handoverLog, 'utf8')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+function prepareSuccessfulDelivery(ctx) {
+  setReport(ctx, { ok: true, delivery: HANDOVER_DELIVERY });
+  setDeliverySequence(ctx, [{ ok: true, deliveryState: 'done' }]);
+}
+
+test('RESET_HANDOVER=1：凭据回传成功后才调用 handover --apply，并把重置结果传过去', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  prepareSuccessfulDelivery(ctx);
+
+  const { result, output } = runAgent(ctx, [], { RESET_HANDOVER: '1' });
+
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('交付：凭据已回传，后台会发给客户'), true);
+  assert.equal(output.includes('交付收尾：已发起重启，本轮代理退出'), true, '缺少收尾重启事件');
+
+  const invocations = handoverInvocations(ctx);
+  assert.ok(invocations.some((line) => line.includes('reset-json-ok')), `handover 没拿到合法重置结果：${invocations.join(';')}`);
+  const order = orderLines(ctx);
+  assert.ok(order.length > 0);
+  assert.match(order[order.length - 1], /^handover --apply --reset-json /, '收尾必须是最后一步，且带 --apply');
+  // 收尾前必须已经回传凭据
+  assert.equal(order.some((line) => line.includes('/rent/api/device/delivery')), true);
+});
+
+test('RESET_HANDOVER 默认关闭：不调用 handover（与旧版行为一致）', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  prepareSuccessfulDelivery(ctx);
+
+  const { result, output } = runAgent(ctx, []);
+
+  assert.equal(result.status, 0, output);
+  assert.deepEqual(handoverInvocations(ctx), [], '没开 RESET_HANDOVER 不应执行收尾');
+  assert.equal(output.includes('交付收尾：'), false);
+  assert.equal(orderLines(ctx).some((line) => line.startsWith('handover ')), false);
+});
+
+test('凭据回传全部失败时不调用 handover（避免每次心跳都重启一次）', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: HANDOVER_DELIVERY });
+  setDeliverySequence(ctx, [{ ok: false }, { ok: false }, { ok: false }]);
+
+  const { result, output } = runAgent(ctx, [], { RESET_HANDOVER: '1' });
+
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('交付凭据未能上报，请到后台人工处理'), true);
+  assert.deepEqual(handoverInvocations(ctx), [], '交付没完成就不该收尾重启');
+});
+
+test('RESET_HANDOVER=dry-run：调用 handover 但不带 --apply、不重启', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  prepareSuccessfulDelivery(ctx);
+
+  const { result, output } = runAgent(ctx, [], { RESET_HANDOVER: 'dry-run' });
+
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('交付收尾：前置检查通过，未发起重启'), true, '缺少 dry-run 收尾事件');
+  const invocations = handoverInvocations(ctx);
+  const order = orderLines(ctx);
+  const handoverLine = order.find((line) => line.startsWith('handover '));
+  assert.ok(handoverLine, '应调用 handover');
+  assert.equal(handoverLine.includes('--apply'), false, 'dry-run 不应带 --apply');
+  assert.equal(invocations.some((line) => line.includes('reset-json-ok')), true);
+});
+
+test('RESET_HANDOVER_NO_REBOOT=1 时给 handover 传 --no-reboot', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  prepareSuccessfulDelivery(ctx);
+
+  runAgent(ctx, [], { RESET_HANDOVER: '1', RESET_HANDOVER_NO_REBOOT: '1' });
+  const handoverLine = orderLines(ctx).find((line) => line.startsWith('handover '));
+  assert.ok(handoverLine, '应调用 handover');
+  assert.equal(handoverLine.includes('--no-reboot'), true, '应带上 --no-reboot');
 });
