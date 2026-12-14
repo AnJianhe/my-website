@@ -22,9 +22,20 @@
 #                     reset-macos.sh（只给隔离测试/特殊部署用）
 #   RESET_WIPE_USER_DATA  默认 1：交付前连租客的 文稿/下载/桌面/影片/音乐/图片 一起清
 #                     设 0 可以关掉（只清登录态/会话/凭据/历史）
+#   RESET_HANDOVER    交付收尾（重启）开关，默认 0 关闭：
+#                       0        不改行为（只做重置+交付）
+#                       1        交付成功后调用同目录 handover-macos.sh --apply
+#                       dry-run  只跑 handover 的 dry-run（不停机，用来先在真机看计划）
+#                     本期服务端接口不变，这个开关就是「服务端允许收尾」的本地占位；
+#                     以后服务端在交付响应里返回 handover:true 时，把它换成读响应字段即可。
+#   RESET_HANDOVER_NO_REBOOT=1  收尾时传 --no-reboot（只关应用/写设置，不重启，分步验证用）
+#   HANDOVER_SCRIPT   可选，收尾脚本路径，默认与本脚本同目录的 handover-macos.sh
+#   RESET_TARGET_PASSWORD  可选，自动登录密码；只给 handover-macos.sh 用（它自己也会读
+#                     ~/.rent-agent/rent-agent.env），不会出现在代理日志/请求里
 #
 # 依赖：curl、jq（brew install jq）；交付时需要 uuyc-cli（UU 远程自带）；
-#       交付前需要同目录的 reset-macos.sh（bash 3.2 兼容，无需 jq/python）
+#       交付前需要同目录的 reset-macos.sh（bash 3.2 兼容，无需 jq/python）；
+#       交付收尾需要同目录的 handover-macos.sh（可选，见 RESET_HANDOVER）
 #
 # 安全边界（改脚本前先读 README）：
 #   · 协助 ID 和验证码只在本次进程内存和请求体里出现，绝不写日志、stderr、文件；
@@ -51,6 +62,10 @@ UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
 # 默认连租客文件一起清（用户明确要求）；设 RESET_WIPE_USER_DATA=0 退回「只清登录态/会话」
 RESET_WIPE_USER_DATA="${RESET_WIPE_USER_DATA:-1}"
+# 交付收尾（关应用/写自启动与自动登录/重启）。默认关闭，行为与旧版完全一致。
+HANDOVER_SCRIPT="${HANDOVER_SCRIPT:-${SCRIPT_DIR}/handover-macos.sh}"
+RESET_HANDOVER="${RESET_HANDOVER:-0}"
+RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：3 = 交付前必须先完成客户隔离重置并上报（reset-macos.sh）
 AGENT_VERSION="4"
 # 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
@@ -175,6 +190,66 @@ if [[ "${1:-}" == "--uu-check" ]]; then
 	exit $?
 fi
 
+
+# ---------- 交付收尾（可选，RESET_HANDOVER） ----------
+# 只在「整条交付链都成功」（重置通过 → 重置结果上报成功 → 凭据回传成功）之后才调用：
+#   · 收尾会重启机器，若在凭据回传前重启，本轮的协助 ID/验证码就丢了；
+#   · 更要命的是「凭据一直失败 → 每次心跳都重启一次」的死循环，所以宁可晚一步。
+# 服务端接口本期不改：RESET_HANDOVER=1 就是「服务端允许收尾」的本地占位，
+# 以后服务端在交付响应里返回 handover:true 时，把下面的开关判断换成读那个字段即可。
+#
+# RESET_HANDOVER=1        → handover-macos.sh --apply [--no-reboot]
+# RESET_HANDOVER=dry-run  → handover-macos.sh（只打印计划，不重启）
+maybe_run_handover() {
+	local reset_json="$1" handover_mode args tmp out last rc
+	case "$RESET_HANDOVER" in
+		1) handover_mode="apply" ;;
+		dry-run) handover_mode="dry-run" ;;
+		0 | "") return 0 ;;
+		*)
+			log "交付收尾：RESET_HANDOVER 取值无效，跳过"
+			return 0
+			;;
+	esac
+	if [[ ! -f "$HANDOVER_SCRIPT" ]]; then
+		log "交付收尾：找不到 handover-macos.sh，跳过本次收尾"
+		return 0
+	fi
+	# 只在拿到合法重置结果时传给 handover，避免它以为没清过又重跑一遍删数据
+	if [[ -z "$reset_json" ]] || ! printf '%s' "$reset_json" | grep -q '"passed"'; then
+		log "交付收尾：没有可用的重置结果，跳过本次收尾"
+		return 0
+	fi
+	tmp="$(mktemp "${TMPDIR:-/tmp}/rent-handover.XXXXXX" 2>/dev/null)" || {
+		log "交付收尾：创建临时文件失败，跳过本次收尾"
+		return 0
+	}
+	chmod 600 "$tmp" 2>/dev/null
+	printf '%s\n' "$reset_json" >"$tmp"
+	args=(--reset-json "$tmp")
+	[[ "$handover_mode" == "apply" ]] && args=(--apply "${args[@]}")
+	[[ "${RESET_HANDOVER_NO_REBOOT:-0}" == "1" ]] && args+=(--no-reboot)
+	log "交付收尾：开始执行 handover-macos.sh（$handover_mode）"
+	if [[ -x "$HANDOVER_SCRIPT" ]]; then
+		out="$("$HANDOVER_SCRIPT" "${args[@]}" 2>/dev/null)"
+	else
+		out="$(/bin/bash "$HANDOVER_SCRIPT" "${args[@]}" 2>/dev/null)"
+	fi
+	rc=$?
+	rm -f "$tmp"
+	last="$(printf '%s\n' "$out" | tail -n 1)"
+	# 只记固定事件，不打印 handover 的完整 JSON（里面有本机路径）
+	if [[ $rc -eq 0 ]]; then
+		if printf '%s' "$last" | grep -q '"initiated":true'; then
+			log "交付收尾：已发起重启，本轮代理退出"
+		else
+			log "交付收尾：前置检查通过，未发起重启"
+		fi
+	else
+		log "交付收尾：前置检查未通过或重启失败，未重启"
+	fi
+	return 0
+}
 
 # ---------- 交付 ----------
 # 一次交付：客户隔离重置 → 上报重置结果 → assist id → reset-code（只调一次）
@@ -353,6 +428,9 @@ run_delivery() {
 
 	if [[ $ok -eq 1 ]]; then
 		log "交付：凭据已回传，后台会发给客户"
+		# 整条交付链成功后才做收尾（关应用/核对自启动/自动登录/重启）。
+		# 默认关闭（RESET_HANDOVER=0），未开时行为和以前完全一致。
+		maybe_run_handover "$reset_json"
 	else
 		log "交付凭据未能上报，请到后台人工处理"
 	fi
