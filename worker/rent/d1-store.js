@@ -21,6 +21,35 @@ export function hasDb(env) {
 }
 
 /**
+ * 找出「挂着 UU 换新凭据待办」的 ready 空闲设备。
+ *
+ * 待办存在 KV 的 dev:<设备> 里，而设备占用在 D1；下单/自动分配前先查一遍，
+ * 把这些设备排除掉，避免认领到一台还没换完验证码的机器（否则付款后既不能交付，
+ * 心跳/rotate 确认又会因设备已归属而被拒，设备会被占死）。
+ * KV 读失败按「不可分配」处理，宁可这轮少一台机器也不把待办设备分出去。
+ */
+export async function pendingRotateDeviceIds(env, kv) {
+	if (!hasDb(env) || !kv || typeof kv.get !== "function") return [];
+	try {
+		const rows = await env.RENT_DB.prepare("SELECT id FROM devices WHERE order_id = '' AND deployment_status = 'ready' ORDER BY id").all();
+		const ids = (rows && Array.isArray(rows.results) ? rows.results : []).map((r) => r && r.id).filter((id) => typeof id === "string" && id);
+		const pending = [];
+		await Promise.all(ids.map(async (id) => {
+			try {
+				const raw = await kv.get("dev:" + id);
+				const rec = raw ? JSON.parse(raw) : null;
+				if (rec && rec.uuRotatePending) pending.push(id);
+			} catch {
+				pending.push(id);
+			}
+		}));
+		return pending;
+	} catch {
+		return [];
+	}
+}
+
+/**
  * 认领一台可租设备并写入订单行，两条 SQL 在同一个 batch 里执行（D1 保证事务）。
  *
  * 关键点：第二条 SQL 通过 `(SELECT id FROM devices WHERE order_id = ?)` 读回第一条刚写进去的
@@ -28,7 +57,7 @@ export function hasDb(env) {
  *
  * 返回 { claimed: deviceId | "", reserved: boolean }。
  */
-export async function claimAndInsertOrder(env, order) {
+export async function claimAndInsertOrder(env, order, { exclude = [] } = {}) {
 	if (!hasDb(env)) return null;
 	const db = env.RENT_DB;
 	const at = Number(order.createdAt) || Date.now();
@@ -50,11 +79,13 @@ export async function claimAndInsertOrder(env, order) {
 			?37, ?38, ?39, ?40, ?41
 		)`,
 	);
+	const excludeIds = (Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === "string" && id);
+	const excludeSql = excludeIds.length ? ` AND id NOT IN (${excludeIds.map((_, i) => `?${i + 3}`).join(", ")})` : "";
 	const claim = db.prepare(
 		`UPDATE devices SET order_id = ?1, claimed_at = ?2, updated_at = ?2
 		 WHERE id = (
 			SELECT id FROM devices
-			WHERE order_id = '' AND deployment_status = 'ready'
+			WHERE order_id = '' AND deployment_status = 'ready'${excludeSql}
 			ORDER BY id LIMIT 1
 		 )
 		 AND order_id = ''`,
@@ -71,7 +102,7 @@ export async function claimAndInsertOrder(env, order) {
 		"INSERT INTO device_assignments (device_id, order_id, assigned_at) SELECT id, ?1, ?2 FROM devices WHERE order_id = ?1",
 	);
 	const results = await db.batch([
-		claim.bind(order.id, at),
+		claim.bind(order.id, at, ...excludeIds),
 		insert.bind(
 			order.id,
 			"pending", // 事务里稍后由 settleStatus 改写成 pending / reserved
@@ -125,7 +156,7 @@ export async function claimAndInsertOrder(env, order) {
  *
  * 返回 { ok: true, deviceId } 或 { ok: false, reason }。
  */
-export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliveredAt, expiresAt }) {
+export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliveredAt, expiresAt, exclude = [] }) {
 	if (!hasDb(env)) return { ok: false, reason: "no_d1" };
 	const db = env.RENT_DB;
 	const at = Number(deliveredAt) || Date.now();
@@ -148,9 +179,11 @@ export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliver
 	const ensureOrder = db.prepare(
 		"INSERT INTO orders (id, status, created_at) VALUES (?1, 'paid', ?2) ON CONFLICT(id) DO NOTHING",
 	);
+	const excludeIds = (Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === "string" && id);
+	const excludeSql = excludeIds.length ? ` AND id NOT IN (${excludeIds.map((_, i) => `?${i + 4}`).join(", ")})` : "";
 	const claim = db.prepare(
 		`UPDATE devices SET order_id = ?1, claimed_at = ?2, updated_at = ?2
-		 WHERE id = COALESCE(NULLIF(?3, ''), (SELECT id FROM devices WHERE order_id = '' AND deployment_status = 'ready' ORDER BY id LIMIT 1))
+		 WHERE id = COALESCE(NULLIF(?3, ''), (SELECT id FROM devices WHERE order_id = '' AND deployment_status = 'ready'${excludeSql} ORDER BY id LIMIT 1))
 		   AND order_id = ''
 		   AND deployment_status = 'ready'`,
 	);
@@ -164,7 +197,7 @@ export async function assignDeviceToOrder(env, { orderId, deviceId = "", deliver
 	);
 	const results = await db.batch([
 		ensureOrder.bind(orderId, at),
-		claim.bind(orderId, at, String(deviceId || "")),
+		claim.bind(orderId, at, String(deviceId || ""), ...excludeIds),
 		recordAssignment.bind(orderId, at),
 		linkOrder.bind(orderId, at, expiry),
 	]);
