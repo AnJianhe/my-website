@@ -168,7 +168,7 @@ test("定金退还拆成独立按钮：先查状态、原样输入订单号、�
 	assert.match(review, /要退还请点订单卡片上的「标记定金已退还」/);
 	// 后端接口与字段保持一致：deposit-refund 只记账，reference 由页面传入
 	assert.match(ADMIN, /if \(path === "deposit-refund"\)/);
-	assert.match(PAGE, /body = \{ id, reference: reference\.trim\(\) \}/);
+	assert.match(PAGE, /body = \{ id, confirmOrderId: id, reference: reference\.trim\(\) \}/);
 });
 
 test("客户已退款订单不再显示「可退款」徽标（防御后端 refundEligible 字段残留）", () => {

@@ -20,7 +20,7 @@ test("后台：交付完成后不再显示「重置未完成」", () => {
 });
 
 test("客户页：退款/取消有独立状态文案，并且不给付款入口", () => {
-	assert.match(rent, /var closed = d\.status === "refunded" \? "已退款" : d\.status === "cancelled" \? "已取消" : ""/);
+	assert.match(rent, /var closed = d\.status === "refunded" \? "已退款" : d\.status === "cancelled" \? "已取消" : d\.finishedAt \? "已退租" : ""/);
 	assert.match(rent, /document\.getElementById\("payDeposit"\)\.style\.display = d\.paid \|\| closed \|\| dep/);
 	assert.match(rent, /document\.getElementById\("uploadFull"\)\.style\.display = d\.paid \|\| closed \|\|/);
 });

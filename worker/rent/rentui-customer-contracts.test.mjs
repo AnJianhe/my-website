@@ -106,7 +106,7 @@ test("自助开票/报障已接上 /rent/api/order/request（需邮箱票据）"
 });
 
 test("退租成功后更新进度条并清掉期满提示", () => {
-	assert.match(SCRIPT, /已退租，机器已释放回池子/);
+	assert.match(SCRIPT, /已提交退租/);
 	assert.match(SCRIPT, /progressBox\.textContent =/);
 	assert.match(SCRIPT, /lkOrder\.finishedAt = Date\.now\(\);/);
 });
