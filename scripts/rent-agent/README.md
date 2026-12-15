@@ -298,6 +298,7 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 - 所有下载只接受 HTTPS；Node 包校验 SHA-256；构建器从站点下载安装脚本/plist 时会检查首行/内容并把 SHA-256 打到控制台。Windows 上无法做 macOS 的 codesign/Team ID 校验，留到 Mac 安装时做。
 - 构建器 npm 使用空 `--userconfig`（忽略构建机 `~/.npmrc`，与 Mac 离线安装保持一致），并固定 `-NpmRegistry`；如果 npm 需要走代理，请用系统 VPN 或 `HTTPS_PROXY`/`HTTP_PROXY` 环境变量，不要只写在 `~/.npmrc` 里。
 - 构建器会检查下载到的 DMG 是否带 UDIF `koly` 尾部（防止代理返回 HTML 错误页）；Claude 重定向失败/内容不是 DMG 时会回退到 `RELEASES.json` 解析。
+- 单个大文件 curl 最长 2 小时（`--max-time 7200`），并带低速超时（30 秒低于 1 KB/s 会中断重试）；中断后重跑会尽量续传。VPN 极慢时可能触发超时，换更快的线路或稍后重试。
 - 输出 zip 可能超过 1.5–2 GB，首次构建耗时取决于 VPN/代理速度。
 
 ### Mac 离线安装
