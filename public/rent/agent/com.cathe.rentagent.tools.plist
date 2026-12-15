@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  每小时 + 登录时补装缺失的 AI 工具（DSH / Codex / Claude 的 CLI 与桌面应用）。
+
+  和 com.cathe.rentagent 是两个独立的 LaunchAgent：安装/下载再慢也不会占用每 5 分钟
+  一次的心跳。脚本只补缺失项、不覆盖已装工具，也不读写 token / 登录态。
+
+  安装（把 REPLACE_ME 换成当前账户名后执行）：
+    mkdir -p ~/Library/LaunchAgents
+    sed -i '' "s/REPLACE_ME/$(whoami)/g" ~/.rent-agent/com.cathe.rentagent.tools.plist
+    install -m 644 ~/.rent-agent/com.cathe.rentagent.tools.plist ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist 2>/dev/null || true
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+    launchctl print gui/$(id -u)/com.cathe.rentagent.tools | head -n 5
+
+  查看日志 / 手动检查：
+    tail -f ~/.rent-agent/ai-tools.log
+    手动运行 ~/.rent-agent/install-ai-tools.sh（默认只检查）；安装参数见 README。
+
+  卸载：
+    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+    rm -f ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+
+  必须放在 ~/Library/LaunchAgents/ 下再 bootstrap；只留在 ~/.rent-agent/ 不会生效。
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.cathe.rentagent.tools</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/bash</string>
+		<string>/Users/REPLACE_ME/.rent-agent/install-ai-tools.sh</string>
+		<string>--apply</string>
+		<string>--quiet</string>
+	</array>
+
+	<key>WorkingDirectory</key>
+	<string>/Users/REPLACE_ME/.rent-agent</string>
+
+	<key>StartInterval</key>
+	<integer>3600</integer>
+
+	<key>RunAtLoad</key>
+	<true/>
+
+	<key>StandardOutPath</key>
+	<string>/Users/REPLACE_ME/.rent-agent/ai-tools.log</string>
+
+	<key>StandardErrorPath</key>
+	<string>/Users/REPLACE_ME/.rent-agent/ai-tools.log</string>
+
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<!--
+		  需要经代理下载时，取消注释并改成实际地址（curl / npm / 官方安装器会继承）。
+		  不要把带账号密码的代理地址提交到仓库或发到聊天里。
+		<key>HTTPS_PROXY</key>
+		<string>http://127.0.0.1:7890</string>
+		-->
+	</dict>
+
+	<!-- 机器空闲时也能跑，但别抢客户的计算资源 -->
+	<key>ProcessType</key>
+	<string>Background</string>
+
+	<key>LowPriorityIO</key>
+	<true/>
+
+	<key>Nice</key>
+	<integer>10</integer>
+</dict>
+</plist>
