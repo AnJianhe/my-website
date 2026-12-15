@@ -10,6 +10,8 @@
 
 另有**可选的「交付收尾」**（`handover-macos.sh`，默认关闭）：在整条交付链成功之后关闭所有前台应用、核对自启动与权限、尽力关闭开机提示音/配置自动登录，最后重启 Mac mini。见下文[「交付收尾」](#交付收尾handover-macossh重启整台机器)。
 
+另有**可选的「预装 AI 工具」**（`install-ai-tools.sh` + 独立 LaunchAgent `com.cathe.rentagent.tools`，默认不会自动启用）：登录时和每小时检查并补装 DSH / Codex / Claude 的 CLI 与桌面应用，只补缺失项、只走官方 HTTPS 完整包、校验代码签名；与 5 分钟一次的心跳互相独立，下载再慢也不会阻塞心跳。见下文「预装 AI 工具（DSH / Codex / Claude，可选）」一节。
+
 > **重置是「部分隔离」，不是「保证隔离 / 彻底清除」**：它只降低上一租客的用户级数据残留，见下文[「交付前客户隔离重置」](#交付前客户隔离重置部分隔离不是保证)。
 
 > **⚠️ 不可逆数据警告（代理交付默认连用户文件一起清）**：代理交付默认 `RESET_WIPE_USER_DATA=1`，会以租客账户执行 `reset-macos.sh --apply --wipe-user-data`，把 `Documents / Downloads / Desktop / Movies / Music / Pictures` 连同登录态、会话、凭据一起删除，**不可恢复**。只有在确认这台机器上确实只有租客数据时才使用；要退回「只清登录态/凭据」就在 `~/.rent-agent/rent-agent.env` 设 `RESET_WIPE_USER_DATA=0`。注意区分：**手动**运行 `reset-macos.sh` 默认是 dry-run（不删任何东西）；手动 `--apply` 默认**不**清这六个目录，必须显式加 `--wipe-user-data`（或 `RESET_WIPE_USER_DATA=1`）。
@@ -155,6 +157,115 @@ sudo pmset -a sleep 10 disksleep 10 displaysleep 10
 ```
 
 临时不让它睡（手动跑交付时）：`caffeinate -dimsu -t 3600`。
+
+### 7. 预装 AI 工具（可选）
+
+AI 工具安装**独立于心跳**：不装不影响上报、交付和换码；装的时候由单独的 LaunchAgent `com.cathe.rentagent.tools` 负责，不会占用每 5 分钟一次的 `rent-agent.sh`。安装/升级/卖点/限制见下一节「预装 AI 工具（DSH / Codex / Claude，可选）」。
+
+## 预装 AI 工具（DSH / Codex / Claude，可选）
+
+给租客预装三套常用 AI 工具的 **CLI + 桌面应用**：DSH（DeepSeek Harness）、Codex（OpenAI Codex CLI + ChatGPT.app）、Claude（Claude Code CLI + Claude.app）。由独立 LaunchAgent `com.cathe.rentagent.tools` 在**登录时和每小时**运行 `install-ai-tools.sh --apply --quiet`；`rent-agent.sh` 心跳仍是每 5 分钟一次，两者互不等待、互不阻塞。
+
+### 它装什么、装到哪
+
+| 工具 | 形式 | 来源（官方 HTTPS 完整包） | 安装位置 |
+|---|---|---|---|
+| DSH CLI | `dsh` | 用户级 Node `24.24.0`（nodejs.org，校验 SHA-256）+ npm `@deepseek-ai/dsh@0.3.0-rc.2`（完整依赖树） | `~/.local/bin/dsh`；私有 Node 在 `~/.local/share/rent-agent-ai-tools/node` |
+| Codex CLI | `codex` | `https://chatgpt.com/codex/install.sh` 官方安装器（下载完整独立包并校验 digest） | `~/.local/bin/codex`（运行数据在 `~/.codex`，安装器不写登录态） |
+| Claude Code CLI | `claude` | `https://claude.ai/install.sh` 官方安装器（校验完整二进制） | `~/.local/bin/claude` |
+| DSH 桌面 | `DeepSeek Harness.app` | 官方 DMG `https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg`（只支持 Apple 芯片） | `/Applications`（当前账户可写时）或 `~/Applications` |
+| Codex 桌面 | `ChatGPT.app` | `https://persistent.oaistatic.com/codex-app-prod/Codex.dmg`（arm64）/ `Codex-latest-x64.dmg`（x64） | 同上 |
+| Claude 桌面 | `Claude.app` | 从 `https://downloads.claude.ai/releases/darwin/universal/RELEASES.json` 解析 universal DMG（失败时回退 `https://claude.ai/api/desktop/darwin/universal/dmg/latest/redirect`） | 同上 |
+
+- **只补缺失项**：已经在常见位置且 `--version` 可运行的 CLI、以及 `Contents/Info.plist` 存在的 `.app` 会被跳过，不覆盖、不重复下载。**本脚本不升级已有工具**（升级见下文）。
+- **不用 sudo、不写系统目录**：桌面应用只在 `/Applications` 当前账户可写时放那里，否则放 `~/Applications`；CLI 全在用户目录。
+- **只信官方 HTTPS + 签名**：curl 带 `--proto '=https' --proto-redir '=https'`（重定向也不允许降到 HTTP）；DMG 挂载后先 `codesign --verify --deep --strict`，再核对开发者 Team ID（DSH `NAN929V4UM`、OpenAI/ChatGPT `2DC432GLL2`、Anthropic `Q6L2SF6YDW`），通过后才复制；复制到暂存目录后再校验一次，最后才移入应用目录。
+- **不碰凭据**：不读取 `rent-agent.env`；安装器拿不到 `RENT_DEVICE_TOKEN` / `RESET_TARGET_PASSWORD`（脚本启动时 `unset`）；不写 API key、不替租客登录、不写 `~/.claude` / `~/.codex` / `~/.dsh` 的登录态。失败时只把**脱敏后的末尾日志**写到 `~/.rent-agent/ai-tools-last-failure.log`（Bearer / API key / password / token / 带账号的代理 URL 等会被替换或整行丢弃）。
+
+### 安装 / 启用
+
+```bash
+# 1) 先把脚本放到 ~/.rent-agent/（和 rent-agent.sh 同目录）
+install -m 700 install-ai-tools.sh ~/.rent-agent/install-ai-tools.sh
+
+# 2) 先只检查，不下载、不安装（有缺失或不支持的桌面端时退出码 10）
+~/.rent-agent/install-ai-tools.sh --check
+
+# 3) 手动装一次（先看输出；只想装 CLI 或桌面端可加 --cli-only / --desktop-only）
+~/.rent-agent/install-ai-tools.sh --apply
+
+# 4) 安装独立 LaunchAgent（把 REPLACE_ME 换成当前账户；不要留在 ~/.rent-agent/）
+sed -i '' "s/REPLACE_ME/$(whoami)/g" com.cathe.rentagent.tools.plist
+install -m 644 com.cathe.rentagent.tools.plist ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist 2>/dev/null || true
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+launchctl print gui/$(id -u)/com.cathe.rentagent.tools | head -n 5
+```
+
+两个新文件都托管在本站（GitHub raw 在国内经常被连接重置），优先从这里下：
+
+- <https://mycathe.com/rent/agent/install-ai-tools.sh>
+- <https://mycathe.com/rent/agent/com.cathe.rentagent.tools.plist>
+
+```bash
+curl -fsSL https://mycathe.com/rent/agent/install-ai-tools.sh -o /tmp/install-ai-tools.sh && shasum -a 256 /tmp/install-ai-tools.sh
+curl -fsSL https://mycathe.com/rent/agent/com.cathe.rentagent.tools.plist -o /tmp/com.cathe.rentagent.tools.plist && shasum -a 256 /tmp/com.cathe.rentagent.tools.plist
+# 哈希与仓库 scripts/rent-agent/ 下同名文件一致时再装
+install -m 700 /tmp/install-ai-tools.sh ~/.rent-agent/install-ai-tools.sh
+sed -i '' "s/REPLACE_ME/$(whoami)/g" /tmp/com.cathe.rentagent.tools.plist
+install -m 644 /tmp/com.cathe.rentagent.tools.plist ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+rm -f /tmp/install-ai-tools.sh /tmp/com.cathe.rentagent.tools.plist
+```
+
+- 只想手动跑、不要定时任务：跳过第 4 步；`--check` / `--apply` 随时可手动执行。
+- `一键部署.command` **不会**安装这个 LaunchAgent，也不会拷贝 `install-ai-tools.sh`；需要按上面单独装。
+- 登录时 `RunAtLoad` 会立刻跑一次；当时没网时失败项会在下一次每小时运行重试。首次安装要下载 Node、npm 依赖和 2–3 个几百 MB 的 DMG，耗时取决于网络，**不会占用心跳**。
+- 日志：`tail -f ~/.rent-agent/ai-tools.log`（`--quiet` 只记警告/错误）；手动排查先跑 `~/.rent-agent/install-ai-tools.sh --check`。
+- 代理：脚本不改写代理设置；如需经代理下载，在 plist 的 `EnvironmentVariables` 里加 `HTTPS_PROXY`（模板里有注释示例），curl / npm / 官方安装器会继承。不要把带账号密码的代理地址写进仓库或日志。
+- 卸载：
+
+```bash
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+rm -f ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist
+# 可选：删除脚本与状态（缓存、旧失败日志）；不会卸载已装好的工具
+rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-agent/ai-tools-last-failure.log
+```
+
+### 升级 / 修复
+
+- **升级安装器本身**：从站点重新下载 `install-ai-tools.sh` 和 `com.cathe.rentagent.tools.plist`（哈希与仓库一致），覆盖 `~/.rent-agent/install-ai-tools.sh` 和 `~/Library/LaunchAgents/com.cathe.rentagent.tools.plist`，然后重新 `launchctl bootout` + `launchctl bootstrap`（或 `launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent.tools`）。`sed` 替换过账户名的 plist 记得重新替换。
+- **工具自身的更新**：Codex CLI 可用 `codex update`（默认启动时检查更新）；Claude Code 原生安装会自动更新；DSH 桌面端自带自动更新；ChatGPT / Claude 桌面端的自动更新未在本项目核实，必要时手动重装。脚本不会主动覆盖已装版本。
+- **DSH CLI 升级**：先看 `~/.local/bin/dsh --version`，再按需用私有 Node 的 npm 安装新版本：
+
+  ```bash
+  ~/.local/share/rent-agent-ai-tools/node/bin/npm install --global --prefix ~/.local @deepseek-ai/dsh@<新版本>
+  ```
+
+  或在更新脚本里的默认版本后，删掉 `~/.local/bin/dsh`（以及 `~/.local/lib/node_modules/@deepseek-ai/dsh`）让脚本重装。
+- **强制重装某项**：删掉对应入口再跑 `--apply`。CLI 删 `~/.local/bin/<name>`（DSH 建议连同 `~/.local/lib/node_modules/@deepseek-ai/dsh` 一起删）；桌面应用把 `.app` 从 `/Applications` 或 `~/Applications` 移到废纸篓。脚本不会覆盖已存在的 `.app`。
+- **只清理诊断**：删 `~/.rent-agent/ai-tools-last-failure.log` 即可；缓存位于 `~/.rent-agent/ai-tools-cache`（成功后默认自动删除安装包，`AI_TOOLS_KEEP_CACHE=1` 才保留）。
+
+### 卖点（对租客 / 运营）
+
+- **开箱即用**：三套当前最常用的 AI 编码/桌面工具，CLI + 桌面应用一次补齐；缺什么补什么，已装的不动。
+- **完整下载，不是引导壳**：官方安装器/完整 DMG 一次下完并校验；不依赖运行后再联网补全的引导小文件。
+- **安全边界清楚**：不 sudo、不读 token、不写登录态；只信官方 HTTPS + 代码签名 + 厂商 Team ID；失败日志脱敏。
+- **不拖累交付**：与心跳隔离的独立 LaunchAgent，`ProcessType=Background`、低优先级 IO、`Nice 10`；`--quiet` 不刷日志；安装锁避免多个进程同时下载；挂载失败时绝不递归删除挂载点内容。
+- **换租客后工具还在**：`reset-macos.sh` 只清 AI 工具的登录态/会话（`.codex/auth.json`、`.claude/.credentials.json`、`.dsh/.credentials.yaml` 等），不删已装 CLI 和桌面应用；下一位租客拿到的是装好工具、但未登录任何账号的环境。
+- **架构感知**：Apple 芯片装 DSH 桌面；Intel 机器跳过 DSH 桌面（官方下载页标注暂不支持），Codex 自动选 x64 包，Claude 用 universal 包；不会把不支持的包硬装上。
+
+### 限制与未核实项（别当成保证）
+
+- 只支持 macOS（`--apply` 在非 Darwin 上直接退出 3）；依赖系统自带 `curl`、`tar`、`shasum`、`hdiutil`、`ditto`、`codesign`，不会自动安装 Homebrew 或 Xcode 命令行工具。
+- **DSH 桌面端只支持 Apple 芯片（arm64）**：官方下载页标注 Intel 暂不支持，所以 x64 机器会跳过 DSH 桌面（不下载、不安装）；DSH CLI 在 x64 上仍会装（私有 Node 有 x64 包）。
+- **检测范围有限**：CLI 只查 `~/.local/bin`、`~/.claude/local/claude`、`/opt/homebrew/bin`、`/usr/local/bin`、`~/.npm-global/bin` 和 `PATH`；桌面应用只查 `/Applications`、`~/Applications`。装在别处的工具会被当成缺失（不会覆盖已有安装，但可能在用户目录再装一份）。
+- **只补缺失、不升级**：脚本不校验已装 CLI 的版本号，只看 `--version` 能否运行；已存在的 `.app` 一律跳过。
+- **不验证 Apple 公证 / Gatekeeper（`spctl`）**：这里只校验 `codesign` 签名完整性和 Team ID；**完整下载、DMG 挂载、`codesign`/Team ID 的真实输出、首次启动与登录、自动更新、Intel 机器的跳过行为均未在真实 macOS 上验证**，需要在真机验收。自动化测试都是在隔离沙箱里用 mock 命令跑的（见「开发验证」）。
+- **首次安装体积大**：Node 压缩包约 53 MB、DSH 完整 npm 依赖树、Codex / Claude CLI 完整包，加上 DSH 桌面约 288 MB、Codex 桌面约 582 MB（arm64）/ 624 MB（x64）、Claude 桌面约 450 MB；实际总下载量可能超过 1.5 GB，建议至少预留 3 GB 磁盘。断网/被墙时安装会失败并在下一次定时运行重试，失败原因看 `~/.rent-agent/ai-tools-last-failure.log`（某些阶段只有警告，例如 Node 校验失败）。
+- **版本/地址会变**：DSH 桌面端是滚动下载地址（当前 `0.3.0-rc.2`，DMG 没有官方校验和）；Codex 桌面 arm64 用 `Codex.dmg` 滚动包；Claude 桌面版本靠 `RELEASES.json` 解析。三者都依赖官方 CDN 当前行为，官方改地址/重定向时会失败（不会装错包：签名 + Team ID 会挡住）。
+- 桌面应用装到 `~/Applications` 时不在 `/Applications` 里；Launchpad / Spotlight 通常能搜到，但少数只扫描 `/Applications` 的工具可能看不到。
+- 不替租客登录任何账号、不写 API key；首次使用仍要租客自己登录（Codex / Claude 需要对应订阅或账号）。安装器可能写自己的运行配置/缓存（如 `~/.codex`、`~/.claude`、`~/.npm`），这些不是租客登录凭据；`reset-macos.sh` 会在换租客时清掉登录态与会话。
+- 若 Mac 处于休眠或未登录图形会话，LaunchAgent 不会按时运行；按「关掉自动休眠」处理。
 
 ## 交付流程（心跳驱动）
 
@@ -549,10 +660,12 @@ token 不对或已被重置。到后台重新下发一个，更新 `rent-agent.e
 bash -n scripts/rent-agent/rent-agent.sh
 bash -n scripts/rent-agent/reset-macos.sh
 bash -n scripts/rent-agent/handover-macos.sh
+bash -n scripts/rent-agent/install-ai-tools.sh
 node --test scripts/rent-agent/rent-agent.test.cjs
 node --test scripts/rent-agent/reset-macos.test.cjs
 node --test scripts/rent-agent/handover-macos.test.cjs
-node --test "scripts/rent-agent/*.test.cjs"   # 三个测试一起跑
+node --test scripts/rent-agent/install-ai-tools.test.cjs
+node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 ```
 
 `rent-agent.test.cjs` 使用隔离目录和模拟命令（`curl`、`uuyc-cli`、`jq`、`reset-macos.sh`、`handover-macos.sh` 都是 mock），覆盖：
@@ -597,4 +710,17 @@ node --test "scripts/rent-agent/*.test.cjs"   # 三个测试一起跑
 - 在非 macOS 上 `--apply` fail closed：非零退出、`passed:false`、不删除任何东西；
 - 未知参数 fail closed。
 
-三个测试都不连接服务器、不访问真实 Mac，也**不会对真实用户主目录执行 `--apply`**。在 Windows 上跑时，用 `TEST_BASH` 指定 Git Bash 的绝对路径。**真机上的 FileVault、自动登录是否生效、TCC 权限、提示音、重启结果尚未验证，需要人工在真实 Mac 上验收。**
+`install-ai-tools.test.cjs` 在临时 HOME / TMPDIR 里用 mock 的 `curl`、`hdiutil`、`ditto`、`codesign`、`shasum`、`tar`、`node`、`npm` 验证（全部离线，不下载真实安装包、不碰真实 `/Applications`）：
+
+- `bash -n`、bash 3.2 兼容扫描；脚本、plist、README 的站点托管副本都与 `scripts/rent-agent/` 逐字节一致；
+- plist 结构（独立 Label、`StartInterval=3600`、`RunAtLoad`、`--apply --quiet`、日志、`Background` / `LowPriorityIO` / `Nice 10`）、注释里没有非法的 `--`、不含真实用户名或凭据；README 写清安装/升级/卖点/限制/卸载与未核实项；
+- `--check`：全部已装退出 0；全部缺失退出 10 且不联网、不创建应用；x64 上 DSH 桌面报「不支持」并退出 10；`~/.claude/local/claude` 不会被误判成 `dsh`；
+- `--apply`：全部已装时跳过（不调 `curl` / `hdiutil` / `codesign`）；只补缺失项、不覆盖已装 CLI；
+- `--apply --cli-only`：Codex 安装器拿到 `CODEX_NON_INTERACTIVE=1` / `CODEX_RELEASE` / `CODEX_INSTALL_DIR`；Claude 安装器默认不带 target、显式 target 时透传；安装器退出 0 但找不到命令记为失败；
+- DSH CLI：私有 Node 下载 + SHA-256 校验 + 解压 + `npm --prefix` 安装 `@deepseek-ai/dsh@0.3.0-rc.2`，npm 运行时 `node` 指向私有 Node；SHA-256 不匹配时失败且不调用 npm；
+- 桌面端：arm64 使用三个官方 URL（Claude 从 `RELEASES.json` 的 `.zip` 推导 `.dmg`），`hdiutil attach -readonly` 后校验 `codesign --verify --deep --strict` 与 Team ID，挂载点和暂存副本各校验一次；x64 不下载/不安装 DSH 桌面、Codex 选 `Codex-latest-x64.dmg`；非 HTTPS 覆盖地址被拒绝；签名失败、Team ID 不匹配、DMG 找不到应用、复制后校验失败都不落盘并清理暂存；挂载点无法卸载时不递归删除挂载内容；
+- 凭据：`RENT_DEVICE_TOKEN` / `RESET_TARGET_PASSWORD` 不会传给安装器、`rent-agent.env` 不被读取/改写；失败日志会脱敏 Bearer、API key、password、token、带账号的代理 URL、`AKIA` / `xoxb-` / `ghp_` / `sk-` 等并保留普通诊断行；
+- 锁：已有安装任务运行时跳过且不删锁；PID 被复用时回收陈旧锁；PID 已死时回收；读不到命令行时保守跳过；失败退出后释放锁；
+- PATH：`--apply --cli-only` 会写 shell PATH（幂等、带标记），`--desktop-only` 不写；`AI_TOOLS_SKIP_PROFILE=1` 可关闭。
+
+四个测试都不连接服务器、不访问真实 Mac，也**不会对真实用户主目录执行 `--apply`**。在 Windows 上跑时，用 `TEST_BASH` 指定 Git Bash 的绝对路径。**真机上的 FileVault、自动登录是否生效、TCC 权限、提示音、重启结果，以及 AI 工具的真实下载 / DMG 挂载 / 签名校验 / 首次启动 / 登录结果均尚未验证，需要人工在真实 Mac 上验收。**
