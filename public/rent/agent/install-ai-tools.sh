@@ -23,9 +23,10 @@
 #   ./install-ai-tools.sh --offline --check --bundle /path/to/payload
 #
 # 离线模式（--offline / --bundle）：
-#   · 不调用 curl / 不访问网络；只从 payload 读取 Node、npm 离线缓存和桌面 DMG。
+#   · 不调用 curl；只从 payload 读取 Node、npm 离线缓存和桌面 DMG；npm 用 --offline --
+#     ignore-scripts（不执行第三方生命周期脚本），因此安装阶段不主动联网。
 #   · payload 必须带 manifest.env 与 SHA256SUMS；启动时先校验整个 payload 的 SHA-256。
-#   · CLI 用 payload 的 npm 缓存离线安装（--offline --cache）；桌面端用 payload/desktop/ 的 DMG。
+#   · CLI 用 payload 的 npm 缓存离线安装（--offline --cache --registry ...）；桌面端用 payload/desktop/ 的 DMG。
 #   · 离线包由 scripts/rent-agent/build-ai-tools-offline.ps1 构建（Windows 双击 .cmd 即可）。
 #
 # 可选环境变量（一般不用设置）：
@@ -36,6 +37,11 @@
 #   AI_TOOLS_LOCK_DIR      默认 $STATE_DIR/ai-tools.lock
 #   AI_TOOLS_NODE_VERSION  默认 24.24.0（DSH CLI 需要 Node ^24.22.3 || >=26.13.1）
 #   AI_TOOLS_DSH_VERSION   默认 0.3.0-rc.2
+#   AI_TOOLS_CODEX_CLI_VERSION / AI_TOOLS_CLAUDE_CLI_VERSION
+#                          离线模式 CLI 的 npm 包版本；由离线包 manifest.env 覆盖
+#   AI_TOOLS_NPM_REGISTRY  离线 npm 缓存对应的 registry，默认 https://registry.npmjs.org
+#                          必须与构建器生成缓存时的 registry 一致；由 manifest.env 覆盖
+#   AI_TOOLS_OFFLINE=1 / AI_TOOLS_BUNDLE_DIR=... 等价于 --offline / --bundle
 #   AI_TOOLS_CODEX_VERSION 默认 latest（传给官方安装器的 CODEX_RELEASE）
 #   AI_TOOLS_CLAUDE_TARGET 默认空（官方安装器默认 latest；不要用 stable，避免重复下载）
 #   AI_TOOLS_DSH_DESKTOP_URL / AI_TOOLS_CODEX_DESKTOP_URL / AI_TOOLS_CLAUDE_DESKTOP_URL
@@ -100,6 +106,8 @@ DSH_VERSION="${AI_TOOLS_DSH_VERSION:-0.3.0-rc.2}"
 CODEX_VERSION="${AI_TOOLS_CODEX_VERSION:-latest}"
 CODEX_CLI_VERSION="${AI_TOOLS_CODEX_CLI_VERSION:-0.177.4}"
 CLAUDE_CLI_VERSION="${AI_TOOLS_CLAUDE_CLI_VERSION:-2.1.347}"
+# 离线 npm 缓存按 registry URL 建 key；构建器与 Mac 端必须使用同一个 registry。
+NPM_REGISTRY="${AI_TOOLS_NPM_REGISTRY:-https://registry.npmjs.org}"
 CLAUDE_TARGET="${AI_TOOLS_CLAUDE_TARGET:-}"
 STATE_DIR="${AI_TOOLS_STATE_DIR:-$HOME/.rent-agent}"
 CACHE_DIR="${AI_TOOLS_CACHE_DIR:-$STATE_DIR/ai-tools-cache}"
@@ -126,6 +134,7 @@ BUNDLE_DSH_VERSION=""
 BUNDLE_CODEX_CLI_VERSION=""
 BUNDLE_CLAUDE_CLI_VERSION=""
 BUNDLE_HAS_DSH_DESKTOP="0"
+BUNDLE_NPM_REGISTRY=""
 BUNDLE_ID=""
 
 # 不把设备 token / 自动登录密码传给任何安装器。
@@ -159,6 +168,7 @@ CURL_TLS=(--proto '=https' --proto-redir '=https')
 
 WORK_DIR=""
 LOCK_HELD=0
+LOCK_BUSY=0
 MOUNT_DIR=""
 MISSING=0
 FAILED=0
@@ -197,6 +207,7 @@ read_bundle_manifest() {
 			CODEX_CLI_VERSION) BUNDLE_CODEX_CLI_VERSION="$value" ;;
 			CLAUDE_CLI_VERSION) BUNDLE_CLAUDE_CLI_VERSION="$value" ;;
 			HAS_DSH_DESKTOP) BUNDLE_HAS_DSH_DESKTOP="$value" ;;
+			NPM_REGISTRY) BUNDLE_NPM_REGISTRY="$value" ;;
 			BUNDLE_ID) BUNDLE_ID="$value" ;;
 		esac
 	done <"$1"
@@ -210,7 +221,7 @@ bundle_version_ok() {
 }
 
 verify_offline_bundle() {
-	local archive_dir current_node_arch archive
+	local current_node_arch archive node_tar
 	if [ "$OFFLINE" != 1 ]; then
 		return 0
 	fi
@@ -253,12 +264,34 @@ verify_offline_bundle() {
 			return 1
 		fi
 	done
+	case "$BUNDLE_HAS_DSH_DESKTOP" in
+		0|1) ;;
+		*) err "离线包 HAS_DSH_DESKTOP 不合法：${BUNDLE_HAS_DSH_DESKTOP:-空}（只能是 0 或 1）"; return 1 ;;
+	esac
+	[ -n "$BUNDLE_NPM_REGISTRY" ] || BUNDLE_NPM_REGISTRY="https://registry.npmjs.org"
+	case "$BUNDLE_NPM_REGISTRY" in
+		https://*) ;;
+		*) err "离线包 NPM_REGISTRY 必须是 HTTPS：${BUNDLE_NPM_REGISTRY:-空}"; return 1 ;;
+	esac
 	NODE_VERSION="$BUNDLE_NODE_VERSION"
 	DSH_VERSION="$BUNDLE_DSH_VERSION"
 	CODEX_CLI_VERSION="$BUNDLE_CODEX_CLI_VERSION"
 	CLAUDE_CLI_VERSION="$BUNDLE_CLAUDE_CLI_VERSION"
+	NPM_REGISTRY="${BUNDLE_NPM_REGISTRY%/}"
+	# 除 SHA256SUMS 外再显式检查必需文件，避免“清单漏列”被当成完整包。
+	node_tar="node-v$NODE_VERSION-darwin-$current_node_arch.tar.gz"
+	for archive in "node/$node_tar" "npm-cache.tar.gz" "desktop/Codex-$ARCH.dmg" "desktop/Claude-Desktop.dmg"; do
+		if [ ! -f "$BUNDLE_DIR/$archive" ]; then
+			err "离线包缺少必需文件：$BUNDLE_DIR/$archive"
+			return 1
+		fi
+	done
+	if [ "$BUNDLE_HAS_DSH_DESKTOP" = "1" ] && [ ! -f "$BUNDLE_DIR/desktop/DSH-arm64.dmg" ]; then
+		err "离线包缺少必需文件：$BUNDLE_DIR/desktop/DSH-arm64.dmg"
+		return 1
+	fi
 	[ -n "$BUNDLE_ID" ] || BUNDLE_ID="${BUNDLE_ARCH}-${NODE_VERSION}-${DSH_VERSION}-${CODEX_CLI_VERSION}-${CLAUDE_CLI_VERSION}"
-	log "离线包校验通过：$BUNDLE_DIR（${BUNDLE_ARCH}，NODE ${NODE_VERSION}，DSH ${DSH_VERSION}，Codex ${CODEX_CLI_VERSION}，Claude ${CLAUDE_CLI_VERSION}）"
+	log "离线包校验通过：$BUNDLE_DIR（${BUNDLE_ARCH}，NODE ${NODE_VERSION}，DSH ${DSH_VERSION}，Codex ${CODEX_CLI_VERSION}，Claude ${CLAUDE_CLI_VERSION}，registry ${NPM_REGISTRY}）"
 	return 0
 }
 
@@ -316,11 +349,13 @@ acquire_lock() {
 		case "$cmd" in
 			*install-ai-tools.sh*)
 				log "已有安装任务在运行（PID $other），跳过"
+				LOCK_BUSY=1
 				return 1
 				;;
 			'')
 				# 读不到命令行时保守跳过，绝不抢一个可能还在跑的安装任务。
 				log "已有安装任务在运行（PID $other），跳过"
+				LOCK_BUSY=1
 				return 1
 				;;
 			*)
@@ -587,8 +622,19 @@ ensure_offline_npm_cache() {
 	return 0
 }
 
+chmod_offline_spawn_helpers() {
+	local root
+	for root in "$PREFIX/lib/node_modules" "$PREFIX/node_modules"; do
+		[ -d "$root" ] || continue
+		# @deepseek-ai/dsh-subprocess-local 的 postinstall 只负责给 node-pty 的 spawn-helper 补可执行位；
+		# 离线安装禁用 npm 生命周期脚本（避免脚本联网/需要 Xcode），这里显式补上这一步。
+		find "$root" -type f -name spawn-helper -path '*node-pty*' -exec chmod 755 {} + 2>/dev/null || true
+	done
+	return 0
+}
+
 install_offline_npm_cli() {
-	local label="$1" spec="$2" id="$3" logfile rc
+	local label="$1" spec="$2" id="$3" logfile rc node_arch npmrc
 	if ! ensure_node; then
 		return 1
 	fi
@@ -599,6 +645,16 @@ install_offline_npm_cli() {
 	if ! ensure_offline_npm_cache; then
 		return 1
 	fi
+	case "$ARCH" in
+		arm64) node_arch="arm64" ;;
+		x86_64) node_arch="x64" ;;
+		*) node_arch="$ARCH" ;;
+	esac
+	npmrc="$WORK_DIR/offline-npmrc"
+	: >"$npmrc" 2>/dev/null || {
+		warn "无法创建空的 npm 配置隔离文件：$npmrc"
+		return 1
+	}
 	logfile="$WORK_DIR/$id-install.log"
 	log "离线安装 $label（$spec）"
 	(
@@ -608,13 +664,26 @@ install_offline_npm_cli() {
 		export npm_config_audit=false
 		export npm_config_offline=true
 		export npm_config_cache="$OFFLINE_NPM_CACHE_DIR"
-		"$NODE_DIR/bin/npm" install --global --prefix "$PREFIX" --offline --cache "$OFFLINE_NPM_CACHE_DIR" "$spec" --no-audit --no-fund
+		# --ignore-scripts：离线安装不执行第三方生命周期脚本，避免脚本再联网或触发 node-gyp；
+		# --registry：与构建器生成缓存时的 registry 一致，否则 npm 缓存 key 对不上；
+		# --userconfig：隔离用户 .npmrc，防止 omit=optional / registry 等配置破坏离线解析；
+		# --include=optional：确保 macOS 平台包（sharp / ripgrep / koffi / Codex / Claude 等）被安装。
+		"$NODE_DIR/bin/npm" install --global --prefix "$PREFIX" \
+			--offline --cache "$OFFLINE_NPM_CACHE_DIR" \
+			--registry "$NPM_REGISTRY" \
+			--os=darwin --cpu="$node_arch" \
+			--include=optional --ignore-scripts \
+			--userconfig "$npmrc" \
+			"$spec" --no-audit --no-fund
 	) >>"$logfile" 2>&1 </dev/null
 	rc=$?
 	if [ "$rc" -ne 0 ]; then
 		warn "$label 离线安装失败（exit $rc）"
 		save_failure_detail "$label" "$logfile" "$rc"
 		return 1
+	fi
+	if [ "$id" = "dsh" ]; then
+		chmod_offline_spawn_helpers
 	fi
 	return 0
 }
@@ -1057,7 +1126,15 @@ main() {
 		fi
 		chmod 700 "$STATE_DIR" 2>/dev/null || true
 		if ! acquire_lock; then
-			exit 0
+			if [ "$LOCK_BUSY" = 1 ]; then
+				if [ "$OFFLINE" = 1 ]; then
+					err "已有另一个安装任务在运行（可能是 LaunchAgent 或上次安装）；本次离线安装未执行，请稍后重试。"
+					exit 75
+				fi
+				# 在线模式（尤其 LaunchAgent）保持原有“跳过即成功”的语义，下次运行再补。
+				exit 0
+			fi
+			exit 3
 		fi
 		# 本次运行重新记录失败诊断；成功时不再保留上一次的旧日志。
 		rm -f "$STATE_DIR/ai-tools-last-failure.log" 2>/dev/null || true
@@ -1075,7 +1152,12 @@ main() {
 		handle_cli "claude" "Claude Code CLI" install_claude_cli
 	fi
 	if [ "$CLI_ONLY" != 1 ]; then
-		handle_desktop "DSH" "DeepSeek Harness.app" "" "arm64" install_dsh_desktop
+		if [ "$OFFLINE" = 1 ] && [ "$ARCH" = "arm64" ] && [ "$BUNDLE_HAS_DSH_DESKTOP" != "1" ]; then
+			log "离线包未包含 DSH 桌面（HAS_DSH_DESKTOP=0），跳过"
+			UNAVAILABLE=1
+		else
+			handle_desktop "DSH" "DeepSeek Harness.app" "" "arm64" install_dsh_desktop
+		fi
 		handle_desktop "Codex" "ChatGPT.app" "Codex.app" "" install_codex_desktop
 		handle_desktop "Claude" "Claude.app" "" "" install_claude_desktop
 	fi
@@ -1090,7 +1172,7 @@ main() {
 			exit 1
 		fi
 		if [ "$UNAVAILABLE" = 1 ]; then
-			log "已完成可用项；部分桌面应用不受当前 CPU 架构支持（不会安装）"
+			log "已完成可用项；部分桌面应用未包含在离线包中或不受当前 CPU 架构支持（不会安装）"
 		else
 			log "检查/安装完成"
 		fi

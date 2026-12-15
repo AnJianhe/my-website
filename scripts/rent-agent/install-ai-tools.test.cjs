@@ -1125,6 +1125,7 @@ function seedOfflineBundle(ctx, opts) {
     'CODEX_CLI_VERSION=0.177.4',
     'CLAUDE_CLI_VERSION=2.1.347',
     `HAS_DSH_DESKTOP=${arch === 'arm64' ? '1' : '0'}`,
+    'NPM_REGISTRY=https://registry.npmjs.org',
     'BUNDLE_ID=test-offline-bundle',
     '',
   ].join('\n'));
@@ -1132,7 +1133,9 @@ function seedOfflineBundle(ctx, opts) {
   writeText(path.join(payload, 'node', `node-v24.24.0-darwin-${nodeArch}.tar.gz`), 'MOCK-NODE-TARBALL\n');
   writeText(path.join(payload, 'npm-cache.tar.gz'), 'MOCK-NPM-CACHE\n');
   if (arch === 'arm64') writeText(path.join(payload, 'desktop', 'DSH-arm64.dmg'), 'MOCK-DSH-DMG\n');
-  writeText(path.join(payload, 'desktop', `Codex-${arch}.dmg`), 'MOCK-CODEX-DMG\n');
+  // 安装器用 uname -m 的 x86_64；不是构建器的 x64 简称。
+  const dmgArch = arch === 'x64' ? 'x86_64' : 'arm64';
+  writeText(path.join(payload, 'desktop', `Codex-${dmgArch}.dmg`), 'MOCK-CODEX-DMG\n');
   writeText(path.join(payload, 'desktop', 'Claude-Desktop.dmg'), 'MOCK-CLAUDE-DMG\n');
   return payload;
 }
@@ -1168,6 +1171,11 @@ test('离线模式：--apply 从 payload 安装 CLI 与桌面应用，全程不�
   const npmLog = readLog(ctx, 'npm.log');
   assert.ok(npmLog.includes('--offline'), '离线安装必须给 npm 传 --offline:\n' + npmLog);
   assert.ok(npmLog.includes('--cache'), '离线安装必须使用随包 npm 缓存');
+  assert.ok(npmLog.includes('--registry https://registry.npmjs.org'), '离线安装必须固定 registry，否则与构建缓存 key 对不上');
+  assert.ok(npmLog.includes('--ignore-scripts'), '离线安装必须禁用 npm 生命周期脚本，避免脚本再联网/需要 Xcode');
+  assert.ok(npmLog.includes('--include=optional'), '离线安装必须显式包含平台可选包');
+  assert.ok(npmLog.includes('--userconfig'), '离线安装必须隔离用户 .npmrc');
+  assert.ok(npmLog.includes('--no-audit'));
   assert.ok(npmLog.includes('@deepseek-ai/dsh@0.3.0-rc.2'));
   assert.ok(npmLog.includes('@openai/codex@0.177.4'));
   assert.ok(npmLog.includes('@anthropic-ai/claude-code@2.1.347'));
@@ -1187,6 +1195,56 @@ test('离线模式：--apply --desktop-only 没有 DSH 桌面也能装 Codex / C
   assert.equal(placeholderPlist(ctx, 'DeepSeek Harness.app'), true);
   assert.equal(placeholderPlist(ctx, 'ChatGPT.app'), true);
   assert.equal(placeholderPlist(ctx, 'Claude.app'), true);
+});
+
+test('离线模式：x64 用 Codex-x86_64.dmg，跳过 DSH 桌面，仍可完成安装', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx, { arch: 'x64' });
+  const r = run(ctx, ['--apply', '--offline'], { AI_TOOLS_ARCH: 'x86_64' });
+  assert.equal(r.status, 0, r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), true, 'x64 仍应安装 DSH CLI');
+  assert.equal(placeholderPlist(ctx, 'DeepSeek Harness.app'), false, 'x64 不应安装 DSH 桌面');
+  assert.equal(placeholderPlist(ctx, 'ChatGPT.app'), true);
+  assert.equal(placeholderPlist(ctx, 'Claude.app'), true);
+});
+
+test('离线模式：HAS_DSH_DESKTOP=0 时 arm64 跳过 DSH 桌面，其余照装', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const payload = seedOfflineBundle(ctx);
+  fs.rmSync(path.join(payload, 'desktop', 'DSH-arm64.dmg'));
+  const manifestPath = path.join(payload, 'manifest.env');
+  fs.writeFileSync(manifestPath, fs.readFileSync(manifestPath, 'utf8').replace('HAS_DSH_DESKTOP=1', 'HAS_DSH_DESKTOP=0'));
+  const r = run(ctx, ['--apply', '--offline']);
+  assert.equal(r.status, 0, r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(placeholderPlist(ctx, 'DeepSeek Harness.app'), false, 'manifest 标 0 时不应安装 DSH 桌面');
+  assert.equal(placeholderPlist(ctx, 'ChatGPT.app'), true);
+  assert.equal(placeholderPlist(ctx, 'Claude.app'), true);
+});
+
+test('离线模式：另一个安装任务在运行时退出 75，不误报成功', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx);
+  writeLock(ctx, 4242);
+  const r = run(ctx, ['--apply', '--offline'], lockEnv(ctx, '/bin/bash install-ai-tools.sh --offline', true));
+  assert.equal(r.status, 75, r.output + '\n' + r.stderr);
+  assert.ok((r.stderr + r.stdout).includes('本次离线安装未执行'), r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(hasLog(ctx, 'npm.log'), false);
+  assert.equal(fs.existsSync(ctx.lockDir), true, '不能删掉别人的锁');
+});
+
+test('离线模式：清单漏列必需文件（Node 包缺失）退出 3，不安装', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const payload = seedOfflineBundle(ctx);
+  fs.rmSync(path.join(payload, 'node', 'node-v24.24.0-darwin-arm64.tar.gz'));
+  const r = run(ctx, ['--apply', '--offline']);
+  assert.equal(r.status, 3, r.output + '\n' + r.stderr);
+  assert.ok((r.stderr + r.stdout).includes('缺少必需文件'), r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(hasLog(ctx, 'npm.log'), false);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), false);
 });
 
 test('离线模式：payload 校验失败时退出 3，不做任何安装/下载', { skip: skipNoBash }, (t) => {
@@ -1218,6 +1276,13 @@ test('离线模式：没有 payload 时退出 3，不联网', { skip: skipNoBash
   assert.ok((r.stderr + r.stdout).includes('找不到 payload'), r.output + '\n' + r.stderr);
   assert.equal(hasLog(ctx, 'curl-urls.log'), false);
   assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), false);
+});
+
+test('离线构建器文件带 UTF-8 BOM（Windows PowerShell 5.1 读取中文必需）', () => {
+  for (const file of [path.join(__dirname, 'build-ai-tools-offline.ps1'), HOSTED_BUILDER]) {
+    const bytes = fs.readFileSync(file);
+    assert.deepEqual([...bytes.subarray(0, 3)], [0xef, 0xbb, 0xbf], `${path.basename(file)} 缺少 UTF-8 BOM`);
+  }
 });
 
 test('离线构建器 DryRun：Windows 下能启动并报告构建计划', { skip: process.platform === 'win32' ? false : '只在 Windows 上验证构建器' }, () => {
