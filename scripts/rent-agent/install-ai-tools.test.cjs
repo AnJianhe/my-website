@@ -533,7 +533,7 @@ test('plist：独立 tools LaunchAgent、每小时 + 登录、低优先级、注
   assert.equal(/\/Users\/(?!REPLACE_ME)/.test(text), false, 'plist 不应写死真实用户名');
 });
 
-test('README 写清 AI 工具自动安装的安装 / 升级 / 卖点 / 限制与未核实项', () => {
+test('README 写清 AI 工具自动安装的安装 / 升级 / 卖点 / 限制与验证状态', () => {
   const readme = fs.readFileSync(README, 'utf8');
   const required = [
     'install-ai-tools.sh',
@@ -558,7 +558,8 @@ test('README 写清 AI 工具自动安装的安装 / 升级 / 卖点 / 限制与
     '独立 LaunchAgent',
     'Team ID',
     'codesign',
-    '未在真实 macOS 上验证',
+    '已在真实 Mac mini（arm64）验证',
+    '仍未验证',
     '升级 / 修复',
     '卸载',
     '登录态',
