@@ -782,6 +782,6 @@ node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 - 锁：已有安装任务运行时跳过且不删锁；PID 被复用时回收陈旧锁；PID 已死时回收；读不到命令行时保守跳过；失败退出后释放锁；
 - PATH：`--apply --cli-only` 会写 shell PATH（幂等、带标记），`--desktop-only` 不写；`AI_TOOLS_SKIP_PROFILE=1` 可关闭。
 - 离线模式（全部 mock，不联网）：`--check --offline` 会校验 `payload/SHA256SUMS`、必需文件、不调用 curl/npm、缺工具返回 10；`--apply --offline` 从 payload 安装 Node（tar 解压）、三套 CLI（npm `--offline --cache --registry ... --include=optional --ignore-scripts --userconfig ...`）和三个 DMG，全程不调用 curl；`--desktop-only --offline` 不调用 npm/curl；x64 使用 `Codex-x86_64.dmg` 并跳过 DSH 桌面；`HAS_DSH_DESKTOP=0` 的 arm64 包跳过 DSH 桌面；另一个任务持锁时离线安装退出 75（不误报成功）；SHA-256 校验失败、架构不匹配、找不到 payload、清单漏列必需文件都退出 3 且不安装；`--offline --check/--apply` 默认找脚本同目录 `payload/`，也可用 `--bundle` 指定。
-- 离线构建器：`build-ai-tools-offline.ps1 -DryRun` 在 Windows 下能启动并报告计划（Node/npm 缓存/DMG/输出）；文件必须带 UTF-8 BOM（PS 5.1 读中文）；真实下载、npm 缓存构建/回放、zip >2GB 与 Unix host 修补需 VPN/真机验证（当前只单测了 `Set-ZipUnixHost` 的 zip 属性和 BOM/DryRun）。
+- 离线构建器：`build-ai-tools-offline.ps1 -DryRun` 在 Windows 下能启动并报告计划（Node/npm 缓存/DMG/输出）；`-PrepOnly`（测试用）验证 WorkRoot 与空 npmrc 的创建顺序；文件必须带 UTF-8 BOM（PS 5.1 读中文）；真实下载、npm 缓存构建/回放、zip >2GB 需 VPN/真机验证（当前单测了 `Set-ZipUnixHost` 的 zip 属性和 BOM/DryRun/PrepOnly，非 DryRun 只验证到“网络不可达”这一步）。
 
 四个测试都不连接服务器、不访问真实 Mac，也**不会对真实用户主目录执行 `--apply`**。在 Windows 上跑时，用 `TEST_BASH` 指定 Git Bash 的绝对路径。**真机上的 FileVault、自动登录是否生效、TCC 权限、提示音、重启结果，以及 AI 工具的真实下载 / DMG 挂载 / 签名校验 / 首次启动 / 登录结果均尚未验证，需要人工在真实 Mac 上验收。离线构建器的真实下载、npm 缓存构建和真机离线安装同样尚未验证。**

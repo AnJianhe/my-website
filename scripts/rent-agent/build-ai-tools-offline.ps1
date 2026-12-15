@@ -31,7 +31,8 @@ param(
     [string]$DshVersion = '0.3.0-rc.2',
     [string]$CodexCliVersion = '',
     [string]$ClaudeCliVersion = '',
-    [string]$NpmRegistry = 'https://registry.npmjs.org'
+    [string]$NpmRegistry = 'https://registry.npmjs.org',
+    [switch]$PrepOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -102,6 +103,9 @@ if ($DshVersion -notmatch '^[0-9A-Za-z._-]+$') { throw 'DshVersion 不合法' }
 if ($NodeVersion -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw 'NodeVersion 不合法' }
 
 $WorkRoot = Join-Path $env:TEMP ('ai-tools-offline-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+# 必须先建出工作目录，再写空 npmrc；否则 WriteAllText 会在任何下载开始前直接抛
+# DirectoryNotFoundException（DryRun 在更早处 exit，测不出来）。
+New-Item -ItemType Directory -Path $WorkRoot -Force | Out-Null
 # 与 Mac 离线安装保持一致：npm 用空 userconfig（隔离构建机的 ~/.npmrc），避免
 # legacy-peer-deps / omit / install-strategy 等配置导致“回放能过、Mac 缺包”。
 $NpmUserConfig = Join-Path $WorkRoot 'offline-npmrc'
@@ -111,6 +115,17 @@ $PayloadDir = Join-Path $StageRoot 'payload'
 New-Item -ItemType Directory -Path $PayloadDir -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PayloadDir 'node') -Force | Out-Null
 New-Item -ItemType Directory -Path (Join-Path $PayloadDir 'desktop') -Force | Out-Null
+if ($PrepOnly) {
+    # 无网络回归检查：确认 WorkRoot 与空 npmrc 的创建顺序正确（P0 曾在此处失败）。
+    if (-not (Test-Path -LiteralPath $NpmUserConfig)) { throw '准备失败：offline-npmrc 不存在' }
+    Write-Host ('PREP_OK ' + $WorkRoot)
+    $resolved = [System.IO.Path]::GetFullPath($WorkRoot)
+    $tempRoot = [System.IO.Path]::GetFullPath($env:TEMP)
+    if (-not $KeepWork -and $resolved.StartsWith($tempRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Remove-Item -LiteralPath $WorkRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    exit 0
+}
 
 function Invoke-Download {
     param([string]$Url, [string]$Out, [string]$Label)
@@ -119,8 +134,17 @@ function Invoke-Download {
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Write-Host ('  -> ' + $Label)
     # -C - 支持重跑时续传；--speed-time/--speed-limit 防止连接卡死后无限挂起。
-    & $CurlExe -fL --proto '=https' --proto-redir '=https' --retry 5 --retry-delay 3 --connect-timeout 20 --speed-time 30 --speed-limit 1024 --max-time 7200 -C - -o $Out $Url
-    if ($LASTEXITCODE -ne 0) { throw ('下载失败（curl exit ' + $LASTEXITCODE + '）: ' + $Label) }
+    $curlBase = @('-fL', '--proto', '=https', '--proto-redir', '=https', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '20', '--speed-time', '30', '--speed-limit', '1024', '--max-time', '7200')
+    & $CurlExe @curlBase '-C' '-' '-o' $Out $Url
+    $curlRc = $LASTEXITCODE
+    if ($curlRc -eq 33) {
+        # 服务器不支持 Range / 续传状态异常：删掉残缺文件，从 0 重下一次。
+        Write-Host '  断点续传不被支持，删除残缺文件后重新下载...' -ForegroundColor Yellow
+        Remove-Item -LiteralPath $Out -Force -ErrorAction SilentlyContinue
+        & $CurlExe @curlBase '-o' $Out $Url
+        $curlRc = $LASTEXITCODE
+    }
+    if ($curlRc -ne 0) { throw ('下载失败（curl exit ' + $curlRc + '）: ' + $Label) }
     if (-not (Test-Path -LiteralPath $Out)) { throw ('下载结果不存在: ' + $Label) }
     $length = (Get-Item -LiteralPath $Out).Length
     if ($length -le 0) { throw ('下载结果为空: ' + $Label) }
