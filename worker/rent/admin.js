@@ -822,11 +822,14 @@ export async function handleRentAdmin(request, env) {
 			if (me.role !== "admin") return fail("只有 admin 能同步 D1 台账", 403);
 			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.d1sync");
 			const mappings = await list(kv, "dev:", "http.rent.admin.devices.d1sync");
-			const mapById = new Map(mappings.filter((r) => r.key.slice(4) !== "index").map((r) => [r.key.slice(4), r.value]));
-			const entries = inventory.map((r) => ({
-				deviceId: r.key.slice("rent:inventory:".length),
-				inventory: r.value,
-				mapping: mapById.get(r.key.slice("rent:inventory:".length)) || {},
+			const inventoryById = new Map(inventory.map((r) => [r.key.slice("rent:inventory:".length), r.value]));
+			const mappingById = new Map(mappings.filter((r) => r.key.slice(4) !== "index").map((r) => [r.key.slice(4), r.value]));
+			// 取两侧的并集：只有 dev: 记录（没有 inventory）的设备也要纳入重建，
+			// 否则 D1 会漏掉它的占用与 token，恢复后两边一直对不上。
+			const entries = [...new Set([...inventoryById.keys(), ...mappingById.keys()])].map((deviceId) => ({
+				deviceId,
+				inventory: inventoryById.has(deviceId) ? inventoryById.get(deviceId) : null,
+				mapping: mappingById.has(deviceId) ? mappingById.get(deviceId) : null,
 			}));
 			const result = await syncDeviceLedger(env, entries);
 			if (!result) return fail("这台环境没有绑定 D1", 503);

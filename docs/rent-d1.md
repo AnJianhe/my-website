@@ -288,3 +288,15 @@ KV 和 D1 之间没有分布式事务，补偿也只在单个函数里做，跨�
 - **#116**：新增只读对账 `auditDrift`（每日 UTC 0 点随 cron 跑一次、只打计数；admin 接口 `drift` 可随时看），报四类偏差：设备占用不一致、KV 有设备但 D1 没同步、D1 有机器但 KV 没 token、D1 孤儿占用、已付款却没设备。**只报告不自动纠正。** 续期时同步写 D1 的 `expires_at`。
 
 当前真实环境核对结果（2026-12-13 18:19，脱敏快照跑 `scripts/rent-migration-audit.mjs`）：KV 4 项、D1 设备 2 台、D1 订单 0 条，两处偏差都可解释——`mac602` 还没下发 token、那笔预定单在 D1 上线前创建所以没有 D1 行（确认到账时会自动补）。
+
+## 6. 2026-12-15 补记（客户退租并发 + 台账恢复一致性）
+
+- `/order/finish`（客户自助退租）不再拿请求开头读到的旧订单整单写回：写前重读最新订单，只合并退租字段；最新状态若已有 `finishedAt` 则幂等返回，若已 `refunded`/`cancelled` 则按 409 返回。管理员并发的确认到账/绑定/续期/备注/退款不会被旧对象回滚。KV 没有 CAS，两个写请求几乎同时落到 `put` 的窗口仍只能人工核对。
+- `sync-devices-d1`（KV → D1 台账恢复/重建）：
+  - 同步范围改为 `rent:inventory:` 与 `dev:` 的并集；只有 `dev:` 记录的设备也会重建（缺 inventory 时按 `pending_deployment`，且不覆盖已有部署状态）。
+  - 有效占用仍「只补空、不清空」；但补进来的占用会同时补齐 `orders.device_id`（缺订单行时按 KV 订单最小字段补行）和 active `device_assignments`。重建后占用能被 `releaseDevice` / 到期释放正常释放。
+  - KV 订单已终结、已滞留释放（`releasedAt`）或缺失时，不再把陈旧占用补进空 D1；D1 已占用且 KV 明确显示该单已不再占设备时，同步会安全释放这段陈旧占用（订单引用与分配历史一并清）。
+  - mapping 缺少 `tokenHash` 时保留 D1 已有 `token_hash`；KV 明确给出新 token 才更新。
+  - 返回新增 `released`、`ordersLinked`、`assignmentsLinked`、`orderConflicts`；`conflicts` 中 `keptD1` / `releasedStale` / `stale` 标明处理结果。
+  - 第 3.1 节「冲突时以 KV 为准，直接用 KV 的值覆盖 D1」是 2026-12-13 的旧描述，已不准确；以本节为准。
+- 仍未覆盖：D1 的「一机多单」、订单与设备互相指向不同设备等情况只报冲突，不自动选边；KV 读失败时按「未知」保留 D1 占用；后台同步按钮的提示文案仍写着「已按台账覆盖」，与实际「冲突保留 D1」不一致（仅文案，未改界面）。
