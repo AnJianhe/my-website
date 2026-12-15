@@ -12,6 +12,8 @@
 
 另有**可选的「预装 AI 工具」**（`install-ai-tools.sh` + 独立 LaunchAgent `com.cathe.rentagent.tools`，默认不会自动启用）：登录时和每小时检查并补装 DSH / Codex / Claude 的 CLI 与桌面应用，只补缺失项、只走官方 HTTPS 完整包、校验代码签名；与 5 分钟一次的心跳互相独立，下载再慢也不会阻塞心跳。见下文「预装 AI 工具（DSH / Codex / Claude，可选）」一节。
 
+> **版本号约定**：代理从 `v5.0` 起按小版本递增（`5.1`、`5.2`……），不再每加一个功能就跳到 `v6`、`v7`。`AGENT_VERSION`、README 和测试会同步更新。
+
 > **重置是「部分隔离」，不是「保证隔离 / 彻底清除」**：它只降低上一租客的用户级数据残留，见下文[「交付前客户隔离重置」](#交付前客户隔离重置部分隔离不是保证)。
 
 > **⚠️ 不可逆数据警告（代理交付默认连用户文件一起清）**：代理交付默认 `RESET_WIPE_USER_DATA=1`，会以租客账户执行 `reset-macos.sh --apply --wipe-user-data`，把 `Documents / Downloads / Desktop / Movies / Music / Pictures` 连同登录态、会话、凭据一起删除，**不可恢复**。只有在确认这台机器上确实只有租客数据时才使用；要退回「只清登录态/凭据」就在 `~/.rent-agent/rent-agent.env` 设 `RESET_WIPE_USER_DATA=0`。注意区分：**手动**运行 `reset-macos.sh` 默认是 dry-run（不删任何东西）；手动 `--apply` 默认**不**清这六个目录，必须显式加 `--wipe-user-data`（或 `RESET_WIPE_USER_DATA=1`）。
@@ -42,7 +44,7 @@ chmod 700 ~/.rent-agent/rent-agent.sh ~/.rent-agent/reset-macos.sh ~/.rent-agent
 
 `reset-macos.sh` 必须和 `rent-agent.sh` 放在同一目录（交付前重置会按同目录查找，找不到就放弃本次交付）。可选的 `handover-macos.sh` 也在同目录（开了 `RESET_HANDOVER` 才用，找不到只记固定事件、不影响交付）。
 
-**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；代理 v5 起到期 / 退租 / 退款后还会自动换新 UU 验证码（同样依赖 `uuyc-cli`）；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
+**升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；代理 v5.0 起到期 / 退租 / 退款后还会自动换新 UU 验证码（同样依赖 `uuyc-cli`）；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
 
 - <https://mycathe.com/rent/agent/rent-agent.sh>
 - <https://mycathe.com/rent/agent/reset-macos.sh>
@@ -60,7 +62,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`，v5 = 交付前隔离重置 + 到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.0**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`，v5.0 = 交付前隔离重置 + 到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
@@ -267,6 +269,63 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 - 不替租客登录任何账号、不写 API key；首次使用仍要租客自己登录（Codex / Claude 需要对应订阅或账号）。安装器可能写自己的运行配置/缓存（如 `~/.codex`、`~/.claude`、`~/.npm`），这些不是租客登录凭据；`reset-macos.sh` 会在换租客时清掉登录态与会话。
 - 若 Mac 处于休眠或未登录图形会话，LaunchAgent 不会按时运行；按「关掉自动休眠」处理。
 
+## 离线自包含安装包（Windows 构建 + Mac 离线安装）
+
+适用于 Mac 端不想在安装时联网下载、或网络不稳的场景：在一台 Windows 上双击构建器，自动下载官方完整包并打成 zip；Mac 解压后双击 `install-offline.command`，全程不联网下载。
+
+### Windows 构建
+
+需要本机已有 Node.js（建议 24.x，含 npm）、`curl.exe`、`tar.exe`，并已连上可用代理/VPN；双击 `build-ai-tools-offline.cmd` 即可（等价于运行 `build-ai-tools-offline.ps1`）。构建器与双击入口也托管在站点，可直接下载：
+
+- <https://mycathe.com/rent/agent/build-ai-tools-offline.cmd>
+- <https://mycathe.com/rent/agent/build-ai-tools-offline.ps1>
+- <https://mycathe.com/rent/agent/install-ai-tools-offline.command>
+
+```powershell
+# 默认 arm64（Apple 芯片 Mac mini）；需要 Intel 时用 -Arch x64
+.\build-ai-tools-offline.cmd
+.\build-ai-tools-offline.ps1 -Arch x64
+.\build-ai-tools-offline.ps1 -DryRun   # 只检查环境，不下载
+```
+
+- 默认输出到当前用户桌面 `AI工具离线包\ai-tools-offline-<arch>-<时间>.zip`，并写同名 `.sha256`。
+- 构建器会：
+  - 用 `npm view` 解析 Codex CLI / Claude Code CLI 当前最新版本（可用参数覆盖；默认 registry `https://registry.npmjs.org`，可用 `-NpmRegistry` 换成镜像——必须和 Mac 端用同一个 URL，否则 npm 缓存 key 对不上）；
+  - 下载 Node v24.24.0 的 macOS 包并核对 `SHASUMS256.txt`；
+  - 下载 DSH / Codex / Claude 的官方桌面 DMG；
+  - 用 `npm install --os=darwin --cpu=<arch> --include=optional --ignore-scripts --registry <registry>` 下载三套 CLI 的**完整依赖缓存**（含 macOS 平台二进制包）；随后在全新 prefix 里用 `--offline` **回放安装一次**，断言 `dsh`/`codex`/`claude` 包、Codex/Claude 平台包、DSH 平台可选包、`node-pty` 的 macOS prebuild 都在；回放失败不出 zip；
+  - 写 `payload/manifest.env`（含 `NPM_REGISTRY`、`HAS_DSH_DESKTOP`、`BUNDLE_ID` 含缓存哈希）、`payload/SHA256SUMS`，连同 `install-ai-tools.sh`、`install-offline.command`、`com.cathe.rentagent.tools.plist` 和 `README-OFFLINE.txt` 打进 zip。
+- 所有下载只接受 HTTPS；Node 包校验 SHA-256；构建器从站点下载安装脚本/plist 时会检查首行/内容并把 SHA-256 打到控制台。Windows 上无法做 macOS 的 codesign/Team ID 校验，留到 Mac 安装时做。
+- 构建器 npm 使用空 `--userconfig`（忽略构建机 `~/.npmrc`，与 Mac 离线安装保持一致），并固定 `-NpmRegistry`；如果 npm 需要走代理，请用系统 VPN 或 `HTTPS_PROXY`/`HTTP_PROXY` 环境变量，不要只写在 `~/.npmrc` 里。
+- 构建器会检查下载到的 DMG 是否带 UDIF `koly` 尾部（防止代理返回 HTML 错误页）；Claude 重定向失败/内容不是 DMG 时会回退到 `RELEASES.json` 解析。
+- 输出 zip 可能超过 1.5–2 GB，首次构建耗时取决于 VPN/代理速度。
+
+### Mac 离线安装
+
+1. 把 zip 完整解压到一个文件夹（必须保留 `payload/` 和同目录的 `install-offline.command`、`install-ai-tools.sh`、plist）。
+2. 双击 `install-offline.command`。如果 macOS 报无法打开：右键 → 打开；或打开终端执行：
+
+   ```bash
+   bash install-ai-tools.sh --offline --bundle payload --apply
+   ```
+
+3. 启动时会先执行 `shasum -a 256 -c payload/SHA256SUMS` 并检查必需文件；之后：
+   - CLI 用私有 Node 的 npm 从随包缓存离线安装（`--offline --cache --registry <manifest 里的 registry> --include=optional --ignore-scripts --userconfig <空文件>`，不调用 curl；不执行第三方生命周期脚本）；
+   - 安装 DSH 后显式给 `node-pty` 的 `spawn-helper` 补 `chmod +x`（对应 `@deepseek-ai/dsh-subprocess-local` 的 postinstall）；
+   - 桌面应用从 `payload/desktop/` 的 DMG 安装，仍做 `codesign` + Team ID 校验；
+   - 已有工具不覆盖、不升级；只补缺失项。
+4. 全部成功后，入口才把 `install-ai-tools.sh` 复制到 `~/.rent-agent/`，并把 `com.cathe.rentagent.tools` LaunchAgent 安装/重载。**LaunchAgent 是 `--apply --quiet` 在线模式**：以后缺工具时它会联网补装；如果本次有失败项，不会装 LaunchAgent、也不会自动补装，请修好后重新双击入口。
+
+**离线包说明与未核实项**
+
+- 离线安装使用 CLI 的 npm 完整包（DSH / Codex / Claude，各含平台包），不再调用三个官方在线安装脚本；桌面端仍使用官方 DMG。
+- `SHA256SUMS` 只防传输损坏/缺文件，**不防有人同时改包和清单**；真实性要靠另外核对的 zip `.sha256`（构建器输出）+ DMG 的 codesign/Team ID + npm registry integrity。README 里不要把它当成“真实性校验”。
+- 离线缓存解压到 `~/.rent-agent/npm-cache`；首次安装会额外占用 1–2 GB 临时空间，成功后缓存保留以便复用（可手动删除）。
+- 本包不包含 `rent-agent.sh` 本身，也不包含账号登录态/API key。
+- **构建器真实下载、npm 缓存构建/离线回放和 Mac 真机离线安装均尚未在 VPN 恢复后实测**；自动化测试目前覆盖离线安装器的 mock 流程（不联网、不挂真实 DMG）、构建器 `-DryRun` 与 PS 5.1 的 BOM 检查。真实 npm 缓存/平台包/DSH 运行时、DMG 签名/Team ID、LaunchAgent 加载都需真机验收。
+- 构建器已用 `--ignore-scripts` 生成缓存、Mac 端也用 `--ignore-scripts` 安装；DSH 依赖里 `koffi`、`node-pty`、`dsh-subprocess-local`、`protobufjs` 等生命周期脚本不会运行。`spawn-helper` 的 chmod 已显式补；如果真实 Mac 上仍有原生模块需要 install 脚本（例如某些平台包未自带 prebuild），离线安装会失败——这是当前已知风险，需真机验证。
+- `install-offline.command` 未做 Apple 签名/公证；若 Gatekeeper 拦截按上面的右键/终端方式运行。
+
 ## 交付流程（心跳驱动）
 
 交付不是定时任务，也没有独立进程：**管理员在后台发起交付后，设备下一次心跳（≤ 5 分钟）才会拿到待办**。
@@ -284,7 +343,7 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
    | # | 步骤 | 命令 / 请求 | 说明 |
    |---|---|---|---|
    | 0 | 客户隔离重置 | `~/.rent-agent/reset-macos.sh --apply --wipe-user-data` | **默认带 `--wipe-user-data`，连六个用户目录一起清（不可逆）**；`RESET_WIPE_USER_DATA=0` 时不带。最后一行 stdout 是结果 JSON；不存在/不可执行视为失败 |
-   | 0b | 上报重置结果 | `POST /rent/api/device/reset`，body `{deviceId, deliveryId, passed, items, reason, agentVersion:"5", scriptVersion:"reset-macos-1"}` | 服务端只认 `{"ok":true}`；请求/响应都不写日志 |
+   | 0b | 上报重置结果 | `POST /rent/api/device/reset`，body `{deviceId, deliveryId, passed, items, reason, agentVersion:"5.0", scriptVersion:"reset-macos-1"}` | 服务端只认 `{"ok":true}`；请求/响应都不写日志 |
    | 1 | 取协助 ID | `/usr/local/bin/uuyc-cli assist id --json` → `data.assistId` | 失败只记固定事件 |
    | 2 | 刷新验证码 | `/usr/local/bin/uuyc-cli assist reset-code --json` → `data.code` | **只调一次，失败不重试**（重试等于连续刷新凭据） |
    | 3 | 回传凭据 | `POST /rent/api/device/delivery`，Bearer 设备 token，body `{deviceId, deliveryId, assistId, code}` | 失败用**同一份凭据**最多再试 2 次（共 3 次） |
@@ -712,7 +771,7 @@ node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 
 `install-ai-tools.test.cjs` 在临时 HOME / TMPDIR 里用 mock 的 `curl`、`hdiutil`、`ditto`、`codesign`、`shasum`、`tar`、`node`、`npm` 验证（全部离线，不下载真实安装包、不碰真实 `/Applications`）：
 
-- `bash -n`、bash 3.2 兼容扫描；脚本、plist、README 的站点托管副本都与 `scripts/rent-agent/` 逐字节一致；
+- `bash -n`、bash 3.2 兼容扫描；脚本、plist、README、离线入口与构建器的站点托管副本都与 `scripts/rent-agent/` 逐字节一致；
 - plist 结构（独立 Label、`StartInterval=3600`、`RunAtLoad`、`--apply --quiet`、日志、`Background` / `LowPriorityIO` / `Nice 10`）、注释里没有非法的 `--`、不含真实用户名或凭据；README 写清安装/升级/卖点/限制/卸载与未核实项；
 - `--check`：全部已装退出 0；全部缺失退出 10 且不联网、不创建应用；x64 上 DSH 桌面报「不支持」并退出 10；`~/.claude/local/claude` 不会被误判成 `dsh`；
 - `--apply`：全部已装时跳过（不调 `curl` / `hdiutil` / `codesign`）；只补缺失项、不覆盖已装 CLI；
@@ -722,5 +781,7 @@ node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 - 凭据：`RENT_DEVICE_TOKEN` / `RESET_TARGET_PASSWORD` 不会传给安装器、`rent-agent.env` 不被读取/改写；失败日志会脱敏 Bearer、API key、password、token、带账号的代理 URL、`AKIA` / `xoxb-` / `ghp_` / `sk-` 等并保留普通诊断行；
 - 锁：已有安装任务运行时跳过且不删锁；PID 被复用时回收陈旧锁；PID 已死时回收；读不到命令行时保守跳过；失败退出后释放锁；
 - PATH：`--apply --cli-only` 会写 shell PATH（幂等、带标记），`--desktop-only` 不写；`AI_TOOLS_SKIP_PROFILE=1` 可关闭。
+- 离线模式（全部 mock，不联网）：`--check --offline` 会校验 `payload/SHA256SUMS`、必需文件、不调用 curl/npm、缺工具返回 10；`--apply --offline` 从 payload 安装 Node（tar 解压）、三套 CLI（npm `--offline --cache --registry ... --include=optional --ignore-scripts --userconfig ...`）和三个 DMG，全程不调用 curl；`--desktop-only --offline` 不调用 npm/curl；x64 使用 `Codex-x86_64.dmg` 并跳过 DSH 桌面；`HAS_DSH_DESKTOP=0` 的 arm64 包跳过 DSH 桌面；另一个任务持锁时离线安装退出 75（不误报成功）；SHA-256 校验失败、架构不匹配、找不到 payload、清单漏列必需文件都退出 3 且不安装；`--offline --check/--apply` 默认找脚本同目录 `payload/`，也可用 `--bundle` 指定。
+- 离线构建器：`build-ai-tools-offline.ps1 -DryRun` 在 Windows 下能启动并报告计划（Node/npm 缓存/DMG/输出）；文件必须带 UTF-8 BOM（PS 5.1 读中文）；真实下载、npm 缓存构建/回放、zip >2GB 与 Unix host 修补需 VPN/真机验证（当前只单测了 `Set-ZipUnixHost` 的 zip 属性和 BOM/DryRun）。
 
-四个测试都不连接服务器、不访问真实 Mac，也**不会对真实用户主目录执行 `--apply`**。在 Windows 上跑时，用 `TEST_BASH` 指定 Git Bash 的绝对路径。**真机上的 FileVault、自动登录是否生效、TCC 权限、提示音、重启结果，以及 AI 工具的真实下载 / DMG 挂载 / 签名校验 / 首次启动 / 登录结果均尚未验证，需要人工在真实 Mac 上验收。**
+四个测试都不连接服务器、不访问真实 Mac，也**不会对真实用户主目录执行 `--apply`**。在 Windows 上跑时，用 `TEST_BASH` 指定 Git Bash 的绝对路径。**真机上的 FileVault、自动登录是否生效、TCC 权限、提示音、重启结果，以及 AI 工具的真实下载 / DMG 挂载 / 签名校验 / 首次启动 / 登录结果均尚未验证，需要人工在真实 Mac 上验收。离线构建器的真实下载、npm 缓存构建和真机离线安装同样尚未验证。**

@@ -48,6 +48,15 @@ test("心跳把代理版本写进设备记录，非法版本被忽略", async (t
 	assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "2");
 });
 
+test("5.x 小版本号（v5.0）被服务端接受并记录", async (t) => {
+	t.mock.method(console, "log", () => {});
+	const kv = makeKv();
+	const metrics = { cpu: 5, mem: 20, diskUsed: 1, diskTotal: 2, netRx: 0, netTx: 0, connOut: 0, mailPorts: 0, procs: [] };
+	const res = await report(kv, { metrics, agentVersion: "5.0" });
+	assert.equal(res.status, 200);
+	assert.equal(JSON.parse(kv.store.get("dev:" + DEVICE)).agentVersion, "5.0");
+});
+
 test("recordMetrics 只在版本合法时覆盖，且不影响风险字段", async (t) => {
 	t.mock.method(console, "log", () => {});
 	const kv = makeKv();

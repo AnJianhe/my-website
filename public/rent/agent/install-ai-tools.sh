@@ -19,6 +19,15 @@
 #   ./install-ai-tools.sh --apply --quiet       # 给 LaunchAgent 用（只保留警告/错误）
 #   ./install-ai-tools.sh --apply --cli-only    # 只装 CLI
 #   ./install-ai-tools.sh --apply --desktop-only
+#   ./install-ai-tools.sh --offline --apply     # 离线安装；默认找脚本同目录 payload/
+#   ./install-ai-tools.sh --offline --check --bundle /path/to/payload
+#
+# 离线模式（--offline / --bundle）：
+#   · 不调用 curl；只从 payload 读取 Node、npm 离线缓存和桌面 DMG；npm 用 --offline --
+#     ignore-scripts（不执行第三方生命周期脚本），因此安装阶段不主动联网。
+#   · payload 必须带 manifest.env 与 SHA256SUMS；启动时先校验整个 payload 的 SHA-256。
+#   · CLI 用 payload 的 npm 缓存离线安装（--offline --cache --registry ...）；桌面端用 payload/desktop/ 的 DMG。
+#   · 离线包由 scripts/rent-agent/build-ai-tools-offline.ps1 构建（Windows 双击 .cmd 即可）。
 #
 # 可选环境变量（一般不用设置）：
 #   AI_TOOLS_PREFIX        默认 $HOME/.local（CLI 装到 $PREFIX/bin）
@@ -28,6 +37,11 @@
 #   AI_TOOLS_LOCK_DIR      默认 $STATE_DIR/ai-tools.lock
 #   AI_TOOLS_NODE_VERSION  默认 24.24.0（DSH CLI 需要 Node ^24.22.3 || >=26.13.1）
 #   AI_TOOLS_DSH_VERSION   默认 0.3.0-rc.2
+#   AI_TOOLS_CODEX_CLI_VERSION / AI_TOOLS_CLAUDE_CLI_VERSION
+#                          离线模式 CLI 的 npm 包版本；由离线包 manifest.env 覆盖
+#   AI_TOOLS_NPM_REGISTRY  离线 npm 缓存对应的 registry，默认 https://registry.npmjs.org
+#                          必须与构建器生成缓存时的 registry 一致；由 manifest.env 覆盖
+#   AI_TOOLS_OFFLINE=1 / AI_TOOLS_BUNDLE_DIR=... 等价于 --offline / --bundle
 #   AI_TOOLS_CODEX_VERSION 默认 latest（传给官方安装器的 CODEX_RELEASE）
 #   AI_TOOLS_CLAUDE_TARGET 默认空（官方安装器默认 latest；不要用 stable，避免重复下载）
 #   AI_TOOLS_DSH_DESKTOP_URL / AI_TOOLS_CODEX_DESKTOP_URL / AI_TOOLS_CLAUDE_DESKTOP_URL
@@ -52,20 +66,29 @@ MODE="check"
 QUIET=0
 CLI_ONLY=0
 DESKTOP_ONLY=0
+OFFLINE="${AI_TOOLS_OFFLINE:-0}"
+BUNDLE_DIR="${AI_TOOLS_BUNDLE_DIR:-}"
 AI_TOOLS_ALLOW_ROOT="${AI_TOOLS_ALLOW_ROOT:-0}"
 
-for arg in "$@"; do
-	case "$arg" in
-		--check) MODE="check" ;;
-		--apply) MODE="apply" ;;
-		--quiet) QUIET=1 ;;
-		--cli-only) CLI_ONLY=1 ;;
-		--desktop-only) DESKTOP_ONLY=1 ;;
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+		--check) MODE="check"; shift ;;
+		--apply) MODE="apply"; shift ;;
+		--quiet) QUIET=1; shift ;;
+		--cli-only) CLI_ONLY=1; shift ;;
+		--desktop-only) DESKTOP_ONLY=1; shift ;;
+		--offline) OFFLINE=1; shift ;;
+		--bundle)
+			[ "$#" -ge 2 ] || { printf '--bundle 需要一个 payload 目录。\n' >&2; exit 3; }
+			OFFLINE=1
+			BUNDLE_DIR="$2"
+			shift 2
+			;;
 		--help|-h)
 			awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0"
 			exit 0
 			;;
-		*) printf '未知参数：%s（用 --help 查看用法）\n' "$arg" >&2; exit 3 ;;
+		*) printf '未知参数：%s（用 --help 查看用法）\n' "$1" >&2; exit 3 ;;
 	esac
 done
 
@@ -81,13 +104,38 @@ NODE_DIR="$SHARE_DIR/node"
 NODE_VERSION="${AI_TOOLS_NODE_VERSION:-24.24.0}"
 DSH_VERSION="${AI_TOOLS_DSH_VERSION:-0.3.0-rc.2}"
 CODEX_VERSION="${AI_TOOLS_CODEX_VERSION:-latest}"
+CODEX_CLI_VERSION="${AI_TOOLS_CODEX_CLI_VERSION:-0.177.4}"
+CLAUDE_CLI_VERSION="${AI_TOOLS_CLAUDE_CLI_VERSION:-2.1.347}"
+# 离线 npm 缓存按 registry URL 建 key；构建器与 Mac 端必须使用同一个 registry。
+NPM_REGISTRY="${AI_TOOLS_NPM_REGISTRY:-https://registry.npmjs.org}"
 CLAUDE_TARGET="${AI_TOOLS_CLAUDE_TARGET:-}"
 STATE_DIR="${AI_TOOLS_STATE_DIR:-$HOME/.rent-agent}"
 CACHE_DIR="${AI_TOOLS_CACHE_DIR:-$STATE_DIR/ai-tools-cache}"
+OFFLINE_NPM_CACHE_DIR="$STATE_DIR/npm-cache"
 LOCK_DIR="${AI_TOOLS_LOCK_DIR:-$STATE_DIR/ai-tools.lock}"
 KEEP_CACHE="${AI_TOOLS_KEEP_CACHE:-0}"
 SKIP_SYSTEM_PATHS="${AI_TOOLS_SKIP_SYSTEM_PATHS:-0}"
 SYSTEM_APPS_DIR="${AI_TOOLS_SYSTEM_APPS_DIR:-/Applications}"
+
+# 离线包：默认找脚本同目录的 payload/；--bundle 指定时以指定目录为准。
+SCRIPT_DIR="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)"
+if [ "$OFFLINE" = 1 ] && [ -z "$BUNDLE_DIR" ] && [ -d "$SCRIPT_DIR/payload" ]; then
+	BUNDLE_DIR="$SCRIPT_DIR/payload"
+fi
+if [ "$OFFLINE" = 1 ] && [ -n "$BUNDLE_DIR" ]; then
+	if ! BUNDLE_DIR="$(cd "$BUNDLE_DIR" 2>/dev/null && pwd)"; then
+		BUNDLE_DIR=""
+	fi
+fi
+BUNDLE_FORMAT=""
+BUNDLE_ARCH=""
+BUNDLE_NODE_VERSION=""
+BUNDLE_DSH_VERSION=""
+BUNDLE_CODEX_CLI_VERSION=""
+BUNDLE_CLAUDE_CLI_VERSION=""
+BUNDLE_HAS_DSH_DESKTOP="0"
+BUNDLE_NPM_REGISTRY=""
+BUNDLE_ID=""
 
 # 不把设备 token / 自动登录密码传给任何安装器。
 unset RENT_DEVICE_TOKEN RESET_TARGET_PASSWORD 2>/dev/null || true
@@ -120,6 +168,7 @@ CURL_TLS=(--proto '=https' --proto-redir '=https')
 
 WORK_DIR=""
 LOCK_HELD=0
+LOCK_BUSY=0
 MOUNT_DIR=""
 MISSING=0
 FAILED=0
@@ -143,6 +192,107 @@ require_https() {
 		https://*) return 0 ;;
 		*) warn "拒绝非 HTTPS 下载地址（只接受官方 HTTPS）"; return 1 ;;
 	esac
+}
+
+read_bundle_manifest() {
+	local key value
+	while IFS='=' read -r key value; do
+		key="${key%$'\r'}"
+		value="${value%$'\r'}"
+		case "$key" in
+			FORMAT) BUNDLE_FORMAT="$value" ;;
+			ARCH) BUNDLE_ARCH="$value" ;;
+			NODE_VERSION) BUNDLE_NODE_VERSION="$value" ;;
+			DSH_VERSION) BUNDLE_DSH_VERSION="$value" ;;
+			CODEX_CLI_VERSION) BUNDLE_CODEX_CLI_VERSION="$value" ;;
+			CLAUDE_CLI_VERSION) BUNDLE_CLAUDE_CLI_VERSION="$value" ;;
+			HAS_DSH_DESKTOP) BUNDLE_HAS_DSH_DESKTOP="$value" ;;
+			NPM_REGISTRY) BUNDLE_NPM_REGISTRY="$value" ;;
+			BUNDLE_ID) BUNDLE_ID="$value" ;;
+		esac
+	done <"$1"
+}
+
+bundle_version_ok() {
+	case "$1" in
+		''|*[!0-9A-Za-z._-]*) return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+verify_offline_bundle() {
+	local current_node_arch archive node_tar
+	if [ "$OFFLINE" != 1 ]; then
+		return 0
+	fi
+	if [ -z "$BUNDLE_DIR" ] || [ ! -d "$BUNDLE_DIR" ]; then
+		err "离线模式找不到 payload 目录：${BUNDLE_DIR:-（未指定）}（需要 --bundle 或脚本同目录的 payload/）"
+		return 1
+	fi
+	for archive in manifest.env SHA256SUMS; do
+		if [ ! -f "$BUNDLE_DIR/$archive" ]; then
+			err "离线包缺少：$BUNDLE_DIR/$archive"
+			return 1
+		fi
+	done
+	if ! (cd "$BUNDLE_DIR" && shasum -a 256 -c SHA256SUMS >/dev/null 2>&1); then
+		err "离线包 SHA-256 校验失败：$BUNDLE_DIR/SHA256SUMS"
+		return 1
+	fi
+	read_bundle_manifest "$BUNDLE_DIR/manifest.env"
+	if [ "$BUNDLE_FORMAT" != "1" ]; then
+		err "离线包格式不支持：${BUNDLE_FORMAT:-空}（需要 FORMAT=1）"
+		return 1
+	fi
+	case "$BUNDLE_ARCH" in
+		arm64) current_node_arch="arm64" ;;
+		x86_64|x64) current_node_arch="x64" ;;
+		*) err "离线包架构不合法：${BUNDLE_ARCH:-空}"; return 1 ;;
+	esac
+	case "$ARCH" in
+		arm64) archive="arm64" ;;
+		x86_64) archive="x64" ;;
+		*) archive="$ARCH" ;;
+	esac
+	if [ "$current_node_arch" != "$archive" ]; then
+		err "离线包架构不匹配：包含 $current_node_arch，本机是 $archive"
+		return 1
+	fi
+	for archive in "$BUNDLE_NODE_VERSION" "$BUNDLE_DSH_VERSION" "$BUNDLE_CODEX_CLI_VERSION" "$BUNDLE_CLAUDE_CLI_VERSION"; do
+		if ! bundle_version_ok "$archive"; then
+			err "离线包 manifest 版本号不合法：${archive:-空}"
+			return 1
+		fi
+	done
+	case "$BUNDLE_HAS_DSH_DESKTOP" in
+		0|1) ;;
+		*) err "离线包 HAS_DSH_DESKTOP 不合法：${BUNDLE_HAS_DSH_DESKTOP:-空}（只能是 0 或 1）"; return 1 ;;
+	esac
+	[ -n "$BUNDLE_NPM_REGISTRY" ] || BUNDLE_NPM_REGISTRY="https://registry.npmjs.org"
+	case "$BUNDLE_NPM_REGISTRY" in
+		https://*) ;;
+		*) err "离线包 NPM_REGISTRY 必须是 HTTPS：${BUNDLE_NPM_REGISTRY:-空}"; return 1 ;;
+	esac
+	NODE_VERSION="$BUNDLE_NODE_VERSION"
+	DSH_VERSION="$BUNDLE_DSH_VERSION"
+	CODEX_CLI_VERSION="$BUNDLE_CODEX_CLI_VERSION"
+	CLAUDE_CLI_VERSION="$BUNDLE_CLAUDE_CLI_VERSION"
+	NPM_REGISTRY="${BUNDLE_NPM_REGISTRY%/}"
+	# 除 SHA256SUMS 外再显式检查必需文件，避免“清单漏列”被当成完整包。
+	node_tar="node-v$NODE_VERSION-darwin-$current_node_arch.tar.gz"
+	for archive in "node/$node_tar" "npm-cache.tar.gz" "desktop/Codex-$ARCH.dmg" "desktop/Claude-Desktop.dmg"; do
+		if [ ! -f "$BUNDLE_DIR/$archive" ]; then
+			err "离线包缺少必需文件：$BUNDLE_DIR/$archive"
+			return 1
+		fi
+	done
+	if [ "$BUNDLE_HAS_DSH_DESKTOP" = "1" ] && [ ! -f "$BUNDLE_DIR/desktop/DSH-arm64.dmg" ]; then
+		err "离线包缺少必需文件：$BUNDLE_DIR/desktop/DSH-arm64.dmg"
+		return 1
+	fi
+	[ -n "$BUNDLE_ID" ] || BUNDLE_ID="${BUNDLE_ARCH}-${NODE_VERSION}-${DSH_VERSION}-${CODEX_CLI_VERSION}-${CLAUDE_CLI_VERSION}"
+	log "离线包校验通过：$BUNDLE_DIR（${BUNDLE_ARCH}，NODE ${NODE_VERSION}，DSH ${DSH_VERSION}，Codex ${CODEX_CLI_VERSION}，Claude ${CLAUDE_CLI_VERSION}，registry ${NPM_REGISTRY}）"
+	return 0
 }
 
 unmount_current() {
@@ -199,11 +349,13 @@ acquire_lock() {
 		case "$cmd" in
 			*install-ai-tools.sh*)
 				log "已有安装任务在运行（PID $other），跳过"
+				LOCK_BUSY=1
 				return 1
 				;;
 			'')
 				# 读不到命令行时保守跳过，绝不抢一个可能还在跑的安装任务。
 				log "已有安装任务在运行（PID $other），跳过"
+				LOCK_BUSY=1
 				return 1
 				;;
 			*)
@@ -223,13 +375,33 @@ acquire_lock() {
 
 simple_download() {
 	local url="$1" out="$2"
+	if [ "$OFFLINE" = 1 ]; then
+		warn "离线模式禁止网络下载：$url"
+		return 1
+	fi
 	require_https "$url" || return 1
 	curl -fsSL "${CURL_TLS[@]}" --retry 2 --retry-delay 2 --connect-timeout 20 --max-time 120 -o "$out" "$url"
 }
 
 download_file() {
-	local url="$1" dest="$2" label="$3" rc attempt
+	local url="$1" dest="$2" label="$3" rc attempt src
 	local max_time="${AI_TOOLS_DOWNLOAD_TIMEOUT:-1800}"
+	if [ "$OFFLINE" = 1 ]; then
+		src="$BUNDLE_DIR/desktop/$(basename "$dest")"
+		if [ ! -f "$src" ]; then
+			warn "离线包缺少桌面安装包：$src"
+			return 1
+		fi
+		if [ ! -d "$(dirname "$dest")" ]; then
+			mkdir -p "$(dirname "$dest")" 2>/dev/null || true
+		fi
+		if ! cp -- "$src" "$dest"; then
+			warn "无法把离线安装包复制到缓存：$dest"
+			return 1
+		fi
+		log "离线使用：$label"
+		return 0
+	fi
 	require_https "$url" || return 1
 	if [ ! -d "$(dirname "$dest")" ]; then
 		warn "下载目录不存在：$(dirname "$dest")"
@@ -357,6 +529,24 @@ ensure_node() {
 		*) warn "不支持的 CPU 架构：$ARCH，无法安装 DSH 所需 Node"; return 1 ;;
 	esac
 	file="node-v$NODE_VERSION-darwin-$node_arch.tar.gz"
+	if [ "$OFFLINE" = 1 ]; then
+		archive="$BUNDLE_DIR/node/$file"
+		if [ ! -f "$archive" ]; then
+			warn "离线包缺少 Node 安装包：$archive"
+			return 1
+		fi
+		log "离线安装用户级 Node v$NODE_VERSION（$node_arch）"
+		if ! mkdir -p "$NODE_DIR" || ! tar -xzf "$archive" --strip-components 1 -C "$NODE_DIR" >>"$WORK_DIR/node-extract.log" 2>&1; then
+			warn "Node 解压失败"
+			return 1
+		fi
+		if ! node_version_ok "$NODE_DIR/bin/node"; then
+			warn "Node 安装后仍不满足 DSH 要求"
+			return 1
+		fi
+		log "Node v$NODE_VERSION 已安装到 $NODE_DIR"
+		return 0
+	fi
 	archive="$CACHE_DIR/$file"
 	url="https://nodejs.org/dist/v$NODE_VERSION/$file"
 	sums="$WORK_DIR/node-SHASUMS256.txt"
@@ -400,8 +590,117 @@ ensure_node() {
 	return 0
 }
 
+ensure_offline_npm_cache() {
+	local marker archive
+	if [ "$OFFLINE" != 1 ]; then
+		return 0
+	fi
+	marker="$OFFLINE_NPM_CACHE_DIR/.bundle-id"
+	archive="$BUNDLE_DIR/npm-cache.tar.gz"
+	if [ -f "$marker" ] && [ "$(cat "$marker" 2>/dev/null || true)" = "$BUNDLE_ID" ] && [ -d "$OFFLINE_NPM_CACHE_DIR/_cacache" ]; then
+		return 0
+	fi
+	if [ ! -f "$archive" ]; then
+		warn "离线包缺少 npm 缓存：$archive"
+		return 1
+	fi
+	if ! mkdir -p "$STATE_DIR"; then
+		warn "无法创建离线缓存目录：$STATE_DIR"
+		return 1
+	fi
+	rm -rf -- "$OFFLINE_NPM_CACHE_DIR" 2>/dev/null || true
+	if ! tar -xzf "$archive" -C "$STATE_DIR" >>"$WORK_DIR/npm-cache-extract.log" 2>&1; then
+		warn "npm 离线缓存解压失败"
+		return 1
+	fi
+	if [ ! -d "$OFFLINE_NPM_CACHE_DIR/_cacache" ]; then
+		warn "npm 离线缓存结构不完整（缺少 _cacache）"
+		return 1
+	fi
+	printf '%s\n' "$BUNDLE_ID" >"$marker" 2>/dev/null || true
+	log "离线 npm 缓存已就绪：$OFFLINE_NPM_CACHE_DIR"
+	return 0
+}
+
+chmod_offline_spawn_helpers() {
+	local root
+	for root in "$PREFIX/lib/node_modules" "$PREFIX/node_modules"; do
+		[ -d "$root" ] || continue
+		# @deepseek-ai/dsh-subprocess-local 的 postinstall 只负责给 node-pty 的 spawn-helper 补可执行位；
+		# 离线安装禁用 npm 生命周期脚本（避免脚本联网/需要 Xcode），这里显式补上这一步。
+		find "$root" -type f -name spawn-helper -path '*node-pty*' -exec chmod 755 {} + 2>/dev/null || true
+	done
+	return 0
+}
+
+install_offline_npm_cli() {
+	local label="$1" spec="$2" id="$3" logfile rc node_arch npmrc
+	if ! ensure_node; then
+		return 1
+	fi
+	if [ ! -x "$NODE_DIR/bin/npm" ]; then
+		warn "私有 Node 已就绪但找不到 npm：$NODE_DIR/bin/npm"
+		return 1
+	fi
+	if ! ensure_offline_npm_cache; then
+		return 1
+	fi
+	case "$ARCH" in
+		arm64) node_arch="arm64" ;;
+		x86_64) node_arch="x64" ;;
+		*) node_arch="$ARCH" ;;
+	esac
+	npmrc="$WORK_DIR/offline-npmrc"
+	: >"$npmrc" 2>/dev/null || {
+		warn "无法创建空的 npm 配置隔离文件：$npmrc"
+		return 1
+	}
+	logfile="$WORK_DIR/$id-install.log"
+	log "离线安装 $label（$spec）"
+	(
+		export PATH="$NODE_DIR/bin:$BIN_DIR:$PATH"
+		export npm_config_update_notifier=false
+		export npm_config_fund=false
+		export npm_config_audit=false
+		export npm_config_offline=true
+		export npm_config_cache="$OFFLINE_NPM_CACHE_DIR"
+		# --ignore-scripts：离线安装不执行第三方生命周期脚本，避免脚本再联网或触发 node-gyp；
+		# --registry：与构建器生成缓存时的 registry 一致，否则 npm 缓存 key 对不上；
+		# --userconfig：隔离用户 .npmrc，防止 omit=optional / registry 等配置破坏离线解析；
+		# --include=optional：确保 macOS 平台包（sharp / ripgrep / koffi / Codex / Claude 等）被安装。
+		"$NODE_DIR/bin/npm" install --global --prefix "$PREFIX" \
+			--offline --cache "$OFFLINE_NPM_CACHE_DIR" \
+			--registry "$NPM_REGISTRY" \
+			--os=darwin --cpu="$node_arch" \
+			--include=optional --ignore-scripts \
+			--userconfig "$npmrc" \
+			"$spec" --no-audit --no-fund
+	) >>"$logfile" 2>&1 </dev/null
+	rc=$?
+	if [ "$rc" -ne 0 ]; then
+		warn "$label 离线安装失败（exit $rc）"
+		save_failure_detail "$label" "$logfile" "$rc"
+		return 1
+	fi
+	if [ "$id" = "dsh" ]; then
+		chmod_offline_spawn_helpers
+	fi
+	return 0
+}
+
 install_dsh_cli() {
 	local spec="@deepseek-ai/dsh@$DSH_VERSION" logfile rc
+	if [ "$OFFLINE" = 1 ]; then
+		if ! install_offline_npm_cli "DSH CLI" "$spec" "dsh"; then
+			return 1
+		fi
+		if check_cli dsh; then
+			log "DSH CLI 已安装：$CLI_VERSION"
+			return 0
+		fi
+		warn "DSH CLI 离线安装完成，但 dsh 无法运行"
+		return 1
+	fi
 	if ! ensure_node; then
 		return 1
 	fi
@@ -437,6 +736,17 @@ install_dsh_cli() {
 
 install_codex_cli() {
 	local script="$WORK_DIR/codex-install.sh" logfile rc
+	if [ "$OFFLINE" = 1 ]; then
+		if ! install_offline_npm_cli "Codex CLI" "@openai/codex@$CODEX_CLI_VERSION" "codex"; then
+			return 1
+		fi
+		if check_cli codex; then
+			log "Codex CLI 已安装：$CLI_VERSION"
+			return 0
+		fi
+		warn "Codex CLI 离线安装完成，但 codex 无法运行"
+		return 1
+	fi
 	if ! simple_download "https://chatgpt.com/codex/install.sh" "$script"; then
 		warn "无法下载 Codex 官方安装器"
 		return 1
@@ -468,6 +778,17 @@ install_codex_cli() {
 
 install_claude_cli() {
 	local script="$WORK_DIR/claude-install.sh" logfile rc
+	if [ "$OFFLINE" = 1 ]; then
+		if ! install_offline_npm_cli "Claude Code CLI" "@anthropic-ai/claude-code@$CLAUDE_CLI_VERSION" "claude"; then
+			return 1
+		fi
+		if check_cli claude; then
+			log "Claude Code CLI 已安装：$CLI_VERSION"
+			return 0
+		fi
+		warn "Claude Code CLI 离线安装完成，但 claude 无法运行"
+		return 1
+	fi
 	if ! simple_download "https://claude.ai/install.sh" "$script"; then
 		warn "无法下载 Claude Code 官方安装器"
 		return 1
@@ -672,7 +993,11 @@ install_claude_desktop() {
 		arm64|x86_64) ;;
 		*) warn "不支持的 CPU 架构：$ARCH"; return 1 ;;
 	esac
-	url="$(resolve_claude_desktop_url)"
+	if [ "$OFFLINE" = 1 ]; then
+		url="https://offline.invalid/Claude-Desktop.dmg"
+	else
+		url="$(resolve_claude_desktop_url)"
+	fi
 	if [ -z "$url" ]; then
 		warn "无法解析 Claude 桌面下载地址"
 		return 1
@@ -764,7 +1089,17 @@ main() {
 		err "请不要用 sudo / root 运行；工具应装在当前租客账户的用户目录。"
 		exit 3
 	fi
-	if ! command -v curl >/dev/null 2>&1; then
+	if [ "$OFFLINE" = 1 ]; then
+		for cmd in tar shasum; do
+			if ! command -v "$cmd" >/dev/null 2>&1; then
+				err "缺少命令：$cmd（离线校验/解压需要）"
+				exit 3
+			fi
+		done
+		if ! verify_offline_bundle; then
+			exit 3
+		fi
+	elif ! command -v curl >/dev/null 2>&1; then
 		err "缺少命令：curl"
 		exit 3
 	fi
@@ -791,7 +1126,15 @@ main() {
 		fi
 		chmod 700 "$STATE_DIR" 2>/dev/null || true
 		if ! acquire_lock; then
-			exit 0
+			if [ "$LOCK_BUSY" = 1 ]; then
+				if [ "$OFFLINE" = 1 ]; then
+					err "已有另一个安装任务在运行（可能是 LaunchAgent 或上次安装）；本次离线安装未执行，请稍后重试。"
+					exit 75
+				fi
+				# 在线模式（尤其 LaunchAgent）保持原有“跳过即成功”的语义，下次运行再补。
+				exit 0
+			fi
+			exit 3
 		fi
 		# 本次运行重新记录失败诊断；成功时不再保留上一次的旧日志。
 		rm -f "$STATE_DIR/ai-tools-last-failure.log" 2>/dev/null || true
@@ -809,7 +1152,12 @@ main() {
 		handle_cli "claude" "Claude Code CLI" install_claude_cli
 	fi
 	if [ "$CLI_ONLY" != 1 ]; then
-		handle_desktop "DSH" "DeepSeek Harness.app" "" "arm64" install_dsh_desktop
+		if [ "$OFFLINE" = 1 ] && [ "$ARCH" = "arm64" ] && [ "$BUNDLE_HAS_DSH_DESKTOP" != "1" ]; then
+			log "离线包未包含 DSH 桌面（HAS_DSH_DESKTOP=0），跳过"
+			UNAVAILABLE=1
+		else
+			handle_desktop "DSH" "DeepSeek Harness.app" "" "arm64" install_dsh_desktop
+		fi
 		handle_desktop "Codex" "ChatGPT.app" "Codex.app" "" install_codex_desktop
 		handle_desktop "Claude" "Claude.app" "" "" install_claude_desktop
 	fi
@@ -824,7 +1172,7 @@ main() {
 			exit 1
 		fi
 		if [ "$UNAVAILABLE" = 1 ]; then
-			log "已完成可用项；部分桌面应用不受当前 CPU 架构支持（不会安装）"
+			log "已完成可用项；部分桌面应用未包含在离线包中或不受当前 CPU 架构支持（不会安装）"
 		else
 			log "检查/安装完成"
 		fi
