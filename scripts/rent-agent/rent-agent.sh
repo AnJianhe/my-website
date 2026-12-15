@@ -72,7 +72,7 @@ RESET_HANDOVER="${RESET_HANDOVER:-0}"
 RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           4 = 只有交付前隔离重置；3 = 更早
-AGENT_VERSION="5"
+AGENT_VERSION="5.0"
 # 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
 RESET_SCRIPT_VERSION="reset-macos-1"
 

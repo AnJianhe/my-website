@@ -15,6 +15,9 @@ const HOSTED_DIR = path.join(__dirname, '..', '..', 'public', 'rent', 'agent');
 const HOSTED_SCRIPT = path.join(HOSTED_DIR, 'install-ai-tools.sh');
 const HOSTED_PLIST = path.join(HOSTED_DIR, 'com.cathe.rentagent.tools.plist');
 const HOSTED_README = path.join(HOSTED_DIR, 'README.md');
+const HOSTED_COMMAND = path.join(HOSTED_DIR, 'install-ai-tools-offline.command');
+const HOSTED_BUILDER = path.join(HOSTED_DIR, 'build-ai-tools-offline.ps1');
+const HOSTED_BUILDER_CMD = path.join(HOSTED_DIR, 'build-ai-tools-offline.cmd');
 
 function resolveBash() {
   const candidates = [process.env.TEST_BASH, 'bash', 'C:/Program Files/Git/bin/bash.exe', 'C:/Program Files (x86)/Git/bin/bash.exe', '/bin/bash'].filter(Boolean);
@@ -151,6 +154,17 @@ exit 0
 
 const FAKE_SHASUM = String.raw`#!/bin/bash
 printf '%s\n' "$*" >> "$MOCK_LOG_DIR/shasum.log"
+check_mode=0
+for a in "$@"; do
+  if [ "$a" = "-c" ]; then check_mode=1; fi
+done
+if [ "$check_mode" = "1" ]; then
+  if [ "$MOCK_SHASUM_CHECK_FAIL" = "1" ]; then
+    printf 'mock shasum: checksum mismatch\n' >&2
+    exit 1
+  fi
+  exit 0
+fi
 printf '%s  %s\n' "$MOCK_SHA256_VALUE" "node.tar.gz"
 `;
 
@@ -163,6 +177,10 @@ for a in "$@"; do
   prev="$a"
 done
 if [ -z "$dest" ]; then exit 1; fi
+if [ "$MOCK_TAR_OFFLINE_CACHE" = "1" ] || [[ "$*" == *"npm-cache.tar.gz"* ]]; then
+  mkdir -p "$dest/npm-cache/_cacache"
+  exit 0
+fi
 mkdir -p "$dest/bin"
 cp "$MOCK_NODE_BIN_DIR/node" "$dest/bin/node"
 cp "$MOCK_NODE_BIN_DIR/npm" "$dest/bin/npm"
@@ -182,16 +200,30 @@ printf 'npm %s\n' "$*" >> "$MOCK_LOG_DIR/npm.log"
 printf 'node=%s\n' "$(command -v node)" >> "$MOCK_LOG_DIR/npm.log"
 if [ "$MOCK_NPM_FAIL" = "1" ]; then printf 'npm ERR! mock failure\n' >&2; exit 1; fi
 prefix=""
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --prefix) prefix="$2"; shift 2 ;;
-    *) shift ;;
+for a in "$@"; do
+  if [ "$a" = "--prefix" ]; then prefix="__next__"; continue; fi
+  if [ "$prefix" = "__next__" ]; then prefix="$a"; fi
+done
+if [ -z "$prefix" ] || [ "$prefix" = "__next__" ]; then exit 1; fi
+mkdir -p "$prefix/bin"
+mode=""
+for a in "$@"; do
+  case "$a" in
+    *@openai/codex@*) mode="codex" ;;
+    *@anthropic-ai/claude-code@*) mode="claude" ;;
+    *@deepseek-ai/dsh@*) mode="dsh" ;;
   esac
 done
-if [ -z "$prefix" ]; then exit 1; fi
-mkdir -p "$prefix/bin"
-printf '#!/bin/bash\necho "dsh 0.3.0-rc.2"\n' > "$prefix/bin/dsh"
-chmod 700 "$prefix/bin/dsh"
+if [ "$mode" = "codex" ]; then
+  printf '#!/bin/bash\necho "codex-cli 0.177.4"\n' > "$prefix/bin/codex"
+  chmod 700 "$prefix/bin/codex"
+elif [ "$mode" = "claude" ]; then
+  printf '#!/bin/bash\necho "2.1.347 (Claude Code)"\n' > "$prefix/bin/claude"
+  chmod 700 "$prefix/bin/claude"
+else
+  printf '#!/bin/bash\necho "dsh 0.3.0-rc.2"\n' > "$prefix/bin/dsh"
+  chmod 700 "$prefix/bin/dsh"
+fi
 `;
 
 const FAKE_CODEX_INSTALLER = String.raw`#!/bin/bash
@@ -331,6 +363,7 @@ function baseEnv(ctx, overrides) {
     MOCK_CODESIGN_FAIL_MOUNTED: '0',
     MOCK_CODESIGN_TEAM: '',
     MOCK_TAR_FAIL: '0',
+    MOCK_SHASUM_CHECK_FAIL: '0',
     MOCK_NODE_OK: '1',
     MOCK_NPM_FAIL: '0',
     MOCK_SHA256_VALUE: 'goodhash',
@@ -433,11 +466,14 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', () => {
   }
 });
 
-test('站点托管副本与 scripts/rent-agent 逐字节一致（脚本 / plist / README）', () => {
+test('站点托管副本与 scripts/rent-agent 逐字节一致（脚本 / plist / README / 离线构建器）', () => {
   for (const [name, a, b] of [
     ['install-ai-tools.sh', SCRIPT, HOSTED_SCRIPT],
     ['com.cathe.rentagent.tools.plist', PLIST, HOSTED_PLIST],
     ['README.md', README, HOSTED_README],
+    ['install-ai-tools-offline.command', path.join(__dirname, 'install-ai-tools-offline.command'), HOSTED_COMMAND],
+    ['build-ai-tools-offline.ps1', path.join(__dirname, 'build-ai-tools-offline.ps1'), HOSTED_BUILDER],
+    ['build-ai-tools-offline.cmd', path.join(__dirname, 'build-ai-tools-offline.cmd'), HOSTED_BUILDER_CMD],
   ]) {
     assert.ok(fs.existsSync(b), `缺少站点托管副本：public/rent/agent/${name}`);
     const left = fs.readFileSync(a);
@@ -1073,4 +1109,139 @@ test('--apply 在非 macOS 上退出 3；root 运行被拒绝（AI_TOOLS_ALLOW_R
   assert.ok(root.stderr.includes('请不要用 sudo'), root.stderr);
   assert.equal(hasLog(rootCtx, 'curl-urls.log'), false);
   assert.equal(fs.existsSync(rootCtx.lockDir), false);
+});
+
+// ---------- 离线自包含包 ----------
+
+function seedOfflineBundle(ctx, opts) {
+  const arch = (opts && opts.arch) || 'arm64';
+  const payload = path.join(ctx.dir, 'payload');
+  const nodeArch = arch === 'arm64' ? 'arm64' : 'x64';
+  writeText(path.join(payload, 'manifest.env'), [
+    'FORMAT=1',
+    `ARCH=${arch}`,
+    'NODE_VERSION=24.24.0',
+    'DSH_VERSION=0.3.0-rc.2',
+    'CODEX_CLI_VERSION=0.177.4',
+    'CLAUDE_CLI_VERSION=2.1.347',
+    `HAS_DSH_DESKTOP=${arch === 'arm64' ? '1' : '0'}`,
+    'BUNDLE_ID=test-offline-bundle',
+    '',
+  ].join('\n'));
+  writeText(path.join(payload, 'SHA256SUMS'), 'mock-sha256  manifest.env\n');
+  writeText(path.join(payload, 'node', `node-v24.24.0-darwin-${nodeArch}.tar.gz`), 'MOCK-NODE-TARBALL\n');
+  writeText(path.join(payload, 'npm-cache.tar.gz'), 'MOCK-NPM-CACHE\n');
+  if (arch === 'arm64') writeText(path.join(payload, 'desktop', 'DSH-arm64.dmg'), 'MOCK-DSH-DMG\n');
+  writeText(path.join(payload, 'desktop', `Codex-${arch}.dmg`), 'MOCK-CODEX-DMG\n');
+  writeText(path.join(payload, 'desktop', 'Claude-Desktop.dmg'), 'MOCK-CLAUDE-DMG\n');
+  return payload;
+}
+
+test('离线模式：--check 校验包、不联网、不安装，缺工具返回 10', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx);
+  const r = run(ctx, ['--check', '--offline']);
+  assert.equal(r.status, 10, r.output);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false, '离线 check 不应调用 curl');
+  assert.equal(hasLog(ctx, 'npm.log'), false, '离线 check 不应调用 npm');
+  assert.equal(hasLog(ctx, 'hdiutil.log'), false);
+  const shasumLog = readLog(ctx, 'shasum.log');
+  assert.ok(shasumLog.includes('-c'), '应校验 payload/SHA256SUMS');
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), false);
+  assert.equal(fs.existsSync(ctx.appsDir), false, 'check 不应创建 ~/Applications');
+});
+
+test('离线模式：--apply 从 payload 安装 CLI 与桌面应用，全程不联网', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx);
+  const r = run(ctx, ['--apply', '--offline']);
+  assert.equal(r.status, 0, r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false, '离线 apply 不应调用 curl');
+  assert.equal(hasLog(ctx, 'curl-args.log'), false);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), true);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'codex')), true);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'claude')), true);
+  assert.equal(placeholderPlist(ctx, 'DeepSeek Harness.app'), true);
+  assert.equal(placeholderPlist(ctx, 'ChatGPT.app'), true);
+  assert.equal(placeholderPlist(ctx, 'Claude.app'), true);
+
+  const npmLog = readLog(ctx, 'npm.log');
+  assert.ok(npmLog.includes('--offline'), '离线安装必须给 npm 传 --offline:\n' + npmLog);
+  assert.ok(npmLog.includes('--cache'), '离线安装必须使用随包 npm 缓存');
+  assert.ok(npmLog.includes('@deepseek-ai/dsh@0.3.0-rc.2'));
+  assert.ok(npmLog.includes('@openai/codex@0.177.4'));
+  assert.ok(npmLog.includes('@anthropic-ai/claude-code@2.1.347'));
+  assert.equal(fs.existsSync(path.join(ctx.stateDir, 'npm-cache', '_cacache')), true, '应解压 npm 离线缓存');
+  assert.equal(fs.existsSync(path.join(ctx.stateDir, 'npm-cache', '.bundle-id')), true, '缓存应带 bundle 标记');
+  assert.equal(fs.existsSync(ctx.lockDir), false, '完成后锁应释放');
+  assert.equal(fs.existsSync(path.join(ctx.stateDir, 'ai-tools-last-failure.log')), false);
+});
+
+test('离线模式：--apply --desktop-only 没有 DSH 桌面也能装 Codex / Claude；不调用 npm/curl', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx);
+  const r = run(ctx, ['--apply', '--desktop-only', '--offline']);
+  assert.equal(r.status, 0, r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(hasLog(ctx, 'npm.log'), false, '--desktop-only 不应安装 CLI');
+  assert.equal(placeholderPlist(ctx, 'DeepSeek Harness.app'), true);
+  assert.equal(placeholderPlist(ctx, 'ChatGPT.app'), true);
+  assert.equal(placeholderPlist(ctx, 'Claude.app'), true);
+});
+
+test('离线模式：payload 校验失败时退出 3，不做任何安装/下载', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx);
+  const r = run(ctx, ['--apply', '--offline'], { MOCK_SHASUM_CHECK_FAIL: '1' });
+  assert.equal(r.status, 3, r.output + '\n' + r.stderr);
+  assert.ok((r.stderr + r.stdout).includes('SHA-256 校验失败'), r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(hasLog(ctx, 'npm.log'), false);
+  assert.equal(hasLog(ctx, 'hdiutil.log'), false);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), false);
+});
+
+test('离线模式：payload 架构不匹配时退出 3，不联网', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedOfflineBundle(ctx, { arch: 'x64' });
+  const r = run(ctx, ['--apply', '--offline']);
+  assert.equal(r.status, 3, r.output + '\n' + r.stderr);
+  assert.ok((r.stderr + r.stdout).includes('架构不匹配'), r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(hasLog(ctx, 'npm.log'), false);
+});
+
+test('离线模式：没有 payload 时退出 3，不联网', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const r = run(ctx, ['--apply', '--offline']);
+  assert.equal(r.status, 3, r.output + '\n' + r.stderr);
+  assert.ok((r.stderr + r.stdout).includes('找不到 payload'), r.output + '\n' + r.stderr);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false);
+  assert.equal(fs.existsSync(path.join(ctx.binDir, 'dsh')), false);
+});
+
+test('离线构建器 DryRun：Windows 下能启动并报告构建计划', { skip: process.platform === 'win32' ? false : '只在 Windows 上验证构建器' }, () => {
+  const builder = path.join(__dirname, 'build-ai-tools-offline.ps1');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', builder, '-Arch', 'arm64', '-DryRun'], {
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  assert.equal(r.status, 0, (r.stdout || '') + '\n' + (r.stderr || ''));
+  const out = (r.stdout || '').replace(/\r\n/g, '\n');
+  assert.ok(out.includes('DryRun'), out);
+  assert.ok(out.includes('arm64'), out);
+  assert.ok(out.includes('npm'), out);
+  assert.ok(out.includes('ai-tools-offline-'), out);
+});
+
+test('离线双击入口：bash -n 通过，且包含离线调用与 LaunchAgent 一次性安装', { skip: skipNoBash }, () => {
+  const command = path.join(__dirname, 'install-ai-tools-offline.command');
+  const syntax = spawnSync(BASH, ['-n', command], { encoding: 'utf8' });
+  assert.equal(syntax.status, 0, syntax.stderr || syntax.stdout);
+  const text = fs.readFileSync(command, 'utf8');
+  assert.ok(text.includes('--offline'));
+  assert.ok(text.includes('--bundle'));
+  assert.ok(text.includes('launchctl bootstrap'));
+  const plist = fs.readFileSync(path.join(__dirname, 'com.cathe.rentagent.tools.plist'), 'utf8');
+  assert.ok(plist.includes('REPLACE_ME'), 'plist 模板应保留 REPLACE_ME 占位符供入口替换');
 });
