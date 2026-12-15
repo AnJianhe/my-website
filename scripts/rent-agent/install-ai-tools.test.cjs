@@ -666,6 +666,13 @@ test('--check：claude 占位脚本的 Error 输出不会被当成已安装', { 
   assert.ok(r.stdout.includes('Claude Code CLI 未安装'), r.output);
   assert.equal(r.stdout.includes('Claude Code CLI 已安装'), false, r.output);
   assert.equal(hasLog(ctx, 'curl-urls.log'), false, 'check 不应联网');
+
+  // 有些占位脚本可能 exit 0 但只打印错误；也不能被当成已安装。
+  writeExecutable(path.join(ctx.binDir, 'claude'), '#!/bin/bash\necho "Error: claude native binary not installed." >&2\nexit 0\n');
+  const r2 = run(ctx, ['--check']);
+  assert.equal(r2.status, 10, r2.output);
+  assert.ok(r2.stdout.includes('Claude Code CLI 未安装'), r2.output);
+  assert.equal(r2.stdout.includes('Claude Code CLI 已安装'), false, r2.output);
 });
 
 test('--check：x64 机器不支持 DSH 桌面（退出 10 并提示不支持），其它工具正常识别', { skip: skipNoBash }, (t) => {
