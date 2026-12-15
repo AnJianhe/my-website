@@ -285,8 +285,11 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 # 默认 arm64（Apple 芯片 Mac mini）；需要 Intel 时用 -Arch x64
 .\build-ai-tools-offline.cmd
 .\build-ai-tools-offline.ps1 -Arch x64
-.\build-ai-tools-offline.ps1 -DryRun   # 只检查环境，不下载
+.\build-ai-tools-offline.ps1 -DryRun            # 只检查环境，不下载
+.\build-ai-tools-offline.ps1 -ProxyMode env     # 强制走环境代理（默认 auto）
 ```
+
+- **网络路径（`-ProxyMode`）**：默认 `auto`：先实测 `nodejs.org` 直连是否可用；直连可用就临时忽略环境里的 `HTTP(S)_PROXY`（实测有些 Windows 机器 VPN 直连已通，但残留的旧代理环境变量会让 curl/npm 全部 TLS 失败），否则自动回退到环境代理。也可以显式指定 `direct` 或 `env`。若 npm 需要代理而直连可用，请用 `-ProxyMode env` 或设置正确的代理环境变量。
 
 - 默认输出到当前用户桌面 `AI工具离线包\ai-tools-offline-<arch>-<时间>.zip`，并写同名 `.sha256`。
 - 构建器会：
