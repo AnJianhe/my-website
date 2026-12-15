@@ -32,6 +32,8 @@ param(
     [string]$CodexCliVersion = '',
     [string]$ClaudeCliVersion = '',
     [string]$NpmRegistry = 'https://registry.npmjs.org',
+    [ValidateSet('auto', 'direct', 'env')]
+    [string]$ProxyMode = 'auto',
     [switch]$PrepOnly
 )
 
@@ -49,6 +51,9 @@ if ([string]::IsNullOrWhiteSpace($OutputDir)) {
 if ($Arch -eq 'arm64') { $NodeArch = 'arm64' } else { $NodeArch = 'x64' }
 $NpmRegistry = $NpmRegistry.Trim().TrimEnd('/')
 if ($NpmRegistry -notmatch '^https://') { throw 'NpmRegistry 必须是 HTTPS 地址（例如 https://registry.npmjs.org）' }
+# 网络路径：auto 会先实测 nodejs.org 直连是否可用；可用则忽略环境里的旧 HTTP(S)_PROXY，
+# 否则回退到环境代理。-ProxyMode direct/env 可强制指定。
+$script:UseDirect = $true
 
 function Write-Step([string]$Text) {
     Write-Host ''
@@ -91,6 +96,7 @@ if ($DryRun) {
     Write-Host ('  - Node v' + $NodeVersion + '（' + $NodeArch + '）+ SHASUMS256 校验')
     Write-Host ('  - npm 缓存：@deepseek-ai/dsh@' + $DshVersion + '、@openai/codex@' + $(if ($CodexCliVersion) { $CodexCliVersion } else { 'latest' }) + '、@anthropic-ai/claude-code@' + $(if ($ClaudeCliVersion) { $ClaudeCliVersion } else { 'latest' }) + '（--os=darwin --cpu=' + $NodeArch + '，registry ' + $NpmRegistry + '；构建后会做一次 --offline 回放）')
     Write-Host ('  - 桌面 DMG：Codex' + $(if ($Arch -eq 'arm64') { '、DSH' } else { '' }) + '、Claude')
+    Write-Host ('  - 网络路径：' + $ProxyMode + '（auto 会实测直连/环境代理；直连可用时忽略旧代理变量）')
     $srcNote = if (Test-Path -LiteralPath $LocalInstall) { '本地 scripts/rent-agent/' } else { $SiteBase }
     Write-Host ('  - 安装脚本来源: ' + $srcNote)
     Write-Host '  - 输出: ai-tools-offline-<arch>-<时间>.zip'
@@ -134,14 +140,16 @@ function Invoke-Download {
     if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Path $parent -Force | Out-Null }
     Write-Host ('  -> ' + $Label)
     # -C - 支持重跑时续传；--speed-time/--speed-limit 防止连接卡死后无限挂起。
-    $curlBase = @('-fL', '--proto', '=https', '--proto-redir', '=https', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '20', '--speed-time', '30', '--speed-limit', '1024', '--max-time', '7200')
-    & $CurlExe @curlBase '-C' '-' '-o' $Out $Url
+    $curlArgs = @()
+    if ($script:UseDirect) { $curlArgs += @('--noproxy', '*') }
+    $curlArgs += @('-fL', '--proto', '=https', '--proto-redir', '=https', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '20', '--speed-time', '30', '--speed-limit', '1024', '--max-time', '7200')
+    & $CurlExe @curlArgs '-C' '-' '-o' $Out $Url
     $curlRc = $LASTEXITCODE
     if ($curlRc -eq 33) {
         # 服务器不支持 Range / 续传状态异常：删掉残缺文件，从 0 重下一次。
         Write-Host '  断点续传不被支持，删除残缺文件后重新下载...' -ForegroundColor Yellow
         Remove-Item -LiteralPath $Out -Force -ErrorAction SilentlyContinue
-        & $CurlExe @curlBase '-o' $Out $Url
+        & $CurlExe @curlArgs '-o' $Out $Url
         $curlRc = $LASTEXITCODE
     }
     if ($curlRc -ne 0) { throw ('下载失败（curl exit ' + $curlRc + '）: ' + $Label) }
@@ -155,11 +163,29 @@ function Get-RemoteText {
     param([string]$Url)
     if ($Url -notmatch '^https://') { throw ('拒绝非 HTTPS 地址: ' + $Url) }
     $tmp = Join-Path $WorkRoot ('remote-' + [Guid]::NewGuid().ToString('N') + '.txt')
-    & $CurlExe -fsSL --proto '=https' --proto-redir '=https' --retry 5 --retry-delay 3 --connect-timeout 20 -o $tmp $Url
+    $textArgs = @()
+    if ($script:UseDirect) { $textArgs += @('--noproxy', '*') }
+    $textArgs += @('-fsSL', '--proto', '=https', '--proto-redir', '=https', '--retry', '5', '--retry-delay', '3', '--connect-timeout', '20')
+    & $CurlExe @textArgs '-o' $tmp $Url
     if ($LASTEXITCODE -ne 0) { throw ('下载失败（curl exit ' + $LASTEXITCODE + '）: ' + $Url) }
     $text = [System.IO.File]::ReadAllText($tmp)
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     return $text
+}
+
+function Test-Https([string]$Url, [bool]$Direct) {
+    $oldEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $a = @('-sS', '-o', 'NUL', '-w', '%{http_code}', '--connect-timeout', '8', '--max-time', '20')
+        if ($Direct) { $a += @('--noproxy', '*') }
+        $a += $Url
+        $code = & $CurlExe @a 2>$null
+        $rc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $oldEap
+    }
+    return ($rc -eq 0 -and ("$code").Trim() -match '^[23]')
 }
 
 function Resolve-NpmVersion {
@@ -328,6 +354,32 @@ function Set-ZipUnixHost([string]$Path) {
 }
 
 try {
+    Write-Step '0/6 选择网络路径'
+    $probeUrl = 'https://nodejs.org/dist/v' + $NodeVersion + '/SHASUMS256.txt'
+    if ($ProxyMode -eq 'direct') {
+        $script:UseDirect = $true
+        Write-Host '  已指定 -ProxyMode direct'
+    } elseif ($ProxyMode -eq 'env') {
+        $script:UseDirect = $false
+        Write-Host '  已指定 -ProxyMode env'
+    } elseif (Test-Https -Url $probeUrl -Direct $true) {
+        $script:UseDirect = $true
+        Write-Host '  直连可用：使用直连，临时忽略环境里的 HTTP(S)_PROXY'
+    } elseif (Test-Https -Url $probeUrl -Direct $false) {
+        $script:UseDirect = $false
+        Write-Host '  直连不可用：使用环境代理'
+    } else {
+        $script:UseDirect = $true
+        Write-Host '  直连与环境代理探测都失败；先按直连继续尝试' -ForegroundColor Yellow
+    }
+    if ($script:UseDirect) {
+        foreach ($k in @('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'http_proxy', 'https_proxy', 'all_proxy', 'npm_config_proxy', 'npm_config_https_proxy')) {
+            Remove-Item -Path ("Env:\" + $k) -ErrorAction SilentlyContinue
+        }
+    } else {
+        Write-Host '  使用环境代理（curl / npm 继承 HTTP(S)_PROXY）'
+    }
+
     Write-Step '1/6 解析版本号'
     if (-not $CodexCliVersion) { $CodexCliVersion = Resolve-NpmVersion '@openai/codex' }
     if (-not $ClaudeCliVersion) { $ClaudeCliVersion = Resolve-NpmVersion '@anthropic-ai/claude-code' }

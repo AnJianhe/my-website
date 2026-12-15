@@ -1307,6 +1307,7 @@ test('离线构建器 DryRun：Windows 下能启动并报告构建计划', { ski
   assert.ok(out.includes('arm64'), out);
   assert.ok(out.includes('npm'), out);
   assert.ok(out.includes('ai-tools-offline-'), out);
+  assert.ok(out.includes('网络路径'), out);
 });
 
 test('离线双击入口：bash -n 通过，且包含离线调用与 LaunchAgent 一次性安装', { skip: skipNoBash }, () => {
