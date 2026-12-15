@@ -315,7 +315,7 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
    ```
 
 3. 启动时会先执行 `shasum -a 256 -c payload/SHA256SUMS` 并检查必需文件；之后：
-   - CLI 用私有 Node 的 npm 从随包缓存离线安装（`--offline --cache --registry <manifest 里的 registry> --include=optional --ignore-scripts --userconfig <空文件>`，不调用 curl；不执行第三方生命周期脚本）；
+   - CLI 用私有 Node 的 npm 从随包缓存离线安装（`--offline --cache --registry <manifest 里的 registry> --include=optional --ignore-scripts --userconfig <空文件>`，不调用 curl；不执行第三方生命周期脚本；**唯一例外**：Claude Code 包内 `install.cjs` 由安装器显式执行，只把 optionalDependencies 的原生二进制复制到 `bin/claude.exe`，不联网）；
    - 安装 DSH 后显式给 `node-pty` 的 `spawn-helper` 补 `chmod +x`（对应 `@deepseek-ai/dsh-subprocess-local` 的 postinstall）；
    - 桌面应用从 `payload/desktop/` 的 DMG 安装，仍做 `codesign` + Team ID 校验；
    - 已有工具不覆盖、不升级；只补缺失项。
