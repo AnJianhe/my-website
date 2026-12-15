@@ -296,6 +296,8 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
   - 用 `npm install --os=darwin --cpu=<arch> --include=optional --ignore-scripts --registry <registry>` 下载三套 CLI 的**完整依赖缓存**（含 macOS 平台二进制包）；随后在全新 prefix 里用 `--offline` **回放安装一次**，断言 `dsh`/`codex`/`claude` 包、Codex/Claude 平台包、DSH 平台可选包、`node-pty` 的 macOS prebuild 都在；回放失败不出 zip；
   - 写 `payload/manifest.env`（含 `NPM_REGISTRY`、`HAS_DSH_DESKTOP`、`BUNDLE_ID` 含缓存哈希）、`payload/SHA256SUMS`，连同 `install-ai-tools.sh`、`install-offline.command`、`com.cathe.rentagent.tools.plist` 和 `README-OFFLINE.txt` 打进 zip。
 - 所有下载只接受 HTTPS；Node 包校验 SHA-256；构建器从站点下载安装脚本/plist 时会检查首行/内容并把 SHA-256 打到控制台。Windows 上无法做 macOS 的 codesign/Team ID 校验，留到 Mac 安装时做。
+- 构建器 npm 使用空 `--userconfig`（忽略构建机 `~/.npmrc`，与 Mac 离线安装保持一致），并固定 `-NpmRegistry`；如果 npm 需要走代理，请用系统 VPN 或 `HTTPS_PROXY`/`HTTP_PROXY` 环境变量，不要只写在 `~/.npmrc` 里。
+- 构建器会检查下载到的 DMG 是否带 UDIF `koly` 尾部（防止代理返回 HTML 错误页）；Claude 重定向失败/内容不是 DMG 时会回退到 `RELEASES.json` 解析。
 - 输出 zip 可能超过 1.5–2 GB，首次构建耗时取决于 VPN/代理速度。
 
 ### Mac 离线安装
