@@ -597,7 +597,9 @@ SHA-256：见 payload/SHA256SUMS（安装脚本启动时会自动校验；它只
 
 这个包把官方完整安装包和 npm 依赖缓存直接放在 payload/ 里，Mac 端安装时不联网下载。
 CLI 用随包 npm 缓存离线安装（--offline --ignore-scripts，不执行第三方生命周期脚本；
-node-pty 的 spawn-helper 由安装器补 chmod）；桌面端用随包 DMG，安装前仍会做 codesign / Team ID 校验。
+唯一例外：Claude Code 包内 install.cjs 由安装器显式执行，只把 optionalDependencies 里的原生
+二进制复制到 bin/claude.exe，不联网；node-pty 的 spawn-helper 由安装器补 chmod）；
+桌面端用随包 DMG，安装前仍会做 codesign / Team ID 校验。
 
 安装方法
 --------
@@ -615,6 +617,8 @@ node-pty 的 spawn-helper 由安装器补 chmod）；桌面端用随包 DMG，�
   com.cathe.rentagent.tools LaunchAgent（以后每小时在线检查/补装；有缺项时会联网）。
   如果本次有失败项，入口不会装 LaunchAgent，也不会自动补装；请修好后重新双击本入口。
 - 本包不包含租赁代理 rent-agent.sh 本身，也不包含任何账号登录态/API key。
+- 安装脚本兼容 macOS 自带 bash 3.2：变量后接中文/全角标点一律写成 `${VAR}`、脚本强制 LF 换行；
+  CLI 版本检测要求 `--version` 退出码 0、输出非空且不是 `Error:` / `not installed` 占位报错。
 - 双击入口本身未做 Apple 签名/公证；若被 Gatekeeper 拦住，按上面的右键/终端方式运行。
 "@
     [System.IO.File]::WriteAllText($readmePath, ($readme.Replace("`r`n", "`n").Replace("`r", "`n") + "`n"), $Utf8NoBom)
