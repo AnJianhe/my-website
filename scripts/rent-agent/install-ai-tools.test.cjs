@@ -471,6 +471,7 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', () => {
     ['install-ai-tools-offline.command', path.join(__dirname, 'install-ai-tools-offline.command')],
   ]) {
     const text = fs.readFileSync(file, 'utf8');
+    assert.equal(text.includes('\r'), false, `${name} 含 CR/CRLF 换行（macOS bash 会把 \r 当命令内容，报 invalid option name）`);
     assert.doesNotMatch(text, /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/, `${name} 存在 $VAR 后紧跟非 ASCII 字符（bash 3.2 不兼容）`);
   }
 });
