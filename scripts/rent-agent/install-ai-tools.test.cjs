@@ -464,6 +464,15 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', () => {
   for (const [pattern, label] of forbidden) {
     assert.doesNotMatch(source, pattern, `脚本用了 bash 4+ 语法：${label}`);
   }
+  // macOS 自带 bash 3.2：`$VAR` 后面直接跟中文/全角标点时，会把多字节字符并进变量名，
+  // 在 set -u 下报 `VAR?: unbound variable`；所有变量后接非 ASCII 的地方必须写成 ${VAR}。
+  for (const [name, file] of [
+    ['install-ai-tools.sh', SCRIPT],
+    ['install-ai-tools-offline.command', path.join(__dirname, 'install-ai-tools-offline.command')],
+  ]) {
+    const text = fs.readFileSync(file, 'utf8');
+    assert.doesNotMatch(text, /\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]/, `${name} 存在 $VAR 后紧跟非 ASCII 字符（bash 3.2 不兼容）`);
+  }
 });
 
 test('站点托管副本与 scripts/rent-agent 逐字节一致（脚本 / plist / README / 离线构建器）', () => {
