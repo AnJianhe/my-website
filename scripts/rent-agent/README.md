@@ -330,6 +330,7 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 - **构建器真实下载、npm 缓存构建/离线回放和 Mac 真机离线安装均尚未在 VPN 恢复后实测**；自动化测试目前覆盖离线安装器的 mock 流程（不联网、不挂真实 DMG）、构建器 `-DryRun` 与 PS 5.1 的 BOM 检查。真实 npm 缓存/平台包/DSH 运行时、DMG 签名/Team ID、LaunchAgent 加载都需真机验收。
 - 构建器已用 `--ignore-scripts` 生成缓存、Mac 端也用 `--ignore-scripts` 安装；DSH 依赖里 `koffi`、`node-pty`、`dsh-subprocess-local`、`protobufjs` 等生命周期脚本不会运行。`spawn-helper` 的 chmod 已显式补；如果真实 Mac 上仍有原生模块需要 install 脚本（例如某些平台包未自带 prebuild），离线安装会失败——这是当前已知风险，需真机验证。
 - **macOS 自带 bash 3.2 兼容**：真机首次运行发现 `$VAR` 后直接跟中文/全角标点（如 `$BUNDLE_DIR（`）时，bash 3.2 会把多字节字符并进变量名，`set -u` 下报 `VAR?: unbound variable`。已把脚本里所有这类写法改为 `${VAR}`，并加了静态守卫测试（`$VAR` 后紧跟非 ASCII 一律失败）。修复过程中又发现：在 Windows 上用默认文本模式改写脚本会写成 CRLF，Mac bash 会把 `\r` 当命令内容，报 `set: invalid option name` / `command not found`；现已强制脚本为 LF，并加静态守卫（含 `\r` 一律失败）。这两项都是真机验收抓到并修掉的真实问题。
+- **Claude Code CLI 离线原生二进制**：npm 包 `@anthropic-ai/claude-code` 的 `bin/claude.exe` 最初只是占位脚本，真正原生二进制放在 optionalDependencies，由包内 `install.cjs` 复制过去；`--ignore-scripts` 会跳过它，`claude --version` 只输出 `Error: claude native binary not installed.`。安装器现在在离线 npm 安装后显式执行 `install.cjs`（纯本地复制、不联网），并把 `cli_version` 收紧为：退出码 0、输出非空、且拒绝 `Error:` / `not installed` / `not found` 这类错误输出，避免把占位报错误判为安装成功。真机验证：`claude --version` → `2.1.347 (Claude Code)`。
 - `install-offline.command` 未做 Apple 签名/公证；若 Gatekeeper 拦截按上面的右键/终端方式运行。
 
 ## 交付流程（心跳驱动）

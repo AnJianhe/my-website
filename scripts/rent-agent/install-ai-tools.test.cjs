@@ -192,6 +192,8 @@ if [ "$1" = "-e" ]; then
   if [ "$MOCK_NODE_OK" = "0" ]; then exit 1; fi
   exit 0
 fi
+# 离线安装器会显式执行 Claude 包内的 install.cjs；mock 里用 /bin/bash 运行它。
+if [ -f "$1" ]; then exec /bin/bash "$1"; fi
 echo "v24.24.0"
 `;
 
@@ -218,8 +220,20 @@ if [ "$mode" = "codex" ]; then
   printf '#!/bin/bash\necho "codex-cli 0.177.4"\n' > "$prefix/bin/codex"
   chmod 700 "$prefix/bin/codex"
 elif [ "$mode" = "claude" ]; then
-  printf '#!/bin/bash\necho "2.1.347 (Claude Code)"\n' > "$prefix/bin/claude"
+  # 模拟真实 npm 包：bin/claude 先是报错的占位脚本，install.cjs 负责放置原生二进制。
+  pkg="$prefix/lib/node_modules/@anthropic-ai/claude-code"
+  mkdir -p "$pkg"
+  printf '#!/bin/bash\necho "Error: claude native binary not installed." >&2\nexit 1\n' > "$prefix/bin/claude"
   chmod 700 "$prefix/bin/claude"
+  cat > "$pkg/install.cjs" <<'MOCK_CLAUDE_INSTALL'
+#!/bin/bash
+set -e
+here="$(cd "$(dirname "$0")" && pwd)"
+prefix="$(cd "$here/../../../.." && pwd)"
+printf '#!/bin/bash\necho "2.1.347 (Claude Code)"\n' > "$prefix/bin/claude"
+chmod 700 "$prefix/bin/claude"
+printf 'install.cjs ran\n' >> "$MOCK_LOG_DIR/install-cjs.log"
+MOCK_CLAUDE_INSTALL
 else
   printf '#!/bin/bash\necho "dsh 0.3.0-rc.2"\n' > "$prefix/bin/dsh"
   chmod 700 "$prefix/bin/dsh"
@@ -640,6 +654,18 @@ test('--check：全部缺失时退出 10，只报告不下载、不创建应用�
   assert.equal(fs.existsSync(ctx.lockDir), false);
   assert.equal(fs.existsSync(path.join(ctx.home, '.zprofile')), false);
   assert.deepEqual(workDirs(ctx), []);
+});
+
+test('--check：claude 占位脚本的 Error 输出不会被当成已安装', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  seedCli(ctx, 'dsh', 'dsh 0.3.0-rc.2');
+  seedCli(ctx, 'codex', 'codex-cli 0.177.4');
+  writeExecutable(path.join(ctx.binDir, 'claude'), '#!/bin/bash\necho "Error: claude native binary not installed." >&2\nexit 1\n');
+  const r = run(ctx, ['--check']);
+  assert.equal(r.status, 10, r.output);
+  assert.ok(r.stdout.includes('Claude Code CLI 未安装'), r.output);
+  assert.equal(r.stdout.includes('Claude Code CLI 已安装'), false, r.output);
+  assert.equal(hasLog(ctx, 'curl-urls.log'), false, 'check 不应联网');
 });
 
 test('--check：x64 机器不支持 DSH 桌面（退出 10 并提示不支持），其它工具正常识别', { skip: skipNoBash }, (t) => {
@@ -1189,6 +1215,7 @@ test('离线模式：--apply 从 payload 安装 CLI 与桌面应用，全程不�
   assert.ok(npmLog.includes('@deepseek-ai/dsh@0.3.0-rc.2'));
   assert.ok(npmLog.includes('@openai/codex@0.177.4'));
   assert.ok(npmLog.includes('@anthropic-ai/claude-code@2.1.347'));
+  assert.ok(hasLog(ctx, 'install-cjs.log'), '离线安装必须显式执行 Claude 包内 install.cjs，否则只留下报错的占位 claude');
   assert.equal(fs.existsSync(path.join(ctx.stateDir, 'npm-cache', '_cacache')), true, '应解压 npm 离线缓存');
   assert.equal(fs.existsSync(path.join(ctx.stateDir, 'npm-cache', '.bundle-id')), true, '缓存应带 bundle 标记');
   assert.equal(fs.existsSync(ctx.lockDir), false, '完成后锁应释放');
