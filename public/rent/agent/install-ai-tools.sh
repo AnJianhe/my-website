@@ -255,7 +255,7 @@ verify_offline_bundle() {
 		*) archive="$ARCH" ;;
 	esac
 	if [ "$current_node_arch" != "$archive" ]; then
-		err "离线包架构不匹配：包含 $current_node_arch，本机是 $archive"
+		err "离线包架构不匹配：包含 ${current_node_arch}，本机是 $archive"
 		return 1
 	fi
 	for archive in "$BUNDLE_NODE_VERSION" "$BUNDLE_DSH_VERSION" "$BUNDLE_CODEX_CLI_VERSION" "$BUNDLE_CLAUDE_CLI_VERSION"; do
@@ -291,7 +291,7 @@ verify_offline_bundle() {
 		return 1
 	fi
 	[ -n "$BUNDLE_ID" ] || BUNDLE_ID="${BUNDLE_ARCH}-${NODE_VERSION}-${DSH_VERSION}-${CODEX_CLI_VERSION}-${CLAUDE_CLI_VERSION}"
-	log "离线包校验通过：$BUNDLE_DIR（${BUNDLE_ARCH}，NODE ${NODE_VERSION}，DSH ${DSH_VERSION}，Codex ${CODEX_CLI_VERSION}，Claude ${CLAUDE_CLI_VERSION}，registry ${NPM_REGISTRY}）"
+	log "离线包校验通过：${BUNDLE_DIR}（${BUNDLE_ARCH}，NODE ${NODE_VERSION}，DSH ${DSH_VERSION}，Codex ${CODEX_CLI_VERSION}，Claude ${CLAUDE_CLI_VERSION}，registry ${NPM_REGISTRY}）"
 	return 0
 }
 
@@ -299,7 +299,7 @@ unmount_current() {
 	if [ -n "${MOUNT_DIR:-}" ]; then
 		if ! hdiutil detach "$MOUNT_DIR" >>"${WORK_DIR:-/tmp}/rent-ai-tools-detach.log" 2>&1; then
 			if ! hdiutil detach -force "$MOUNT_DIR" >>"${WORK_DIR:-/tmp}/rent-ai-tools-detach.log" 2>&1; then
-				warn "无法卸载 DMG：$MOUNT_DIR；保留挂载点，稍后自动重试"
+				warn "无法卸载 DMG：${MOUNT_DIR}；保留挂载点，稍后自动重试"
 				return 1
 			fi
 		fi
@@ -348,13 +348,13 @@ acquire_lock() {
 		cmd="$(ps -p "$other" -o command= 2>/dev/null || true)"
 		case "$cmd" in
 			*install-ai-tools.sh*)
-				log "已有安装任务在运行（PID $other），跳过"
+				log "已有安装任务在运行（PID ${other}），跳过"
 				LOCK_BUSY=1
 				return 1
 				;;
 			'')
 				# 读不到命令行时保守跳过，绝不抢一个可能还在跑的安装任务。
-				log "已有安装任务在运行（PID $other），跳过"
+				log "已有安装任务在运行（PID ${other}），跳过"
 				LOCK_BUSY=1
 				return 1
 				;;
@@ -526,7 +526,7 @@ ensure_node() {
 	case "$ARCH" in
 		arm64) node_arch="arm64" ;;
 		x86_64) node_arch="x64" ;;
-		*) warn "不支持的 CPU 架构：$ARCH，无法安装 DSH 所需 Node"; return 1 ;;
+		*) warn "不支持的 CPU 架构：${ARCH}，无法安装 DSH 所需 Node"; return 1 ;;
 	esac
 	file="node-v$NODE_VERSION-darwin-$node_arch.tar.gz"
 	if [ "$OFFLINE" = 1 ]; then
@@ -535,7 +535,7 @@ ensure_node() {
 			warn "离线包缺少 Node 安装包：$archive"
 			return 1
 		fi
-		log "离线安装用户级 Node v$NODE_VERSION（$node_arch）"
+		log "离线安装用户级 Node v${NODE_VERSION}（${node_arch}）"
 		if ! mkdir -p "$NODE_DIR" || ! tar -xzf "$archive" --strip-components 1 -C "$NODE_DIR" >>"$WORK_DIR/node-extract.log" 2>&1; then
 			warn "Node 解压失败"
 			return 1
@@ -550,7 +550,7 @@ ensure_node() {
 	archive="$CACHE_DIR/$file"
 	url="https://nodejs.org/dist/v$NODE_VERSION/$file"
 	sums="$WORK_DIR/node-SHASUMS256.txt"
-	log "安装用户级 Node v$NODE_VERSION（$node_arch）"
+	log "安装用户级 Node v${NODE_VERSION}（${node_arch}）"
 	if ! simple_download "https://nodejs.org/dist/v$NODE_VERSION/SHASUMS256.txt" "$sums"; then
 		warn "无法获取 Node 校验文件"
 		return 1
@@ -656,7 +656,7 @@ install_offline_npm_cli() {
 		return 1
 	}
 	logfile="$WORK_DIR/$id-install.log"
-	log "离线安装 $label（$spec）"
+	log "离线安装 ${label}（${spec}）"
 	(
 		export PATH="$NODE_DIR/bin:$BIN_DIR:$PATH"
 		export npm_config_update_notifier=false
@@ -678,7 +678,7 @@ install_offline_npm_cli() {
 	) >>"$logfile" 2>&1 </dev/null
 	rc=$?
 	if [ "$rc" -ne 0 ]; then
-		warn "$label 离线安装失败（exit $rc）"
+		warn "$label 离线安装失败（exit ${rc}）"
 		save_failure_detail "$label" "$logfile" "$rc"
 		return 1
 	fi
@@ -709,7 +709,7 @@ install_dsh_cli() {
 		return 1
 	fi
 	logfile="$WORK_DIR/dsh-install.log"
-	log "下载并安装 DSH CLI $DSH_VERSION（保存完整 npm 依赖树）"
+	log "下载并安装 DSH CLI ${DSH_VERSION}（保存完整 npm 依赖树）"
 	(
 		export PATH="$NODE_DIR/bin:$BIN_DIR:$PATH"
 		export npm_config_update_notifier=false
@@ -729,7 +729,7 @@ install_dsh_cli() {
 		save_failure_detail "DSH CLI" "$logfile" 0
 		return 1
 	fi
-	warn "DSH CLI 安装失败（exit $rc）"
+	warn "DSH CLI 安装失败（exit ${rc}）"
 	save_failure_detail "DSH CLI" "$logfile" "$rc"
 	return 1
 }
@@ -771,7 +771,7 @@ install_codex_cli() {
 		save_failure_detail "Codex CLI" "$logfile" 0
 		return 1
 	fi
-	warn "Codex CLI 安装失败（exit $rc）"
+	warn "Codex CLI 安装失败（exit ${rc}）"
 	save_failure_detail "Codex CLI" "$logfile" "$rc"
 	return 1
 }
@@ -814,7 +814,7 @@ install_claude_cli() {
 		save_failure_detail "Claude Code CLI" "$logfile" 0
 		return 1
 	fi
-	warn "Claude Code CLI 安装失败（exit $rc）"
+	warn "Claude Code CLI 安装失败（exit ${rc}）"
 	save_failure_detail "Claude Code CLI" "$logfile" "$rc"
 	return 1
 }
@@ -880,16 +880,16 @@ install_dmg_app() {
 	dmg="$CACHE_DIR/$file_name"
 	mount="$WORK_DIR/mount-$file_name"
 	require_https "$url" || return 1
-	log "安装 $label（下载完整 DMG 并校验代码签名）"
+	log "安装 ${label}（下载完整 DMG 并校验代码签名）"
 	if ! download_file "$url" "$dmg" "$label"; then
 		return 1
 	fi
 	if ! mkdir -p "$mount"; then
-		warn "$label：无法创建挂载点"
+		warn "${label}：无法创建挂载点"
 		return 1
 	fi
 	if ! hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$dmg" >>"$WORK_DIR/$file_name-hdiutil.log" 2>&1; then
-		warn "$label：挂载 DMG 失败"
+		warn "${label}：挂载 DMG 失败"
 		rm -f -- "$dmg" 2>/dev/null || true
 		rmdir "$mount" 2>/dev/null || true
 		return 1
@@ -900,14 +900,14 @@ install_dmg_app() {
 		found="$(find "$mount" -maxdepth 2 -type d -name "$app2" -print 2>/dev/null | head -n 1)"
 	fi
 	if [ -z "$found" ]; then
-		warn "$label：DMG 中找不到应用（期望 $app1）"
+		warn "${label}：DMG 中找不到应用（期望 ${app1}）"
 		save_failure_detail "$label" "$WORK_DIR/$file_name-hdiutil.log" 0
 		unmount_current
 		rm -f -- "$dmg" 2>/dev/null || true
 		return 1
 	fi
 	if ! verify_app "$found" "$expected_team" "$WORK_DIR/$file_name-codesign.log"; then
-		warn "$label：应用代码签名/Team ID 校验失败，未安装"
+		warn "${label}：应用代码签名/Team ID 校验失败，未安装"
 		save_failure_detail "$label" "$WORK_DIR/$file_name-codesign.log" 0
 		unmount_current
 		rm -f -- "$dmg" 2>/dev/null || true
@@ -922,21 +922,21 @@ install_dmg_app() {
 		return 0
 	fi
 	if ! mkdir -p "$APPS_DIR"; then
-		warn "$label：无法创建应用目录 $APPS_DIR"
+		warn "${label}：无法创建应用目录 $APPS_DIR"
 		unmount_current
 		return 1
 	fi
 	stage="$APPS_DIR/.$app_name.installing.$$"
 	rm -rf -- "$stage" 2>/dev/null || true
 	if ! ditto "$found" "$stage" >>"$WORK_DIR/$file_name-ditto.log" 2>&1; then
-		warn "$label：复制应用失败"
+		warn "${label}：复制应用失败"
 		save_failure_detail "$label" "$WORK_DIR/$file_name-ditto.log" 0
 		rm -rf -- "$stage" 2>/dev/null || true
 		unmount_current
 		return 1
 	fi
 	if ! verify_app "$stage" "$expected_team" "$WORK_DIR/$file_name-codesign.log"; then
-		warn "$label：复制后的应用签名/Team ID 校验失败，未安装"
+		warn "${label}：复制后的应用签名/Team ID 校验失败，未安装"
 		save_failure_detail "$label" "$WORK_DIR/$file_name-codesign.log" 0
 		rm -rf -- "$stage" 2>/dev/null || true
 		unmount_current
@@ -949,7 +949,7 @@ install_dmg_app() {
 		return 0
 	fi
 	if ! mv "$stage" "$dest"; then
-		warn "$label：无法把应用移到 $dest"
+		warn "${label}：无法把应用移到 $dest"
 		rm -rf -- "$stage" 2>/dev/null || true
 		unmount_current
 		return 1
@@ -1035,10 +1035,10 @@ handle_desktop() {
 	fi
 	if [ -n "$arch_req" ] && [ "$ARCH" != "$arch_req" ]; then
 		if [ "$MODE" = "check" ]; then
-			log "$label 桌面应用需 $arch_req，本机为 $ARCH（不支持）"
+			log "$label 桌面应用需 ${arch_req}，本机为 ${ARCH}（不支持）"
 			UNAVAILABLE=1
 		else
-			log "$label 跳过：官方桌面包只提供 $arch_req，本机为 $ARCH（不会安装）"
+			log "$label 跳过：官方桌面包只提供 ${arch_req}，本机为 ${ARCH}（不会安装）"
 		fi
 		return 2
 	fi
@@ -1082,7 +1082,7 @@ ensure_shell_path() {
 
 main() {
 	if [ "$MODE" = "apply" ] && [ "$PLATFORM" != "Darwin" ]; then
-		err "只支持 macOS（当前：$PLATFORM）"
+		err "只支持 macOS（当前：${PLATFORM}）"
 		exit 3
 	fi
 	if [ "$MODE" = "apply" ] && [ "$(id -u)" = "0" ] && [ "$AI_TOOLS_ALLOW_ROOT" != "1" ]; then
@@ -1092,7 +1092,7 @@ main() {
 	if [ "$OFFLINE" = 1 ]; then
 		for cmd in tar shasum; do
 			if ! command -v "$cmd" >/dev/null 2>&1; then
-				err "缺少命令：$cmd（离线校验/解压需要）"
+				err "缺少命令：${cmd}（离线校验/解压需要）"
 				exit 3
 			fi
 		done
@@ -1115,7 +1115,7 @@ main() {
 		if [ "$CLI_ONLY" != 1 ]; then
 			for cmd in hdiutil ditto codesign; do
 				if ! command -v "$cmd" >/dev/null 2>&1; then
-					err "缺少命令：$cmd（安装桌面应用需要）"
+					err "缺少命令：${cmd}（安装桌面应用需要）"
 					exit 3
 				fi
 			done
