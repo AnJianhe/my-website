@@ -489,11 +489,19 @@ find_cli() {
 
 cli_version() {
 	local p="$1" out
-	out="$("$p" --version 2>&1 </dev/null || true)"
+	# 必须同时满足：退出码 0、非空、且不是占位符/错误输出。
+	# 真实案例：Claude Code 的占位 claude 会打印 “Error: claude native binary not installed.”；
+	# 旧逻辑只判非空，把错误输出当成了版本号，误报安装成功。
+	if ! out="$("$p" --version 2>&1 </dev/null)"; then
+		return 1
+	fi
 	out="$(printf '%s\n' "$out" | tr -d '\r' | sed -n '1p')"
 	if [ -z "$out" ]; then
 		return 1
 	fi
+	case "$out" in
+		Error:*|error:*|*"not installed"*|*"not found"*|*"command not found"*) return 1 ;;
+	esac
 	printf '%s\n' "$out"
 }
 
@@ -634,7 +642,7 @@ chmod_offline_spawn_helpers() {
 }
 
 install_offline_npm_cli() {
-	local label="$1" spec="$2" id="$3" logfile rc node_arch npmrc
+	local label="$1" spec="$2" id="$3" logfile rc node_arch npmrc claude_pkg
 	if ! ensure_node; then
 		return 1
 	fi
@@ -684,6 +692,22 @@ install_offline_npm_cli() {
 	fi
 	if [ "$id" = "dsh" ]; then
 		chmod_offline_spawn_helpers
+	fi
+	# Claude Code 的 npm 包把原生二进制放在 optionalDependencies 里，靠包内 install.cjs
+	# 把它复制到 bin/claude.exe；--ignore-scripts 会跳过它，导致 claude 只运行占位脚本并报
+	# “claude native binary not installed.”。install.cjs 只做本地文件复制、不联网，这里显式执行。
+	if [ "$id" = "claude" ]; then
+		claude_pkg="$PREFIX/lib/node_modules/@anthropic-ai/claude-code"
+		if [ ! -f "$claude_pkg/install.cjs" ]; then
+			warn "Claude Code 包缺少 install.cjs，无法放置原生二进制"
+			save_failure_detail "$label" "$logfile" 1
+			return 1
+		fi
+		if ! (cd "$claude_pkg" && "$NODE_DIR/bin/node" install.cjs) >>"$logfile" 2>&1 </dev/null; then
+			warn "Claude Code 原生二进制安装失败（install.cjs）"
+			save_failure_detail "$label" "$logfile" 1
+			return 1
+		fi
 	fi
 	return 0
 }
