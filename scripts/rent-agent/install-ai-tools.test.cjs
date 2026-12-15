@@ -1285,6 +1285,16 @@ test('离线构建器文件带 UTF-8 BOM（Windows PowerShell 5.1 读取中文�
   }
 });
 
+test('离线构建器 PrepOnly：WorkRoot 与空 npmrc 的创建顺序正确', { skip: process.platform === 'win32' ? false : '只在 Windows 上验证构建器' }, () => {
+  const builder = path.join(__dirname, 'build-ai-tools-offline.ps1');
+  const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', builder, '-PrepOnly'], {
+    encoding: 'utf8',
+    timeout: 60000,
+  });
+  assert.equal(r.status, 0, (r.stdout || '') + '\n' + (r.stderr || ''));
+  assert.ok((r.stdout || '').includes('PREP_OK'), r.stdout || '');
+});
+
 test('离线构建器 DryRun：Windows 下能启动并报告构建计划', { skip: process.platform === 'win32' ? false : '只在 Windows 上验证构建器' }, () => {
   const builder = path.join(__dirname, 'build-ai-tools-offline.ps1');
   const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', builder, '-Arch', 'arm64', '-DryRun'], {
