@@ -792,39 +792,51 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		const no = String(body?.no || "").trim().toLowerCase();
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "请核对订单号" }, 400);
-		const order = await getOrder(kv, no);
-		if (!order || order.id !== no) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
-		if (!(await verifyTicket(kv, order, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
-		if (order.finishedAt) {
+		const initial = await getOrder(kv, no);
+		if (!initial || initial.id !== no) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
+		if (!(await verifyTicket(kv, initial, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		// 验证期间管理员可能已经确认到账 / 绑定设备 / 退款 / 续期 / 加备注。
+		// 退租只写自己拥有的字段，且必须以「写前重读」的最新订单为准：拿请求开头的旧对象整单写回
+		// 会把管理员刚写进去的 status/deviceId/expiresAt/... 全部回滚（lost update），
+		// 甚至出现「订单已退款却又被写回已付款」「刚绑定的设备没被释放」。
+		const fresh = await getOrder(kv, no);
+		if (!fresh || fresh.id !== no) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
+		if (fresh.finishedAt) {
 			return json({ ok: true, duplicate: true, message: "这单已经退租过了，机器和数据都已回收。" });
 		}
-		if (order.status === "refunded" || order.status === "cancelled") {
+		if (fresh.status === "refunded" || fresh.status === "cancelled") {
 			return json({ ok: false, error: "这单已经是关闭状态，无需再退租。" }, 409);
 		}
 		// 还没付款的单没有「退租」这回事：以前这里会照样写 finishedAt/resetPending，
 		// 留下一张「既没付款、又标了已用完」的怪单给后台看。直接说清楚，别改状态。
-		if (order.status !== "paid") {
+		if (fresh.status !== "paid") {
 			return json({ ok: false, error: "这单还没有到账，不需要退租；如果不打算租了，直接回复邮件或微信找我就行。" }, 409);
 		}
 		const now = Date.now();
-		order.finishedAt = now;
-		order.finishedBy = "customer";
-		order.resetPending = true;
-		order.uuCode = "";
-		order.uuPass = "";
-		order.uuUpdatedAt = 0;
-		// 与到期回收（expiry-d1.js）、退款（admin.js）保持一致：作废远程凭据时要留时间戳。
-		// docs/rent-lifecycle.md 明确写「到期回收、退款、客户退租都会写」，之前这里漏了，
-		// 后台和排查时无法判断这单的 UU 凭据是什么时候作废的。
-		order.credentialsRevokedAt = now;
-		if (order.deviceId) {
-			const deviceId = order.deviceId;
+		const deviceId = typeof fresh.deviceId === "string" ? fresh.deviceId : "";
+		// 只合并退租字段，其余（status/paidAt/expiresAt/adminNote/renewals/交付状态…）原样保留。
+		const next = {
+			...fresh,
+			finishedAt: now,
+			finishedBy: "customer",
+			resetPending: true,
+			uuCode: "",
+			uuPass: "",
+			uuUpdatedAt: 0,
+			// 与到期回收（expiry-d1.js）、退款（admin.js）保持一致：作废远程凭据时要留时间戳。
+			// docs/rent-lifecycle.md 明确写「到期回收、退款、客户退租都会写」，之前这里漏了，
+			// 后台和排查时无法判断这单的 UU 凭据是什么时候作废的。
+			credentialsRevokedAt: now,
+		};
+		if (deviceId) {
 			// 清空 uuCode/uuPass 只是不再展示，UU 那边的旧验证码还能用：挂一个轮换待办，
 			// 让代理下次心跳调 assist reset-code 把旧码作废、换一个新码。
+			next.deviceId = "";
+			next.uuRotatePending = true;
+		}
+		await putOrder(kv, next);
+		if (deviceId) {
 			const rotate = rotateTask(no, "finished", now);
-			order.uuRotatePending = true;
-			order.deviceId = "";
-			await putOrder(kv, order);
 			// D1 侧释放 + KV 设备记录放开（失败不阻塞，交给每日对账）
 			await releaseDevice(env, no).catch(() => null);
 			let rotateSkipped = false;
@@ -839,18 +851,19 @@ async function handle(request, env) {
 						? rec.assignments.map((a) => (a && a.orderId === no && !a.releasedAt ? { ...a, releasedAt: now } : a))
 						: [];
 					const base = rec.orderId === no ? { ...rec, orderId: "", releasedAt: now, assignments } : rec;
-					const next = withRotatePending(base, rotate);
-					if (next) await kv.put("dev:" + deviceId, JSON.stringify(next));
+					const updated = withRotatePending(base, rotate);
+					if (updated) await kv.put("dev:" + deviceId, JSON.stringify(updated));
 					else rotateSkipped = true;
 				} else {
 					rotateSkipped = true;
 				}
 			} catch { /* KV 失败不阻塞退租 */ }
-			// 设备已换绑时不能挂旧单待办：订单上的 uuRotatePending 不能永远挂着，清掉并留痕
+			// 设备已换绑时不能挂旧单待办：订单上的 uuRotatePending 不能永远挂着，清掉并留痕。
+			// 同样用「重读 + 最小合并」：退租期间管理员/代理可能刚写过订单，不能整单回写旧快照。
 			if (rotateSkipped) {
-				order.uuRotatePending = false;
-				order.uuRotateSkippedAt = now;
-				await putOrder(kv, order).catch(() => null);
+				try {
+					await updateOrderFields(kv, no, { uuRotatePending: false, uuRotateSkippedAt: now });
+				} catch { /* 回写失败留给对账 */ }
 			}
 			// 清掉这台机器上的交付待办（pending 会挡住下一位租客，done 留着只是脏数据）
 			try {
@@ -858,8 +871,6 @@ async function handle(request, env) {
 				const rec = dly ? JSON.parse(dly) : null;
 				if (rec && rec.orderId === no) await kv.delete("dly:" + deviceId);
 			} catch { /* 失败不影响退租结果 */ }
-		} else {
-			await putOrder(kv, order);
 		}
 		try {
 			await dispatchAlert(env, "P2", "[客户自助退租] 订单 " + no, [

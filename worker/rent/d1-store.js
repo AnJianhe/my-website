@@ -325,14 +325,70 @@ export async function upsertDevice(env, device) {
 	return { ok: true };
 }
 
+const LEDGER_ORDER_STATUSES = new Set(["pending", "reserved", "paid", "refunded", "cancelled"]);
+
+/** 与 admin.js 的 isTerminalOrder 同口径：订单是否已终结（退款/取消/退租/到期释放）。 */
+function isTerminalLedgerOrder(order) {
+	if (!order || typeof order !== "object") return false;
+	if (order.status === "refunded" || order.status === "cancelled") return true;
+	if (order.refundedAt || order.finishedAt || order.credentialsRevokedAt) return true;
+	return !!(order.releasedAt && !(order.holdReleasedAt && order.releasedAt === order.holdReleasedAt && !order.holdReleaseClearedAt));
+}
+
+/**
+ * 订单是否已经不再占用设备：true/false；订单未知（读不到/无 KV）返回 null。
+ * 与「订单终结」不同：滞留释放（holdReleasedAt）后订单还活着（可再付款），但设备已经收回，
+ * 重建台账时也不能把旧占用再补回去。
+ */
+function ledgerOrderReleasesDevice(order) {
+	if (!order || typeof order !== "object") return null;
+	if (order.status === "refunded" || order.status === "cancelled") return true;
+	if (order.refundedAt || order.finishedAt || order.credentialsRevokedAt || order.releasedAt) return true;
+	return false;
+}
+
+/**
+ * 读 KV 订单，仅用于判断占用是否还有效。
+ * 返回 undefined = 读失败/没有绑定 KV（未知，沿用补录）；null = 订单确实不存在。
+ */
+async function readLedgerOrder(kv, orderId) {
+	if (!kv || typeof kv.get !== "function" || typeof orderId !== "string" || !orderId) return undefined;
+	try {
+		const raw = await kv.get("ord:" + orderId);
+		if (!raw) return null;
+		const order = JSON.parse(raw);
+		return order && typeof order === "object" && order.id === orderId ? order : null;
+	} catch {
+		return undefined;
+	}
+}
+
+/** 补 D1 orders 行时用：只从 KV 订单取恢复需要的最小字段，不覆盖已有行的业务状态。 */
+function ledgerOrderFields(order, fallbackCreatedAt) {
+	const status = order && LEDGER_ORDER_STATUSES.has(order.status) ? order.status : "pending";
+	const created = Number(order?.createdAt);
+	return {
+		status,
+		createdAt: Number.isFinite(created) && created > 0 ? created : fallbackCreatedAt,
+		paidAt: Number(order?.paidAt) || 0,
+		deliveredAt: Number(order?.deliveredAt) || 0,
+		expiresAt: Number(order?.expiresAt) || 0,
+	};
+}
+
 /**
  * 把 KV 里的设备台账镜像进 D1（只写 D1，不改 KV）。
  *
  * 为什么需要：D1 的 devices 表空着时，下单认领永远抢不到设备，所有订单都会变成预定单。
  * 这个函数按 KV（当前的事实来源）逐台写入：部署状态、预计可用时间、成本、以及当前的占用关系。
  *
- * 占用关系以 KV 的 dev:<设备号>.orderId 为准：D1 只会知道 KV 知道的事，
- * 不会因为 D1 表里空着就把一台正在使用的机器当成空闲派出去。
+ * 恢复/重建路径的一致性约束（踩过的坑）：
+ *   · 占用只补空、不清空：D1 已有占用时保留，避免 KV 滞后把有效订单的机器放跑；
+ *   · 补进来的占用必须同时补齐 orders.device_id（缺行则补行）和 active 的 device_assignments，
+ *     否则 devices.order_id 有了、释放/到期却按 orders.device_id 找不到这台设备，机器永久占死；
+ *   · KV 里订单已终结或缺失时，不把它的陈旧占用补进空设备；D1 已占用且 KV 明确显示该单
+ *     已终结时，可安全释放这段陈旧占用（订单引用与分配历史一并清掉）；
+ *   · 没有 tokenHash 的 mapping 不能把 D1 已有 token_hash 覆盖成空串。
  *
  * 返回的 conflicts 只包含设备号和我们自己的订单号，不含客户信息。
  */
@@ -340,67 +396,232 @@ export async function syncDeviceLedger(env, entries) {
 	if (!hasDb(env)) return null;
 	if (!Array.isArray(entries)) throw new TypeError("entries required");
 	const db = env.RENT_DB;
+	const kv = env.STATS || env.KV;
 	const at = Date.now();
-	const existing = await db.prepare("SELECT id, order_id FROM devices").all();
-	const before = new Map((existing?.results || []).map((row) => [row.id, typeof row.order_id === "string" ? row.order_id : ""]));
-	const statements = [];
+	const existingRows = (await db.prepare("SELECT id, order_id, token_hash FROM devices").all())?.results || [];
+	const before = new Map(existingRows.map((row) => [row.id, {
+		orderId: typeof row.order_id === "string" ? row.order_id : "",
+		tokenHash: typeof row.token_hash === "string" ? row.token_hash : "",
+	}]));
+	const activeAssignments = new Map();
+	const assignmentRows = (await db.prepare("SELECT device_id, order_id FROM device_assignments WHERE released_at IS NULL").all())?.results || [];
+	for (const row of assignmentRows) {
+		if (typeof row.device_id === "string" && row.device_id) activeAssignments.set(row.device_id, typeof row.order_id === "string" ? row.order_id : "");
+	}
+	const orderRowCache = new Map();
+	async function d1OrderRow(orderId) {
+		if (!orderId) return null;
+		if (orderRowCache.has(orderId)) return orderRowCache.get(orderId);
+		const row = await db.prepare("SELECT id, device_id FROM orders WHERE id = ?1").bind(orderId).first();
+		const value = row && typeof row === "object"
+			? { id: String(row.id || ""), deviceId: typeof row.device_id === "string" ? row.device_id : "" }
+			: null;
+		orderRowCache.set(orderId, value);
+		return value;
+	}
+
 	const conflicts = [];
+	const orderConflicts = [];
+	const releaseStatements = [];
+	const deviceStatements = [];
+	const linkStatements = [];
+	const ownersSeen = new Map();
+	let synced = 0;
 	let created = 0;
 	let updated = 0;
+	let released = 0;
+	let ordersLinked = 0;
+	let assignmentsLinked = 0;
+
 	for (const entry of entries) {
 		const deviceId = String(entry?.deviceId || "");
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) continue;
-		const inventory = entry.inventory && typeof entry.inventory === "object" ? entry.inventory : {};
-		const mapping = entry.mapping && typeof entry.mapping === "object" ? entry.mapping : {};
-		const orderId = typeof mapping.orderId === "string" ? mapping.orderId : "";
+		const inventoryProvided = !!entry && entry.inventory !== null && entry.inventory !== undefined && typeof entry.inventory === "object" && !Array.isArray(entry.inventory);
+		const inventory = inventoryProvided ? entry.inventory : {};
+		const mappingProvided = !!entry && entry.mapping !== null && entry.mapping !== undefined && typeof entry.mapping === "object" && !Array.isArray(entry.mapping);
+		const mapping = mappingProvided ? entry.mapping : {};
+		const kvOrderId = mappingProvided && typeof mapping.orderId === "string" ? mapping.orderId : "";
 		const claimedAt = Number.isFinite(Number(mapping.claimedAt)) ? Number(mapping.claimedAt) : 0;
 		const previous = before.get(deviceId);
+		const previousOwner = previous ? previous.orderId : "";
 		if (previous === undefined) created++;
 		else updated++;
-		// 只在「D1 认为被占」时算冲突；D1 空闲而 KV 有占用属于正常补录，采纳即可
-		if (previous !== undefined && previous !== "" && previous !== orderId) {
-			// 只上报、不覆写：D1 认为被占、KV 说空闲时，若照着 KV 清空，会让这台设备
-			// 既被当作空闲派单（撞唯一约束失败），又把有效订单的机器从台账里划走。
-			conflicts.push({ deviceId, d1OrderId: previous, kvOrderId: orderId, keptD1: previous !== "" });
+		synced++;
+
+		// 订单信息：调用方可用 entry.order 显式传入（null 表示已确认缺失）；否则从 KV 读。
+		const explicitOrder = entry && Object.prototype.hasOwnProperty.call(entry, "order") ? entry.order : undefined;
+		const resolveOrder = async (owner) => {
+			if (!owner) return undefined;
+			if (owner === kvOrderId && explicitOrder !== undefined) {
+				if (explicitOrder === null) return null;
+				if (explicitOrder && typeof explicitOrder === "object" && explicitOrder.id && explicitOrder.id !== owner) return null;
+				return explicitOrder;
+			}
+			return readLedgerOrder(kv, owner);
+		};
+		const kvOrderInfo = mappingProvided && kvOrderId ? await resolveOrder(kvOrderId) : undefined;
+		const kvOrderMissing = mappingProvided && !!kvOrderId && kvOrderInfo === null;
+		const kvOrderReleases = ledgerOrderReleasesDevice(kvOrderInfo);
+		const kvOrderDevice = kvOrderInfo && typeof kvOrderInfo === "object" && typeof kvOrderInfo.deviceId === "string" ? kvOrderInfo.deviceId : "";
+		const previousOrderInfo = previousOwner && previousOwner !== kvOrderId ? await resolveOrder(previousOwner) : (previousOwner ? kvOrderInfo : undefined);
+		const previousReleases = ledgerOrderReleasesDevice(previousOrderInfo);
+
+		let effectiveOwner = previousOwner;
+		let releasePrevious = false;
+
+		if (previousOwner) {
+			// D1 已有占用：默认保留（只补空、不清空）。
+			const kvSaysFree = mappingProvided && kvOrderId === "";
+			const kvSaysOther = mappingProvided && kvOrderId !== "" && kvOrderId !== previousOwner;
+			if (kvSaysOther) {
+				conflicts.push({ deviceId, d1OrderId: previousOwner, kvOrderId, keptD1: true });
+			} else if (previousReleases === true && (kvSaysFree || (mappingProvided && kvOrderId === previousOwner))) {
+				// 只有 KV 明确显示这单已终结/已释放设备（退款/退租/到期/滞留释放/取消）才释放陈旧占用；
+				// KV 只是读不到/读失败时仍保留 D1，避免误放有效订单。
+				releasePrevious = true;
+				effectiveOwner = "";
+				released++;
+				if (kvSaysFree) conflicts.push({ deviceId, d1OrderId: previousOwner, kvOrderId: "", keptD1: false, releasedStale: true });
+			} else if (kvSaysFree) {
+				conflicts.push({ deviceId, d1OrderId: previousOwner, kvOrderId: "", keptD1: true });
+			}
+		} else if (mappingProvided && kvOrderId) {
+			// D1 空闲、KV 有占用：只补有效占用，避免把陈旧 KV 占用重新写回空设备。
+			if (kvOrderMissing || kvOrderReleases === true) {
+				conflicts.push({ deviceId, d1OrderId: "", kvOrderId, keptD1: false, stale: kvOrderMissing ? "missing" : isTerminalLedgerOrder(kvOrderInfo) ? "terminal" : "released" });
+			} else if (ownersSeen.has(kvOrderId) && ownersSeen.get(kvOrderId) !== deviceId) {
+				conflicts.push({ deviceId, d1OrderId: "", kvOrderId, keptD1: false, duplicateOwnerDeviceId: ownersSeen.get(kvOrderId) });
+			} else if (kvOrderDevice && kvOrderDevice !== deviceId) {
+				orderConflicts.push({ deviceId, orderId: kvOrderId, orderDeviceId: kvOrderDevice, reason: "order_device_mismatch" });
+				conflicts.push({ deviceId, d1OrderId: "", kvOrderId, keptD1: false, orderDeviceId: kvOrderDevice });
+			} else {
+				const orderRow = await d1OrderRow(kvOrderId);
+				const activeOwner = activeAssignments.get(deviceId);
+				if (orderRow && orderRow.deviceId && orderRow.deviceId !== deviceId) {
+					orderConflicts.push({ deviceId, orderId: kvOrderId, orderDeviceId: orderRow.deviceId, reason: "order_device_mismatch" });
+					conflicts.push({ deviceId, d1OrderId: "", kvOrderId, keptD1: false, orderDeviceId: orderRow.deviceId });
+				} else if (activeOwner !== undefined && activeOwner !== kvOrderId) {
+					orderConflicts.push({ deviceId, orderId: kvOrderId, assignmentOrderId: activeOwner, reason: "active_assignment_mismatch" });
+					conflicts.push({ deviceId, d1OrderId: "", kvOrderId, keptD1: false, assignmentOrderId: activeOwner });
+				} else {
+					effectiveOwner = kvOrderId;
+				}
+			}
 		}
-		statements.push(
-			db.prepare(
-				`INSERT INTO devices (id, token_hash, order_id, claimed_at, label, model, serial, note, cost, acquired_at,
-					deployment_status, expected_available_at, updated_at)
-				 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
-				 ON CONFLICT(id) DO UPDATE SET
-					token_hash = excluded.token_hash,
-					-- 占用关系只「补空」不「清空」：D1 已有占用时保持原样，避免台账滞后把有效订单的机器放跑
-					order_id = CASE WHEN devices.order_id = '' THEN excluded.order_id ELSE devices.order_id END,
-					claimed_at = CASE WHEN devices.order_id = '' THEN excluded.claimed_at ELSE devices.claimed_at END,
-					label = excluded.label,
-					model = excluded.model,
-					serial = excluded.serial,
-					note = excluded.note,
-					cost = excluded.cost,
-					acquired_at = excluded.acquired_at,
-					deployment_status = excluded.deployment_status,
-					expected_available_at = excluded.expected_available_at,
-					updated_at = excluded.updated_at`,
-			).bind(
-				deviceId,
-				typeof mapping.tokenHash === "string" ? mapping.tokenHash : "",
-				orderId,
-				claimedAt,
-				String(inventory.label || ""),
-				String(inventory.model || ""),
-				String(inventory.serial || ""),
-				String(inventory.note || ""),
-				Number.isFinite(Number(inventory.cost)) ? Number(inventory.cost) : null,
-				Number.isFinite(Number(inventory.acquiredAt)) ? Number(inventory.acquiredAt) : null,
-				String(inventory.deploymentStatus || "pending_deployment"),
-				Number.isFinite(Number(inventory.expectedAvailableAt)) ? Number(inventory.expectedAvailableAt) : null,
-				at,
-			),
-		);
+		if (effectiveOwner) ownersSeen.set(effectiveOwner, deviceId);
+
+		const effectiveClaimedAt = effectiveOwner ? claimedAt : 0;
+		const tokenHash = mappingProvided && typeof mapping.tokenHash === "string"
+			? mapping.tokenHash
+			: (previous ? previous.tokenHash : "");
+
+		if (releasePrevious) {
+			releaseStatements.push(
+				db.prepare("UPDATE device_assignments SET released_at = ?3 WHERE device_id = ?1 AND order_id = ?2 AND released_at IS NULL").bind(deviceId, previousOwner, at),
+				db.prepare("UPDATE devices SET order_id = '', claimed_at = 0, updated_at = ?3 WHERE id = ?1 AND order_id = ?2").bind(deviceId, previousOwner, at),
+				db.prepare("UPDATE orders SET device_id = '', released_at = CASE WHEN released_at = 0 THEN ?3 ELSE released_at END WHERE id = ?1 AND device_id = ?2").bind(previousOwner, deviceId, at),
+			);
+		}
+
+		if (inventoryProvided) {
+			deviceStatements.push(
+				db.prepare(
+					`INSERT INTO devices (id, token_hash, order_id, claimed_at, label, model, serial, note, cost, acquired_at,
+						deployment_status, expected_available_at, updated_at)
+					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+					 ON CONFLICT(id) DO UPDATE SET
+						token_hash = excluded.token_hash,
+						-- 占用关系只「补空」不「清空」：D1 已有占用时保持原样，避免台账滞后把有效订单的机器放跑
+						order_id = CASE WHEN devices.order_id = '' THEN excluded.order_id ELSE devices.order_id END,
+						claimed_at = CASE WHEN devices.order_id = '' THEN excluded.claimed_at ELSE devices.claimed_at END,
+						label = excluded.label,
+						model = excluded.model,
+						serial = excluded.serial,
+						note = excluded.note,
+						cost = excluded.cost,
+						acquired_at = excluded.acquired_at,
+						deployment_status = excluded.deployment_status,
+						expected_available_at = excluded.expected_available_at,
+						updated_at = excluded.updated_at`,
+				).bind(
+					deviceId,
+					tokenHash,
+					effectiveOwner,
+					effectiveClaimedAt,
+					String(inventory.label || ""),
+					String(inventory.model || ""),
+					String(inventory.serial || ""),
+					String(inventory.note || ""),
+					Number.isFinite(Number(inventory.cost)) ? Number(inventory.cost) : null,
+					Number.isFinite(Number(inventory.acquiredAt)) ? Number(inventory.acquiredAt) : null,
+					String(inventory.deploymentStatus || "pending_deployment"),
+					Number.isFinite(Number(inventory.expectedAvailableAt)) ? Number(inventory.expectedAvailableAt) : null,
+					at,
+				),
+			);
+		} else {
+			// 没有 inventory（只有 dev: 记录）时不动部署状态/台账字段，避免把已有部署状态改回默认值。
+			deviceStatements.push(
+				db.prepare(
+					`INSERT INTO devices (id, token_hash, order_id, claimed_at, updated_at)
+					 VALUES (?1, ?2, ?3, ?4, ?5)
+					 ON CONFLICT(id) DO UPDATE SET
+						token_hash = excluded.token_hash,
+						order_id = CASE WHEN devices.order_id = '' THEN excluded.order_id ELSE devices.order_id END,
+						claimed_at = CASE WHEN devices.order_id = '' THEN excluded.claimed_at ELSE devices.claimed_at END,
+						updated_at = excluded.updated_at`,
+				).bind(deviceId, tokenHash, effectiveOwner, effectiveClaimedAt, at),
+			);
+		}
+
+		if (!effectiveOwner) continue;
+		// 给有效占用补齐订单引用与分配历史，和 devices.order_id 对齐。
+		const ownerOrderInfo = effectiveOwner === kvOrderId ? kvOrderInfo : previousOrderInfo;
+		const ownerDevice = ownerOrderInfo && typeof ownerOrderInfo === "object" && typeof ownerOrderInfo.deviceId === "string" ? ownerOrderInfo.deviceId : "";
+		if (ownerDevice && ownerDevice !== deviceId) {
+			// KV 订单自己指着另一台设备：不抢引用、不补分配历史，报冲突交给人工核对。
+			orderConflicts.push({ deviceId, orderId: effectiveOwner, orderDeviceId: ownerDevice, reason: "order_device_mismatch" });
+			continue;
+		}
+		const orderRow = await d1OrderRow(effectiveOwner);
+		if (orderRow && orderRow.deviceId && orderRow.deviceId !== deviceId) {
+			orderConflicts.push({ deviceId, orderId: effectiveOwner, orderDeviceId: orderRow.deviceId, reason: "order_device_mismatch" });
+			continue;
+		}
+		const fields = ledgerOrderFields(ownerOrderInfo, effectiveClaimedAt || at);
+		if (!orderRow) {
+			linkStatements.push(
+				db.prepare(
+					`INSERT INTO orders (id, status, created_at, paid_at, delivered_at, expires_at, device_id)
+					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+					 ON CONFLICT(id) DO UPDATE SET device_id = CASE WHEN orders.device_id = '' THEN excluded.device_id ELSE orders.device_id END`,
+				).bind(effectiveOwner, fields.status, fields.createdAt, fields.paidAt, fields.deliveredAt, fields.expiresAt, deviceId),
+			);
+			ordersLinked++;
+		} else if (!orderRow.deviceId) {
+			linkStatements.push(db.prepare("UPDATE orders SET device_id = ?2 WHERE id = ?1 AND device_id = ''").bind(effectiveOwner, deviceId));
+			ordersLinked++;
+		}
+		const activeOwner = activeAssignments.get(deviceId);
+		if (activeOwner === undefined) {
+			linkStatements.push(
+				db.prepare(
+					`INSERT OR IGNORE INTO device_assignments (device_id, order_id, assigned_at)
+					 SELECT ?1, ?2, ?3
+					 WHERE EXISTS (SELECT 1 FROM devices WHERE id = ?1 AND order_id = ?2)
+					   AND EXISTS (SELECT 1 FROM orders WHERE id = ?2 AND device_id = ?1)
+					   AND NOT EXISTS (SELECT 1 FROM device_assignments WHERE device_id = ?1 AND released_at IS NULL)`,
+				).bind(deviceId, effectiveOwner, effectiveClaimedAt || at),
+			);
+			assignmentsLinked++;
+		} else if (activeOwner !== effectiveOwner) {
+			orderConflicts.push({ deviceId, orderId: effectiveOwner, assignmentOrderId: activeOwner, reason: "active_assignment_mismatch" });
+		}
 	}
+
+	const statements = [...releaseStatements, ...deviceStatements, ...linkStatements];
 	if (statements.length) await db.batch(statements);
-	return { synced: statements.length, created, updated, conflicts };
+	return { synced, created, updated, conflicts, released, ordersLinked, assignmentsLinked, orderConflicts };
 }
 
 /**

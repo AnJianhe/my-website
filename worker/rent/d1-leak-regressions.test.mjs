@@ -146,9 +146,12 @@ test("台账同步不会把 D1 的占用清空（否则有效订单的机器会�
 });
 
 test("台账同步仍会把 KV 里的占用补进来（人工绑过、D1 还不知道的情形）", async () => {
-	const { env, sqlite } = makeEnv();
+	// KV 里订单还活着；同步会把它补进 D1，并补齐订单引用与 active 分配历史。
+	const { env, sqlite } = makeEnv({ ["ord:" + A]: JSON.stringify({ id: A, status: "paid", createdAt: now - 1000, deliveredAt: now, expiresAt: now + 30 * 86400000 }) });
 	addDevice(sqlite, "mac602");
 	const result = await syncDeviceLedger(env, [{ deviceId: "mac602", inventory: { deploymentStatus: "ready" }, mapping: { orderId: A, claimedAt: now, tokenHash: "h2" } }]);
 	assert.equal(result.conflicts.length, 0);
 	assert.equal(sqlite.prepare("SELECT order_id FROM devices WHERE id='mac602'").get().order_id, A);
+	assert.equal(sqlite.prepare("SELECT device_id FROM orders WHERE id=?").get(A).device_id, "mac602", "订单引用要对齐");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM device_assignments WHERE device_id='mac602' AND order_id=? AND released_at IS NULL").get(A).n, 1, "active 分配历史要补出来");
 });
