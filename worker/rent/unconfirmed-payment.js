@@ -10,11 +10,11 @@ import { sendOwnerMail } from "./notify.js";
  * 规则：
  *   · 只看还等确认的单（status 是 reserved / pending），已到账/已退/已取消都不算；
  *   · 证据时间取客户留下的最早付款证据（点了「我已付款」或传了全款截图）；
- *   · 超过 10 小时（留 2 小时让人真的去确认）就发一封汇总；
+ *   · 等满 9 小时（每小时检查一次）就发一封汇总；
  *   · 同一单只提醒一次（nt:unconfirmed:<订单号>，TTL 90 天）。
  */
 
-export const UNCONFIRMED_NOTICE_MS = 10 * 60 * 60 * 1000;
+export const UNCONFIRMED_NOTICE_MS = 9 * 60 * 60 * 1000;
 const MARKER_TTL = 60 * 60 * 24 * 90;
 
 function evidenceAt(order) {
@@ -81,7 +81,7 @@ export async function notifyUnconfirmedPayments(env, { now = Date.now(), noticeM
 		"",
 		"到 /rent/admin/ 处理。",
 	];
-	const ok = await sendOwnerMail(env, "收款待确认：" + fresh.length + " 单已等 10 小时以上", lines);
+	const ok = await sendOwnerMail(env, "收款待确认：" + fresh.length + " 单已等 " + noticeMs / 3600000 + " 小时以上", lines);
 	if (ok) {
 		for (const item of fresh) {
 			await kv.put(item.marker, "1", { expirationTtl: MARKER_TTL }).catch(() => null);
