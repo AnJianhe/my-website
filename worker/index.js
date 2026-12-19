@@ -246,6 +246,7 @@ async function readKvInBatches(kv, keys) {
  *
  * cron 每 15 分钟跑一次，但重活按小时分频率：
  *   · 每 15 分钟：告警升级检查（P1 超时转电话），很轻，只在有记录时才干活
+ *   · 每小时：收款待确认
  *   · 每 4 小时：文章同步 GitHub、到期提醒、催款、数据快照
  */
 export async function scheduled(event, env, ctx) {
@@ -261,6 +262,15 @@ export async function scheduled(event, env, ctx) {
 			.then((r) => { if (r.alerted) console.log("device offline:", { checked: r.checked, alerted: r.alerted }); })
 			.catch(() => console.error("offline watch failed")),
 	);
+
+	// 收款待确认：每小时检查一次，付款证据满 9 小时后提醒。
+	if (new Date(event.scheduledTime).getUTCMinutes() === 0) {
+		ctx.waitUntil(
+			notifyUnconfirmedPayments(env)
+				.then((r) => { if (r.orders) console.log("rent unconfirmed:", { checked: r.checked, orders: r.orders, sent: r.sent }); })
+				.catch(() => console.error("rent unconfirmed failed")),
+		);
+	}
 
 	// —— 每 4 小时才跑的重活 ——
 	if (!isFourHourSlot(event.scheduledTime)) return;
@@ -288,12 +298,6 @@ export async function scheduled(event, env, ctx) {
 		pruneQueue(env)
 			.then((r) => { if (r.pruned) console.log("rent queue prune:", { checked: r.checked, pruned: r.pruned }); })
 			.catch(() => console.error("rent queue prune failed")),
-	);
-	// 收款待确认：客户说付了、拖到 10 小时还没确认的，提醒一次（协议承诺 12 小时内确认）。
-	ctx.waitUntil(
-		notifyUnconfirmedPayments(env)
-			.then((r) => { if (r.orders) console.log("rent unconfirmed:", { checked: r.checked, orders: r.orders, sent: r.sent }); })
-			.catch(() => console.error("rent unconfirmed failed")),
 	);
 	// 催款：下单超 24 小时还没付款的单子，每天汇总一封
 	ctx.waitUntil(

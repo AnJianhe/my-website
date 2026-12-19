@@ -36,15 +36,15 @@ const baseOrder = (extra = {}) => ({
 	planName: "Claude Max · 1 个月", amount: 1460, ...extra,
 });
 
-test("等满 10 小时还没确认 → 给运维发一封汇总", async () => {
-	const { env, mails } = makeEnv([baseOrder({ paidClaimedAt: NOW - 10.5 * HOUR })]);
+test("等满 9 小时还没确认 → 给运维发一封汇总", async () => {
+	const { env, mails } = makeEnv([baseOrder({ paidClaimedAt: NOW - 9 * HOUR })]);
 	const result = await notifyUnconfirmedPayments(env, { now: NOW });
 	assert.equal(result.orders, 1);
 	assert.equal(result.sent, 1);
 	assert.equal(mails.length, 1);
-	assert.match(mails[0].subject, /收款待确认/);
+	assert.match(mails[0].subject, /收款待确认：1 单已等 9 小时以上/);
 	assert.match(mails[0].text, /abcdef0123456789/);
-	assert.match(mails[0].text, /10\.5 小时/);
+	assert.match(mails[0].text, /已等 9 小时/);
 	assert.match(mails[0].text, /12 小时以内/, "未超 12 小时时应当说还来得及");
 	assert.equal(mails[0].to, "2789791910@qq.com", "发给运维自己");
 });
@@ -56,8 +56,8 @@ test("超过 12 小时：明确提示按协议要补 1 天", async () => {
 	assert.match(mails[0].text, /补 1 天使用时间/);
 });
 
-test("9 小时还没到点：不打扰", async () => {
-	const { env, mails } = makeEnv([baseOrder({ paidClaimedAt: NOW - 9 * HOUR })]);
+test("还差 1 毫秒满 9 小时：不打扰", async () => {
+	const { env, mails } = makeEnv([baseOrder({ paidClaimedAt: NOW - 9 * HOUR + 1 })]);
 	const result = await notifyUnconfirmedPayments(env, { now: NOW });
 	assert.equal(result.orders || 0, 0);
 	assert.equal(mails.length, 0);
@@ -99,5 +99,5 @@ test("没有 EMAIL 绑定时安静跳过", async () => {
 	delete env.EMAIL;
 	const result = await notifyUnconfirmedPayments(env, { now: NOW });
 	assert.equal(result.sent, 0);
-	assert.equal(UNCONFIRMED_NOTICE_MS, 10 * HOUR);
+	assert.equal(UNCONFIRMED_NOTICE_MS, 9 * HOUR);
 });
