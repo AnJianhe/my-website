@@ -113,12 +113,14 @@ sudo bash scripts/rent-agent/install-factory-assistant.command --apply \
 
 ## 7. 隔离测试
 
-`factory-root-executor.test.py`（stdlib unittest，临时目录；Windows 无 AF_UNIX 时用 `--stdio` 测试协议/客户端，真实 socket/peer creds 仅 POSIX 真机）覆盖：
+`factory-root-executor.test.py`（stdlib unittest，临时目录；Windows 无 AF_UNIX 时用 `--stdio` 测试协议/客户端，真实 socket/peer creds 仅 POSIX 真机）。**本机结果：19 tests OK（1 skipped：Windows 无创建 symlink 权限，symlink 源包拒绝用例仅 POSIX 可跑；约 10s）。** 覆盖：
 - installer plan 不写；apply 安装布局/哈希 manifest/config/bundle/state/baseline；升级保留 state/baseline/manifest 与已验证 layout；payload hash 篡改/缺文件/缺 Python/坏 layout 拒绝且不写；非 macOS 生产拒绝；测试模式与生产路径安全校验。
 - daemon：peer uid 拒绝；未知 action/额外字段（含 token/password/path/command）拒绝且不触达 worker、不回显/不写审计；缺/错/过期/重放 planId；confirm 必填；固定 argv（不采用请求路径）；run 不存在拒绝 resume/finalize；单实例 BUSY；audit 无秘密；固定字段转发。
 - client↔daemon `--test-fixture --stdio` 子进程端到端：plan→apply→awaiting→重放拒绝→finalize/resume 固定 argv；非法参数/peer/action 退出码；输出最后一行 JSON。
 - factory-reset planId 唯一性/完整性沿用 `.tmp/factory-reset-tests` 回归（Windows fixture；不真实删除）。
 - 不做的测试：真实 AF_UNIX/perl peer creds、真实 root、LaunchDaemon、chown/launchd、真实 Python runtime、真实安装器/凭据上报、FDA/TCC、Mac 清理/卸载/重装 — 全部列真机验收，不在本机伪装通过。
+
+其他相关测试（Windows fixture）：`factory-root-executor.test.py` 之外，`factory-reset.py` 回归 7/7（`.tmp/factory-reset-tests/run_tests.py`，来自部署包）；真实凭据 helper 接口 PASS；`factory-reinstall.test.py` 34 tests OK（开发方最终，本机采样复跑过 29 OK 后其再加 root-executor 5 项）；`factory-credentials-test.py` 42（36 pass + 6 POSIX-only skip）。`rent-agent.sh` 已随 PR #225 合并为 v5.2（token 0600 `-K` 配置、响应不写日志）；部署包副本已同步 v5.2。未合并/未部署/未真机验收仍成立。
 
 ## 8. 真机验收（必须一次性测试 Mac/临时租客）
 

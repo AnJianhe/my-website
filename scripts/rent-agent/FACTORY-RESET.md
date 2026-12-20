@@ -27,31 +27,25 @@
 - **保留集是明确清单**：`.rent-agent` 中未列入 bootstrap 的项删除（不是“保守保护”）；`fresh official` 扩展只在重装后由安装器生成并成为新基线。真实扩展目录需 Mac 验证，见 `EXTENSION-BASELINE.md`。
 - **旧 token 视为已泄露**：旧 `rent-agent.env`/备份/日志/缓存随 wipe 删除；from-zero 不读取、不迁移、不预填旧 token。新设备 token/UU 验证码必须重新输入或后台重签。**旧 token 在服务端是否已 401 不由本脚本验证**，需后台轮换/独立受控测试。
 
-## 2. 生产信任与审计 blockers（当前不能真机执行的原因）
+## 2. 生产信任与审计 blockers（root 层已实现，真机/其余能力仍未完成）
 
-审计（`.tmp/factory-reset-audit.md`）指出：租客可写的 home 脚本不能自提权为 root；检测日志/policy/manifest 必须 root-owned；必须先停应用/浏览器、确认 FDA、按支持方式清 Keychain，并优先整账户重建。当前原型据此：
+审计（`.tmp/factory-reset-audit.md`）指出：租客可写的 home 脚本不能自提权为 root；检测日志/policy/manifest 必须 root-owned；必须先停应用/浏览器、确认 FDA、按支持方式清 Keychain，并优先整账户重建。当前据此：
 
-1. **生产必须由 root 可信执行器运行**（`euid==0`）；租客 GUI 直接调用会得到错误/blockers，不会执行。脚本不能从租客可写目录自提权；`resume`/`finalize` 也拒绝生产非 root 调用。`--test-fixture` 仅隔离测试例外。
-2. **root-owned 校验**（生产）：assistant 脚本目录、`factory-reset.py`/`provision-detect.py`/`extension-baseline.py`、`factory-reset-policy.json`、`layout`、`reinstall-helper`、`credentials-helper`、可信离线包及关键条目均须 root 拥有、组/其他不可写；baseline store root-owned；state/audit dir 须 root `0700`（默认 `/Library/Application Support/RentAgent/factory-state`），位于 HOME 之外。当前部署包没有安装这些到 `/Library/...`，所以生产无法通过。
-3. **显式 blocker（生产恒存在，直到实机实现/验证）**：
-   - `trusted-root-executor-and-authenticated-ipc-not-installed`
+1. **生产必须由 root 可信执行器运行**（`euid==0`）；`resume`/`finalize` 也拒绝生产非 root 调用。`--test-fixture` 仅隔离测试例外。**新增** `factory-install.py` + `install-factory-assistant.command` + `factory-admind.py` + `factory-adminctl.py`（见 `FACTORY-ROOT-EXECUTOR.md`）：管理员一次性把 root-owned assistant/helpers/policy/layout/bundle/Python wrapper/state/baseline 安装到 `/Library/Application Support/RentAgent`，并由 root LaunchDaemon 通过固定动作 Unix socket（peer uid 认证、一次性 planId nonce/TTL、单实例锁、超时杀组、固定参数）调用本脚本；租客 GUI 只调 root-owned client，不 osascript 自提权、不执行租客可写脚本。**本层仅 Windows 隔离测试，未在真实 Mac 安装/加载/验收。**
+2. **root-owned 校验**（生产）：assistant 脚本目录、`factory-reset.py`/`provision-detect.py`/`extension-baseline.py`、`factory-reset-policy.json`、`layout`、`reinstall-helper`、`credentials-helper`、可信离线包及关键条目均须 root 拥有、组/其他不可写；baseline store root-owned；state/audit dir 须 root `0700`。安装器负责创建/校验；daemon 启动自检；否则拒绝运行。
+3. **已实现并移除的硬编码 blocker**：`trusted-root-executor-and-authenticated-ipc-not-installed`（由安装器+daemon/client 实现）与 `reinstall-helper-root-executor-incompatible-no-privilege-drop`（`factory-reinstall.py` 原生 root-executor：admin 操作 root、安装器降权 tenant；34 tests OK）；`reinstall-admin-helper-not-configured` 不再要求（root 模式忽略 helper）。**生产通过与否仍取决于下列未完成项与动态校验，不能仅因移除两条就成功。**
+4. **仍保留的显式 blocker（未实现或未真机验收，不得为了让按钮动而清除）**：
    - `process-quiescence-stop-apps-browsers-tenants-not-implemented`
    - `full-disk-access-and-tcc-not-verified`
    - `keychain-service-logout-not-implemented`
    - `shared-temp-trash-and-external-volume-cleanup-not-implemented`
    - `in-place-home-wipe-not-equivalent-to-account-rebuild`
    - `credential-finalize-root-trust-not-implemented`
-   - 以及 layout 未全部 `mac-verified`、bundle 不可信/不完整、helper 缺失等动态 blocker。
-   这些使生产 `plan.canApply=false`，`apply` 拒绝且不删除任何东西。**不要用 GUI 的 osascript 绕过**；需要后续安装 root helper/LaunchDaemon（root-owned、签名/FDA 明确）+ 认证 IPC，并由管理员先确认停进程/备选远程通道/账户重建方案。
-4. **本机测试只能证明隔离逻辑**：`--test-fixture` 使用临时 HOME + `--system-prefix` 沙盒；不触碰真实 Mac/真实用户数据。生产 trust 分支无法在 Windows 验证，明确列为未验证。
+   - 以及 layout 未全部 `mac-verified`、bundle 不可信/不完整、helper 缺失/重装 helper 返回 blockers、安装器内 osascript 在 LaunchDaemon 无 GUI 会话失败等动态 blocker。
+   这些使当前生产 `plan.canApply=false`，`apply` 拒绝且不删除任何东西。**不要用 GUI 的 osascript 绕过**；需要后续实现停进程/注销、FDA/TCC 探测、Keychain 登出、shared/tmp/Trash、账户重建或等效范围、root 侧凭据验证，并完成真机验收（步骤见 `FACTORY-ROOT-EXECUTOR.md` §8）。
+5. **本机测试只能证明隔离逻辑**：`--test-fixture` 使用临时 HOME + `--system-prefix` 沙盒；不触碰真实 Mac/真实用户数据。生产 trust 分支/真实 root/LaunchDaemon/chown/peer creds 无法在 Windows 验证，明确列为未验证。
 
-**拟议生产布局（尚未安装）**：
-
-- root-owned assistant：`/Library/Application Support/RentAgent/assistant/`（含 `factory-reset.py` 及 sibling helpers/policy/layout）。
-- root-only state/audit：`/Library/Application Support/RentAgent/factory-state/`（`0700 root:wheel`；`detection/provision.json`、`audit/factory-reset.jsonl`、`runs/<runId>/run.json`、`plans/<planId>.json`）。
-- root-owned baseline store：`/Library/Application Support/RentAgent/factory-baseline/`（`0755`；manifest `0644`、backup 目录 `0755`/文件 `0644`，租客侧只读供后续 reconcile；from-zero 不复用旧 baseline）。
-- root-owned 可信离线包：`/Library/Application Support/RentAgent/offline-bundle/`（与 `payload/manifest.env` 版本一致；由安装器/管理员放置，不要用租客 Downloads 内副本）。
-- 运行中的 GUI `/Applications/CATHE RENTAL.app` 及 root helper 留在清理区之外；旧 `~/.rent-agent` 仅按 §1 bootstrap 清单保留最小脚本，生产最终架构应把它整体移出 HOME（审计建议），当前原型只是过渡。
+**生产布局（安装器创建，尚未在真实 Mac 安装）**：`/Library/Application Support/RentAgent/{assistant,bin,config,daemon 并入 assistant,python,extensions,offline-bundle,factory-state(0700),factory-baseline,install-manifest.json}`、`/Library/LaunchDaemons/com.cathe.rentagent.factory-admin.plist`、`/var/run/com.cathe.rentagent.factory-admin.sock`、`/Library/Logs/RentAgent/`。旧 `~/.rent-agent` 仍按 §1 bootstrap 清单保留最小脚本（审计建议最终整体移出 HOME；当前为过渡）。**现有离线包无 Python 3，安装器缺可信 Python 时 fail-closed 报 `PYTHON_RUNTIME_MISSING`，给出 xcode-select / python.org pkg + SHA256 的最小获取路径，不假成功。**
 
 ## 3. CLI / GUI 调用契约
 
@@ -137,8 +131,9 @@ python3 factory-reset.py status --state-dir <stateDir> [--run-id <runId>]
 ## 5. 重装与凭据依赖模块（非本代理实现）
 
 - **factory-reinstall.py**（factory-reinstall-dev）：主流程调用 `inspect/plan/apply --stage uninstall|reinstall|verify --run-id ... --select dsh,codex,claude,antigravity`。它要求受管 app 的 root-owned install record + 签名（首次迁移需 `--adopt-verified-apps` 或既有可信记录）、root-owned 可信离线包、`--admin-helper`（root-owned 非租客可写 helper，可 pin hash `--admin-helper-sha256`）；`plan` 在 enforce 模式下缺少 helper 也会 blocked（有意 fail-closed）；console 默认 blocker/不替换正在运行的 GUI；仅从 `install-ai-tools.sh --offline`、`install-antigravity.command`、`install-console.command` 重装。主流程 adapter 已支持传 `--reinstall-admin-helper`（转成 `--admin-helper`）、`--select` 排除 console、`--run-id`、fixture `--simulate-root/--fixture-probe`；但**只用契约 stub 验证了主流程**。
-  - **关键架构冲突（未解决，已列生产 blocker）**：本主流程按审计要求由 root 可信执行器运行；而 `factory-reinstall.py` 当前 `apply` **拒绝 root 执行**（`root_executor_reinstall_not_supported`，因为现有安装器拒绝 root），它期望“非 root 租客进程 + root-owned `--admin-helper` + root-owned bundle”。两个信任模型尚未合并：需要 root helper 内部安全降权到租客执行安装，或由受认证的非 root 执行者调用 root-owned helper；在实现并 Mac 验收前生产 blocked，不能把两者拼起来假称可用。另其默认 state/report 写到 helper/assistant 目录（root-owned 时非 root 写不了，只 warning；可靠幂等需 `--state-file`/`--report` 到可写受保护路径），也需在 root helper 设计中明确。
-  - 采样时（21:0x）该模块自测一度出现 10 failures / 11 errors；开发方更新 trust/install-record 改造后，本代理在本机重新运行 `factory-reinstall.test.py`：**29 tests OK（14.1s）**。该自测是模块级 fixture，不等于主流程已与真实重装器端到端集成/真机验证；**本流程的 7/7 仍只用契约 stub，真实重装器未接入 apply 验收**。
+  - **root-executor 原生支持已落盘（factory-reinstall-dev 最终确认）**：`euid==0` 自动进入 root_context（不再 `root_executor_reinstall_not_supported`）；root 只执行 admin 操作（删除已确认受管路径、直写 root-owned install record）；三个安装器步骤（install-ai-tools.sh、install-antigravity.command、install-console）通过 `subprocess.run(user=tenantUid, group=tenantGid)` 降权为 tenant，HOME=租客 home、临时目录在 HOME 外；bundle/helper/install record 仍须 root-owned，installers 不接受的 bundle/home 会 blocked 零命令；root 模式忽略 `--admin-helper`。其自测：**34 tests OK（24.2s）**（5 项 root-executor FakeSystem 测试：admin→exec-as-tenant×3）。主流程 adapter 继续传固定路径；无需 admin helper。**本流程 7/7 仍只用契约 stub，真实重装未与主流程端到端执行/真机验收。**
+  - **仍保留的真机风险**：降权后的现有安装器内部仍各自调用 `/usr/bin/osascript ... with administrator privileges`；root LaunchDaemon 若没有租客 GUI 会话可能无法弹框，导致 `ai_tools_install_failed`/`antigravity_install_failed`（失败可重试、不假成功）。需真机验证 daemon 在 GUI 会话中运行（`launchctl asuser`/管理员会话）或替换安装器内部授权；已写入 `FACTORY-ROOT-EXECUTOR.md` 未验证项。另其默认 state/report 写 helper/assistant 目录（root-owned 时非 root 无写权限，只 warning；可靠幂等需 `--state-file`/`--report` 到可写受保护路径），需真机/root helper 设计确认。
+  - 采样时（21:0x）该模块自测一度出现 10 failures / 11 errors；开发方更新后本代理重跑 29 tests OK，最终其 root-executor 版本 34 tests OK。均属模块级 fixture，**不是主流程端到端/真机通过**。
 - **factory-credentials.py**（credential-wizard-dev）：已做真实隔离接口测试：`--from-stdin --report-check --discard-old --run-id ... --env-file <tmp>/rent-agent.env --script <tmp>/rent-agent.sh --status-file ...`，使用 fake report script exit 0，返回 `ok:true/configured:true/verified:true/tokenAccepted:true`、runId 匹配、status 字段与 finalize 契约一致，token 不出现在 stdout/stderr/status/argv；其自测 42 项（36 pass + 6 POSIX-only skip）通过。真实报告请求仍需 `rent-agent.sh` + 网络验证；旧 token 401 需后台轮换。
 - **已知未修复遗留**：`rent-agent.sh` 现有 5 处 `curl -H "Authorization: Bearer ${RENT_DEVICE_TOKEN}"` 仍把 token 放 argv，`上报结果` 会写响应到日志；审计已列；credential-wizard-dev 负责范围不含旧脚本，本代理不越权改（且旧测试断言 token 在 curl args）。需要 lead 指派修复（stdin/`--config` + 日志只记固定事件）后才能说“新凭据验证链路无 argv 泄漏”。from-zero 自身调用参数/审计/检测/状态已验证不含 token。
 
