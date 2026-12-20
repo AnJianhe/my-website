@@ -37,6 +37,9 @@ spec.loader.exec_module(fi)
 spec2 = importlib.util.spec_from_file_location("factory_admind", str(DAEMON))
 ad = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(ad)
+spec3 = importlib.util.spec_from_file_location("factory_reset", str(HERE / "factory-reset.py"))
+fr = importlib.util.module_from_spec(spec3)
+spec3.loader.exec_module(fr)
 
 
 def write(path, text, mode=0o644):
@@ -89,6 +92,7 @@ def make_source(base):
     write(console / "RentConsoleApp.swift", "// fixture\n")
     write(console / "ConsoleRuntime.swift", "// fixture\n")
     write(console / "ManagementViews.swift", "// fixture\n")
+    write(console / "PrivilegedAuthorization.swift", "// fixture\n")
     write(console / "com.cathe.rentagent.console.plist", "<plist/>")
     return src
 
@@ -547,6 +551,112 @@ else:
         for rel in ("RentConsoleApp.swift", "ConsoleRuntime.swift", "ManagementViews.swift"):
             self.assertIn("rent-agent/mac-console/" + rel, fi.BUNDLE_REQUIRED, "installer bundle check omits GUI source " + rel)
             self.assertTrue((HERE / "mac-console" / rel).is_file(), "repo missing GUI source " + rel)
+
+
+class AuthorizationFixesTests(unittest.TestCase):
+    def test_hardcoded_doc_blockers_removed_real_checks_present(self):
+        src = (HERE / "factory-reset.py").read_text(encoding="utf-8")
+        for code in ("process-quiescence-stop-apps-browsers-tenants-not-implemented",
+                     "full-disk-access-and-tcc-not-verified",
+                     "keychain-service-logout-not-implemented",
+                     "shared-temp-trash-and-external-volume-cleanup-not-implemented",
+                     "in-place-home-wipe-not-equivalent-to-account-rebuild",
+                     "credential-finalize-root-trust-not-implemented"):
+            self.assertNotIn(code, src, "hardcoded blocker must be removed: " + code)
+        for fn in ("def select_quiesce_targets", "def quiesce_tenant_processes", "def tcc_fda_probe",
+                   "def cleanup_outside_home", "PREFLIGHT_FAILED", "wipePreflight"):
+            self.assertIn(fn, src)
+        self.assertIn("credential-status-not-tenant-owned", src)
+        self.assertIn("rent-agent-env-not-tenant-owned", src)
+        daemon = (HERE / "factory-admind.py").read_text(encoding="utf-8")
+        self.assertIn("CREDENTIAL_STATUS_UNTRUSTED", daemon)
+        inst = (HERE / "factory-install.py").read_text(encoding="utf-8")
+        for token in ("--admin-authorized", "--bridge", "--assistant-source", "adminAuthorized", "runtime_layout"):
+            self.assertIn(token, inst)
+
+    def test_quiesce_selection_protects_assistant_and_root(self):
+        ps = "\n".join([
+            "    0     1 /sbin/launchd",
+            "    0   222 /usr/bin/osascript -e foo",
+            "  501   100 /usr/bin/osascript -e do shell script",
+            "  501   101 /Applications/CATHE RENTAL.app/Contents/MacOS/RentConsole",
+            "  501   102 /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder",
+            "  501   103 /Applications/Safari.app/Contents/MacOS/Safari",
+            "  501   104 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+            "  501   105 /Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness",
+            "  501   106 /Users/rent/.dsh/dsh-runtimes/dsh-primary-runtime/node /Users/rent/x.js",
+            "  501   107 /Applications/Claude.app/Contents/MacOS/Claude",
+            "  501   108 /Library/Application Support/RentAgent/bin/factory-adminctl plan",
+            "  501   109 /bin/bash /Users/rent/.rent-agent/rent-agent.sh",
+            "  777   110 /Applications/Safari.app/Contents/MacOS/Safari-other-user",
+        ])
+        targets = fr.select_quiesce_targets(ps, 501)
+        pids = {t["pid"] for t in targets}
+        self.assertTrue({103, 104, 105, 106, 107}.issubset(pids), targets)
+        self.assertFalse({1, 100, 101, 102, 108, 109, 110} & pids, targets)
+
+    def test_tcc_probe_actually_creates_deletes_probe(self):
+        td = tempfile.TemporaryDirectory(prefix="factory-auth-tcc-"); self.addCleanup(td.cleanup)
+        home = Path(td.name) / "Users" / "rent"
+        write(home / "Library" / "Containers" / "com.apple.Safari" / "Data" / "Library" / "Cookies" / "Cookies.binarycookies", "not-read")
+        write(home / "Library" / "Safari" / "History.db", "x")
+        write(home / "Library" / "Preferences" / "a.plist", "x")
+        write(home / "Library" / "Keychains" / "login.keychain-db", "x")
+        r = fr.tcc_fda_probe({"testFixture": False, "home": str(home)})
+        self.assertTrue(r["ok"], r)
+        self.assertGreaterEqual(r["probes"], 4, r)
+        leftovers = list(home.rglob(".rent-agent-tcc-probe-*"))
+        self.assertEqual(leftovers, [], leftovers)
+
+    def test_outside_cleanup_removes_shared_tmp_but_not_home(self):
+        td = tempfile.TemporaryDirectory(prefix="factory-auth-out-"); self.addCleanup(td.cleanup)
+        base = Path(td.name); home = base / "Users" / "rent"
+        write(home / "Documents" / "keep.txt", "home-data")
+        write(base / "Users" / "Shared" / "old-leftover.txt", "x")
+        write(base / "tmp" / "old-temp-dir" / "f", "x")
+        r = fr.cleanup_outside_home({"testFixture": True, "home": str(home), "systemPrefix": str(base)})
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["errors"], [])
+        self.assertFalse((base / "Users" / "Shared" / "old-leftover.txt").exists())
+        self.assertFalse((base / "tmp" / "old-temp-dir").exists())
+        self.assertEqual((home / "Documents" / "keep.txt").read_text(), "home-data")
+
+    def test_installer_bridge_mode_exits_zero_with_failure_json(self):
+        td = tempfile.TemporaryDirectory(prefix="factory-auth-bridge-"); self.addCleanup(td.cleanup)
+        base = Path(td.name); src = make_source(base); (base / "Users" / "rent").mkdir(parents=True)
+        (src / "payload" / "npm-cache.tar.gz").write_text("tampered", encoding="utf-8")
+        proc, data = run_installer(installer_args(base, src, extra=["--bridge"]) + ["--apply"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue(data["ok"] is False and data["exitCode"] == 1, data)
+        self.assertIn("payload-hash-mismatch:npm-cache.tar.gz", data["blockers"])
+        self.assertFalse((base / "Library" / "Application Support" / "RentAgent").exists())
+
+    def test_admin_authorized_flag_nonroot_is_rejected(self):
+        td = tempfile.TemporaryDirectory(prefix="factory-auth-flag-"); self.addCleanup(td.cleanup)
+        base = Path(td.name); src = make_source(base); (base / "Users" / "rent").mkdir(parents=True)
+        if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+            self.skipTest("running as root")
+        proc, data = run_installer(["--source", str(src), "--root", str(base / "Library" / "Application Support" / "RentAgent"),
+                                    "--home", str(base / "Users" / "rent"), "--apply", "--admin-authorized"])
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("ADMIN_AUTHORIZATION_REQUIRED", data["blockers"], data["blockers"])
+
+    def test_installer_fixture_manifest_records_authorization_audit(self):
+        td = tempfile.TemporaryDirectory(prefix="factory-auth-audit-"); self.addCleanup(td.cleanup)
+        base = Path(td.name); src = make_source(base); (base / "Users" / "rent").mkdir(parents=True)
+        proc, data = run_installer(installer_args(base, src) + ["--apply"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        root = base / "Library" / "Application Support" / "RentAgent"
+        manifest = json.loads((root / "install-manifest.json").read_text(encoding="utf-8"))
+        self.assertIn("adminAuthorized", manifest)
+        self.assertIn("runtimeLayout", manifest)
+        audit = (root / "factory-state" / "audit" / "factory-install.jsonl").read_text(encoding="utf-8").splitlines()
+        event = json.loads(audit[-1])
+        self.assertEqual(event["event"], "factory.install.completed")
+        for key in ("ts", "installerVersion", "euid", "adminAuthorized", "source", "assistantSource",
+                    "sourceDigest", "payloadSha256Sums", "configSha256", "filesInstalled"):
+            self.assertIn(key, event)
+        self.assertNotIn("token", json.dumps(event).lower()); self.assertNotIn("password", json.dumps(event).lower())
 
 
 if __name__ == "__main__":

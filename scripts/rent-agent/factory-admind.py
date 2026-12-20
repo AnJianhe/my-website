@@ -433,6 +433,24 @@ class AdminService:
                 if not run_file.is_file():
                     self._audit(request, peer_uid, "rejected", 2, started, run_id=run_id, code="RUN_UNKNOWN")
                     return error_response("RUN_UNKNOWN", "runId does not exist in root state", 2)
+            if action == "finalize":
+                # root 侧读取校验：固定 tenant 路径；存在时必须是租客拥有、非 symlink 的普通 0600 文件。
+                sf = Path(self.config["credentialStatusFile"])
+                try:
+                    st = os.lstat(str(sf))
+                    if os.path.islink(str(sf)) or not __import__("stat").S_ISREG(st.st_mode):
+                        bad = "credential-status-not-regular"
+                    elif not self.test_mode and (st.st_uid != self.tenant_uid or (st.st_mode & 0o077)):
+                        bad = "credential-status-untrusted-owner-or-mode"
+                    else:
+                        bad = None
+                except FileNotFoundError:
+                    bad = None
+                except OSError:
+                    bad = "credential-status-unreadable"
+                if bad:
+                    self._audit(request, peer_uid, "rejected", 2, started, run_id=run_id, code=bad)
+                    return error_response("CREDENTIAL_STATUS_UNTRUSTED", bad, 2)
             payload, rc = self._run_worker(action, request)
             payload.setdefault("exitCode", rc)
             self._audit(request, peer_uid, "ok" if rc == 0 else "failed", rc, started, run_id=payload.get("runId"), code=payload.get("errorCode"))

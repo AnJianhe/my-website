@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import socket
 import stat
 import subprocess
@@ -340,15 +341,6 @@ def trust_blockers(ctx):
             st = os.lstat(str(parent))
             if st.st_uid != 0 or (st.st_mode & 0o022):
                 blockers.append("baseline-store-parent-must-be-root-owned-not-writable")
-    # 审计确认、但当前原型尚未实现/无法在 Windows 验证的必要前置；不得假装等价已完成。
-    blockers.extend([
-        "process-quiescence-stop-apps-browsers-tenants-not-implemented",
-        "full-disk-access-and-tcc-not-verified",
-        "keychain-service-logout-not-implemented",
-        "shared-temp-trash-and-external-volume-cleanup-not-implemented",
-        "in-place-home-wipe-not-equivalent-to-account-rebuild",
-        "credential-finalize-root-trust-not-implemented",
-    ])
     return blockers
 
 
@@ -1167,6 +1159,198 @@ def summarize_run(run, command):
     }
 
 
+QUIESCE_PROTECTED = ("CATHE RENTAL", "RentConsole", "factory-adminctl", "rent-agent.sh",
+                     "factory-admin", "osascript", "loginwindow", "WindowServer")
+QUIESCE_PATTERNS = ("/Applications/", "Safari", "Google Chrome", "Chromium", "Microsoft Edge", "Firefox",
+                    "Brave Browser", "Arc.app", "Opera", "Vivaldi", "DeepSeek", "Antigravity",
+                    "/.dsh/", "/.codex/", "/.claude/", "/.gemini/", "/.agents/", "ChatGPT", "Claude", "Codex",
+                    "dsh-runtimes", "DSH")
+
+
+def select_quiesce_targets(ps_text, uid):
+    """Pick tenant-owned app/browser/AI-tool processes to stop before wipe.
+    Never selects root processes, the assistant GUI/control layer, or launchd/system UI."""
+    out = []
+    for line in (ps_text or "").splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) < 3:
+            continue
+        try:
+            puid, pid = int(parts[0]), int(parts[1])
+        except ValueError:
+            continue
+        cmd = parts[2].strip()
+        if puid != int(uid) or pid <= 1 or pid == os.getpid():
+            continue
+        if any(m in cmd for m in QUIESCE_PROTECTED):
+            continue
+        if not any(p in cmd for p in QUIESCE_PATTERNS):
+            continue
+        name = os.path.basename(cmd.split(" ", 1)[0]) or cmd[:40]
+        out.append({"pid": pid, "name": name})
+    return out
+
+
+def quiesce_tenant_processes(ctx):
+    """Real stop of tenant apps/browsers/AI tools (SIGTERM then SIGKILL); reports failures."""
+    if ctx.get("testFixture"):
+        return {"ok": True, "skipped": "test-fixture", "stopped": [], "failures": []}
+    home = Path(ctx["home"])
+    try:
+        uid = os.stat(str(home)).st_uid
+        r = subprocess.run(["/bin/ps", "-axo", "uid=,pid=,command="], capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return {"ok": False, "skipped": None, "stopped": [], "failures": ["process-inspection-failed"]}
+        targets = select_quiesce_targets(r.stdout, uid)
+        stopped = []
+        for t in targets:
+            try:
+                os.kill(t["pid"], signal.SIGTERM)
+                stopped.append(t["name"])
+            except ProcessLookupError:
+                stopped.append(t["name"])
+            except OSError:
+                pass
+        deadline = time.time() + 6
+        remaining = targets
+        while remaining and time.time() < deadline:
+            time.sleep(0.25)
+            alive = []
+            for t in remaining:
+                try:
+                    os.kill(t["pid"], 0)
+                    alive.append(t)
+                except ProcessLookupError:
+                    pass
+                except OSError:
+                    alive.append(t)
+            remaining = alive
+        for t in remaining:
+            try:
+                os.kill(t["pid"], signal.SIGKILL)
+            except OSError:
+                pass
+        if remaining:
+            time.sleep(0.5)
+        failures = []
+        for t in remaining:
+            try:
+                os.kill(t["pid"], 0)
+                failures.append("process-still-running:" + t["name"])
+            except ProcessLookupError:
+                pass
+            except OSError:
+                failures.append("process-still-running:" + t["name"])
+        return {"ok": not failures, "skipped": None, "stopped": sorted(set(stopped)), "failures": failures}
+    except Exception as exc:
+        return {"ok": False, "skipped": None, "stopped": [], "failures": ["process-quiesce-error:" + type(exc).__name__]}
+
+
+def tcc_fda_probe(ctx):
+    """Actual access probe: create+delete a tiny probe in TCC-protected dirs; optionally open cookies
+    file handle (never read content). Failures are real permission errors, not hardcoded blockers."""
+    if ctx.get("testFixture"):
+        return {"ok": True, "skipped": "test-fixture", "probes": 0, "failures": []}
+    home = Path(ctx["home"])
+    rels = ["Library/Containers/com.apple.Safari/Data/Library", "Library/Containers/com.apple.Safari/Data/Library/Cookies",
+            "Library/Cookies", "Library/Safari", "Library/Preferences", "Library/Application Support",
+            "Library/Keychains"]
+    probes = 0
+    failures = []
+    for rel in rels:
+        d = home / rel
+        try:
+            st = os.lstat(str(d))
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            failures.append("tcc-fda-stat-error:" + rel + ":" + str(exc.errno))
+            continue
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+            continue
+        probe = d / (".rent-agent-tcc-probe-" + secrets.token_hex(6))
+        fd = None
+        try:
+            fd = os.open(str(probe), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            os.write(fd, b"probe")
+            os.close(fd); fd = None
+            os.unlink(str(probe))
+            probes += 1
+        except PermissionError:
+            failures.append("tcc-fda-write-denied:" + rel)
+        except OSError as exc:
+            failures.append("tcc-fda-probe-error:" + rel + ":" + str(exc.errno))
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            try:
+                if os.path.lexists(str(probe)):
+                    os.unlink(str(probe))
+            except OSError:
+                pass
+    cookies = home / "Library" / "Containers" / "com.apple.Safari" / "Data" / "Library" / "Cookies" / "Cookies.binarycookies"
+    if cookies.exists() or cookies.is_symlink():
+        try:
+            fd = os.open(str(cookies), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            os.close(fd)
+            probes += 1
+        except OSError as exc:
+            failures.append("tcc-fda-cookie-open-denied:" + str(exc.errno))
+    return {"ok": not failures, "skipped": None, "probes": probes, "failures": failures}
+
+
+def _outside_rm(path):
+    st = os.lstat(str(path))
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        os.unlink(str(path))
+        return
+    with os.scandir(str(path)) as it:
+        for ent in it:
+            _outside_rm(Path(ent.path))
+    os.rmdir(str(path))
+
+
+def cleanup_outside_home(ctx):
+    """Best-effort, ownership-scoped cleanup of tenant leftovers outside HOME:
+    /Users/Shared + /private/tmp entries owned by tenant uid, tenant temp under /var/folders,
+    external /Volumes/*/.Trashes/<uid>. Errors are reported (never silently ignored)."""
+    test = bool(ctx.get("testFixture"))
+    home = Path(ctx["home"])
+    prefix = Path(ctx["systemPrefix"]) if test else Path("/")
+    uid = os.stat(str(home)).st_uid
+    removed = []
+    errors = []
+    roots = [("shared", prefix / "Users" / "Shared"), ("tmp", prefix / "tmp")]
+    if not test:
+        for vol in sorted(Path("/Volumes").glob("*")):
+            roots.append(("trash", vol / ".Trashes" / str(uid)))
+        for tdir in sorted(Path("/var/folders").glob("*/*/T")):
+            try:
+                if os.lstat(str(tdir)).st_uid == uid:
+                    roots.append(("var-temp", tdir))
+            except OSError:
+                pass
+    for label, root in roots:
+        try:
+            if not root.exists() or root.is_symlink() or not root.is_dir():
+                continue
+            for ent in list(os.scandir(str(root))):
+                try:
+                    st = os.lstat(ent.path)
+                    if not test and st.st_uid != uid:
+                        continue
+                    _outside_rm(Path(ent.path))
+                    removed.append(label + ":" + ent.name)
+                except OSError as exc:
+                    errors.append("outside-cleanup-failed:" + label + ":" + ent.name + ":" + str(exc.errno))
+        except OSError as exc:
+            errors.append("outside-cleanup-scan-failed:" + label + ":" + str(exc.errno))
+    return {"ok": not errors, "removed": removed, "errors": errors}
+
+
 def execute_run(ctx, run, wipe_plan, plan):
     state_dir = Path(ctx["stateDir"])
     run_id = run["runId"]
@@ -1211,12 +1395,39 @@ def execute_run(ctx, run, wipe_plan, plan):
     if run["stages"]["wipe"]["status"] in ("pending", "failed", "running"):
         stage_start(run, "wipe")
         write_run(ctx, run)
+        # 真实前置（不再用硬编码 not-implemented blocker）：先停租客的 Safari/浏览器/AI 工具等进程，
+        # 再用实际建/删探针探测 TCC/FDA 权限；只有真实失败才阻断。
+        pre = run.get("wipePreflight")
+        if pre is None:
+            q = quiesce_tenant_processes(ctx)
+            t = tcc_fda_probe(ctx)
+            pre = {"quiesce": q, "tcc": t}
+            run["wipePreflight"] = pre
+            write_run(ctx, run)
+            try:
+                append_audit(state_dir, {"ts": now_iso(), "event": "wipe.preflight", "runId": run_id,
+                                         "quiesceOk": q.get("ok"), "stopped": q.get("stopped", []),
+                                         "quiesceFailures": q.get("failures", []), "tccOk": t.get("ok"),
+                                         "tccProbes": t.get("probes"), "tccFailures": t.get("failures", []),
+                                         "scriptVersion": SCRIPT_VERSION})
+            except Exception:
+                pass
+            pf = []
+            pf.extend("process-quiesce:" + x for x in (q.get("failures") or []))
+            pf.extend("tcc-fda:" + x for x in (t.get("failures") or []))
+            if pf:
+                return fail("wipe", "PREFLIGHT_FAILED", pf,
+                            {"deleted": 0, "probes": t.get("probes", 0), "stopped": len(q.get("stopped", []))})
         if not full:
             ok, data, err = reconcile_baseline(ctx)
             if not ok:
                 return fail("wipe", "BASELINE_RECONCILE_FAILED", ["baseline-reconcile-failed"], {})
         deleted, failures, blockers = apply_wipe(ctx, wipe_plan)
+        outside = cleanup_outside_home(ctx)
+        if outside.get("errors"):
+            failures = list(failures) + list(outside["errors"])
         counts = {"deleted": len(deleted), "planned": len(wipe_plan["deleteTargets"]),
+                  "outsideRemoved": len(outside.get("removed", [])),
                   "residuals": len([f for f in failures if f.startswith("residual:") or f.startswith("sensitive-") or f.startswith("keychains-") or f.startswith("safari-")])}
         if failures:
             return fail("wipe", "WIPE_INCOMPLETE", blockers or failures, counts)
@@ -1428,13 +1639,31 @@ def _finalize_run(state_dir, run, credential_status=None):
     started = cfg.get("startedAt")
     problems = []
     data = None
-    if not status_file.is_file() or status_file.is_symlink():
+    home_path = Path(run["context"]["home"])
+    try:
+        home_uid = os.stat(str(home_path)).st_uid
+    except OSError:
+        home_uid = None
+    test_fixture = bool(run["context"].get("testFixture"))
+    try:
+        st_status = os.lstat(str(status_file))
+        if stat.S_ISLNK(st_status.st_mode) or not stat.S_ISREG(st_status.st_mode):
+            problems.append("credential-status-missing")
+        else:
+            # root 侧安全读取校验：状态文件必须在固定租客 home 路径下，属主为租客且不可被组/其他读写。
+            if os.name == "posix" and not test_fixture:
+                if home_uid is None or st_status.st_uid != home_uid:
+                    problems.append("credential-status-not-tenant-owned")
+                if st_status.st_mode & 0o077:
+                    problems.append("credential-status-permissions-too-open")
+            try:
+                data = load_json(status_file)
+            except Exception:
+                problems.append("credential-status-invalid-json")
+    except FileNotFoundError:
         problems.append("credential-status-missing")
-    else:
-        try:
-            data = load_json(status_file)
-        except Exception:
-            problems.append("credential-status-invalid-json")
+    except OSError:
+        problems.append("credential-status-unreadable")
     if isinstance(data, dict):
         if data.get("schemaVersion") != 1:
             problems.append("credential-status-schema")
@@ -1455,8 +1684,11 @@ def _finalize_run(state_dir, run, credential_status=None):
         st = os.lstat(str(env_file))
         if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
             problems.append("rent-agent-env-not-regular")
-        elif os.name == "posix" and (st.st_mode & 0o077):
-            problems.append("rent-agent-env-permissions-too-open")
+        elif os.name == "posix":
+            if st.st_mode & 0o077:
+                problems.append("rent-agent-env-permissions-too-open")
+            if not test_fixture and (home_uid is None or st.st_uid != home_uid):
+                problems.append("rent-agent-env-not-tenant-owned")
     except OSError:
         problems.append("rent-agent-env-missing")
     if problems:

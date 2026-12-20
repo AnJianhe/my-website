@@ -45,6 +45,23 @@
 
 ## 3. 安装/升级命令
 
+### GUI 管理员授权桥（PR #227 之后的接入方式）
+
+需要管理员/root 的操作由 GUI 直接弹系统授权框，不再因未安装 daemon 停住：
+
+```sh
+# GUI: /usr/bin/osascript（stdin AppleScript, do shell script ... with administrator privileges）执行：
+/bin/bash '<部署包根>/rent-agent/install-factory-assistant.command' --apply \
+  --source '<部署包根>' --allow-user-owned-source
+```
+
+- **显式管理员授权即信任起点**：root 下 `--apply` 时源包可以是租客可读/可写目录（如 Downloads 中解压的部署包），不再要求源包 root-owned 或先安装 daemon；安装器记录 `source`/`assistantSource`/payload `SHA256SUMS` hash/config hash/sourceDigest/euid/adminAuthorized 到 `install-manifest.json` 与 root-only `factory-state/audit/factory-install.jsonl`（**无密码/无 token**）。`--allow-user-owned-source` 可继续传（兼容）；`--admin-authorized` 可选（root `--apply` 自动视为授权）。非 root `--apply` 仍拒绝。
+- 命令/参数由 bridge 传给安装器；`--bridge` 可选：安装器始终进程 exit 0，但 JSON 内 `exitCode`/`ok`/`blockers` 保留真实结果，便于 osascript 总能拿到最后一行 JSON（不传也可，GUI wrapper 捕获真实 rc 并取最后一行 JSON）。失败 JSON 含 `ok:false`、`code`/`error.code`、`error.message`、`blockers`、`warnings`。缺 Python 时 `.command` 在 Python 前给纯文本 `TRUSTED_PYTHON_MISSING` + exit 78（GUI 显示真实错误文本）；非 root `.command --apply` 纯文本 exit 77。
+- GUI 侧先定位 `<source>`（用户选择的部署包目录 / 已有离线包目录 / App Resources 若为完整部署包 / `~/Downloads/...` 等）；若 App Resources 只有 `rent-agent/` 脚本而部署包在别处，加 `--assistant-source '<Resources>/rent-agent' --source '<部署包根>'`。
+- 管理员取消/拒绝由 osascript 返回 error，安装器不运行；GUI 不得报成功。安装成功后 GUI 重试 `factory-adminctl plan`（daemon 可能需 1–2 秒起）；后续 apply/resume/finalize 经 daemon（不再同一次 admin 会话）。
+
+### 管理员终端命令
+
 ```sh
 # 0) 只读预检（可在租客终端；不改任何东西）
 bash scripts/rent-agent/install-factory-assistant.command \
@@ -65,6 +82,7 @@ sudo bash scripts/rent-agent/install-factory-assistant.command --apply \
 - `.command` 只允许 `--apply` 以 root 运行；非 root 时提示用 sudo，**不**自动 osascript 提权。管理员也可用一次性 `--apply` 在管理员会话执行。
 - 安装器默认要求源包文件 root-owned、不可写；若源包在租客可写位置，必须 `--allow-user-owned-source`（安装时打印 warning）；无论如何，安装后的副本全部 root-owned 且记录 hash，之后 daemon 只执行 root-owned 副本。管理员应核对来源包 SHA256（`--trust-payload-sums-sha256` 可 pin `payload/SHA256SUMS` 的 hash）；不做假“已验证”声明。
 - `--skip-launchd` 仅供管理员手工 staging/排障；默认会写 plist、`launchctl bootout/bootstrap/enable`，失败自动回滚 root 目录并返回 `LAUNCHD_INSTALL_FAILED`。
+- **runtime layout**：真实 Mac 上安装器会为四个工具选取已存在候选扩展根，缺失时创建 tenant-owned 根，并在 `extensions/layout.json` 写 `status:"mac-verified"` + `evidence: runtime-probed at install time`（同时写入 manifest `runtimeLayout`/审计）；不再因为仓库 catalog 全 `unverified` 而永远 layout-blocked。创建/探测失败真实返回 `RUNTIME_LAYOUT_FAILED`。`--layout` 显式提供时仍优先且不覆盖已有全 mac-verified 布局。
 - 没有 GUI 安装按钮/没有自动安装：管理员显式运行，符合审计“管理员显式授权”。
 
 ## 4. 受控调用层（fixed actions，不是任意 root shell）
@@ -91,7 +109,13 @@ sudo bash scripts/rent-agent/install-factory-assistant.command --apply \
 
 ## 5. 与主流程/重装/凭据的衔接
 
-- `factory-reset.py`：从硬编码 blockers 移除 `trusted-root-executor-and-authenticated-ipc-not-installed`（由本层 installer+daemon 实现）与 `reinstall-helper-root-executor-incompatible-no-privilege-drop`（factory-reinstall-dev 已原生支持 root executor：admin 操作 root 执行，3 个安装器 `subprocess.run(user=tenantUid)` 降权，见其 34 tests）；`reinstall-admin-helper-not-configured` 不再要求（root 模式 helper 可选/忽略）。**仍保留** `process-quiescence-stop-apps-browsers-tenants-not-implemented`、`full-disk-access-and-tcc-not-verified`、`keychain-service-logout-not-implemented`、`shared-temp-trash-and-external-volume-cleanup-not-implemented`、`in-place-home-wipe-not-equivalent-to-account-rebuild`、`credential-finalize-root-trust-not-implemented` 等审计真机/实现 blocker；因此 `plan.canApply=false` 直到后续实现/真机验收。**没有为了按钮动而清 blocker。**
+- `factory-reset.py`：**已删除全部文档级硬编码 blockers**，改为真实执行/真实失败：
+  - 停租客 Safari/浏览器/DSH/Codex/Claude/Antigravity 等进程（保护 CATHE RENTAL/RentConsole/factory-adminctl/osascript/root/system；SIGTERM→SIGKILL；失败 `PREFLIGHT_FAILED`: `process-still-running:*`）。**没有**停租客 GUI 自身/root/system 进程；保留 GUI 以继续配置凭据。
+  - TCC/FDA 实际探测：对存在的 Safari 容器/Library/Cookies/Safari/Preferences/Application Support/Keychains 目录建/删 0600 探针，并尝试打开 `Cookies.binarycookies` 句柄（不读内容）；权限拒绝真实报 `PREFLIGHT_FAILED`: `tcc-fda-*`。
+  - Keychain：在停应用后按现有整目录条目删除（`Library/Keychains` 条目清空，目录空校验）；任何残留走 `WIPE_INCOMPLETE`。
+  - HOME 外清理：只删 tenant uid 拥有的 `/Users/Shared`、`/private/tmp` 条目、tenant 的 `/var/folders/*/*/T` 内容、`/Volumes/*/.Trashes/<uid>`；错误真实报 `outside-cleanup-failed:*`（`WIPE_INCOMPLETE`）；不删其他账户/系统/管理员共享文件。
+  - root 侧凭据校验：daemon 在 finalize 前 lstat 固定 status 文件（非 symlink/普通文件、属主 tenant、无组/其他权限），否则 `CREDENTIAL_STATUS_UNTRUSTED`；`factory-reset.py` finalize 再校验 status/env 属主与 mode（`credential-status-not-tenant-owned` 等）。**残留风险**：credential helper 仍以租客身份运行并调用租客可写 `rent-agent.sh`；root 只能验证文件属主/格式/字段，不能密码学证明 token 被服务端接受。不宣称已验证。
+  - **不再用** `process-quiescence-*`/`full-disk-access-*`/`keychain-service-*`/`shared-temp-*`/`in-place-home-*`/`credential-finalize-*` 这些硬编码 not-implemented blockers；是否放行取决于检测/layout基线与真实执行结果（任何失败如实 blocker，不假成功）。in-place whole-home + 外部清理是当前实现范围，不是删除重建磁盘账户；不覆盖 iCloud Keychain/APFS 快照/其他账户/其他卷全部数据，需真机确认。
 - `admin_run/admin_check`：当 `euid==0`（root daemon）时直接执行固定 argv，不再从 LaunchDaemon 走 `osascript with administrator privileges`；非 root 旧路径保留比较代码但生产 `factory-reset.py` 仍拒绝非 root。
 - `planId`：改为一次性 nonce（`secrets.token_hex(16)` + canonical core hash）；apply 校验 plan 文件完整性（coreHash/nonce/planId）与当前 core 未变。相同状态重复 plan 得到不同 planId，daemon 再限制 TTL/一次使用。
 - 凭据：GUI 仍以租客身份调用 `factory-credentials.py --from-stdin --report-check --discard-old --run-id <runId> --status-file ~/.rent-agent/factory/credentials-status.json`（token 仅 stdin）；daemon `finalize` 只读该固定状态文件并让 root-owned `factory-reset.py` 校验 env/状态。**注意**：状态文件路径在租客 home（租客可写），credential helper 本身也以租客身份运行并调用 `rent-agent.sh`；root 侧尚不能密码学证明 token 被服务端接受 → 保留 `credential-finalize-root-trust-not-implemented` blocker，不宣称完成。后续可让 daemon 以 tenant uid 启动 helper 并直接读取 stdout/验证 root-owned 的 rent-agent.sh 副本。
@@ -113,12 +137,13 @@ sudo bash scripts/rent-agent/install-factory-assistant.command --apply \
 
 ## 7. 隔离测试
 
-`factory-root-executor.test.py`（stdlib unittest，临时目录；Windows 无 AF_UNIX 时用 `--stdio` 测试协议/客户端，真实 socket/peer creds 仅 POSIX 真机）。**本机结果：19 tests OK（1 skipped：Windows 无创建 symlink 权限，symlink 源包拒绝用例仅 POSIX 可跑；约 10s）。** 覆盖：
+`factory-root-executor.test.py`（stdlib unittest，临时目录；Windows 无 AF_UNIX 时用 `--stdio` 测试协议/客户端，真实 socket/peer creds 仅 POSIX 真机）。**本机结果：27 tests OK（1 skipped：Windows 无创建 symlink 权限，symlink 源包拒绝用例仅 POSIX 可跑；约 16s；日志 `.tmp/root-executor-auth-test.log`）。** 覆盖：
 - installer plan 不写；apply 安装布局/哈希 manifest/config/bundle/state/baseline；升级保留 state/baseline/manifest 与已验证 layout；payload hash 篡改/缺文件/缺 Python/坏 layout 拒绝且不写；非 macOS 生产拒绝；测试模式与生产路径安全校验。
 - daemon：peer uid 拒绝；未知 action/额外字段（含 token/password/path/command）拒绝且不触达 worker、不回显/不写审计；缺/错/过期/重放 planId；confirm 必填；固定 argv（不采用请求路径）；run 不存在拒绝 resume/finalize；单实例 BUSY；audit 无秘密；固定字段转发。
 - client↔daemon `--test-fixture --stdio` 子进程端到端：plan→apply→awaiting→重放拒绝→finalize/resume 固定 argv；非法参数/peer/action 退出码；输出最后一行 JSON。
 - factory-reset planId 唯一性/完整性沿用 `.tmp/factory-reset-tests` 回归（Windows fixture；不真实删除）。
 - 不做的测试：真实 AF_UNIX/perl peer creds、真实 root、LaunchDaemon、chown/launchd、真实 Python runtime、真实安装器/凭据上报、FDA/TCC、Mac 清理/卸载/重装 — 全部列真机验收，不在本机伪装通过。
+- 新增授权/真实前置测试：硬编码 6 个 blocker 字符串不再存在于 factory-reset；quiesce 选择只停目标租客 app、不选 root/CATHE RENTAL/osascript/factory-adminctl/rent-agent.sh/Finder；TCC 探针实际建删并打开 cookie 句柄且无残留；shared/tmp 清理删旧文件不动 HOME；`--bridge` 失败仍 exit 0 + JSON `exitCode:1`；非 root `--admin-authorized` 被拒；安装 manifest/audit 记录 adminAuthorized/sourceDigest/payload/config 无 token/password。
 
 其他相关测试（Windows fixture）：`factory-root-executor.test.py` 之外，`factory-reset.py` 回归 7/7（`.tmp/factory-reset-tests/run_tests.py`，来自部署包）；真实凭据 helper 接口 PASS；`factory-reinstall.test.py` 34 tests OK（开发方最终，本机采样复跑过 29 OK 后其再加 root-executor 5 项）；`factory-credentials-test.py` 42（36 pass + 6 POSIX-only skip）。`rent-agent.sh` 已随 PR #225 合并为 v5.2（token 0600 `-K` 配置、响应不写日志）；部署包副本已同步 v5.2。未合并/未部署/未真机验收仍成立。
 
