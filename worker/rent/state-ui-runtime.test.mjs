@@ -26,11 +26,13 @@ function harness() {
 }
 const base = { orderNo:'TEST', id:'TEST', planName:'套餐', amount:1000, deposit:100, depositConfirmed:100, balanceDue:900, depositRecord:{status:'confirmed',amount:100}, status:'pending', paid:false };
 
-test('客户查单终态不显示尾款或付款按钮，活跃未付款订单保留尾款', () => {
+test('客户查单终态不显示尾款或付款按钮，活跃未付款订单先显示「付尾款」主按钮、上传按钮初始隐藏', () => {
   for (const status of ['refunded','cancelled','pending']) {
     const {ctx,element} = harness(); ctx.applyLookup({...base,status});
     assert.equal(element('lkInfo').textContent.includes('尾款：¥900'), status === 'pending');
-    assert.equal(element('uploadFull').style.display === 'none', status !== 'pending');
+    // 已确认定金且未到账：初始只给「付尾款」主按钮；「上传尾款截图」要等点过付尾款后才出现
+    assert.equal(element('payTail').style.display === 'none', status !== 'pending');
+    assert.equal(element('uploadFull').style.display, 'none');
   }
 });
 test('后台卡片终态不显示尾款，未付款保留', () => {
@@ -47,7 +49,7 @@ test('退租订单重新查单不显示使用中、续费、付款和退租按�
   assert.match(element('lkProgress').textContent,/已提交退租，设备回收状态以后台核对为准/);
   assert.doesNotMatch(element('lkProgress').textContent,/已释放回池子/);
   assert.doesNotMatch(element('lkProgress').innerHTML,/使用中|续费/);
-  for (const id of ['payDeposit','uploadDeposit','uploadFull','finishRent']) assert.equal(element(id).style.display,'none');
+  for (const id of ['payTail','payDeposit','uploadDeposit','uploadFull','finishRent']) assert.equal(element(id).style.display,'none');
 });
 test('正常使用的临期订单仍能续费', () => {
   const {ctx,element} = harness();
