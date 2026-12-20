@@ -103,6 +103,6 @@ draft: false
 
 《小学记》全文整理成了一个 Word 文档，可以直接下载：
 
-**[下载《小学记》全文（.docx，242 KB）](https://dl.mycathe.com/files/xiaoxueji.docx)**
+**[下载《小学记》全文（.docx，242 KB）](https://dl.mycathe.cn/files/xiaoxueji.docx)**
 
 > 作者：猫赫

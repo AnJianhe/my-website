@@ -616,7 +616,7 @@ async function handle(request, env) {
 				for (const o of found) {
 					lines.push("订单号：" + o.id + "　套餐：" + (o.planName || "-") + "　状态：" + stateText(o.status));
 				}
-				lines.push("", "打开 https://mycathe.com/rent ，填订单号与这个邮箱即可查询详情、付定金。", "", "如果这不是你本人操作，忽略这封邮件即可，订单不会有任何变化。", "", "— CatHe");
+				lines.push("", "打开 https://mycathe.cn/rent ，填订单号与这个邮箱即可查询详情、付定金。", "", "如果这不是你本人操作，忽略这封邮件即可，订单不会有任何变化。", "", "— CatHe");
 				await fetch("https://api.resend.com/emails", {
 					method: "POST",
 					headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },

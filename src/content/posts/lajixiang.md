@@ -89,4 +89,4 @@ draft: false
 
 三十一章太长，贴在博客里不合适。整理好的 Word 文档在这儿：
 
-**[下载《垃圾桶》全文（.docx）](https://dl.mycathe.com/files/lajixiang.docx)**
+**[下载《垃圾桶》全文（.docx）](https://dl.mycathe.cn/files/lajixiang.docx)**

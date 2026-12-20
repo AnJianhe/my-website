@@ -9,7 +9,7 @@
 本站使用 [Astro](https://astro.build) 构建，主题为 [Firefly](https://github.com/CuteLeaf/Firefly)，Firefly 基于 [Fuwari](https://github.com/saicaca/fuwari) 二次开发。
 
 - 托管：Cloudflare Workers
-- 域名：mycathe.com
+- 域名：mycathe.cn
 
 ## 📮 联系我
 

@@ -39,6 +39,7 @@ import { watchOfflineDevices } from "./rent/offline-watch.js";
 import { makeSnapshot } from "./rent/snapshot.js";
 import { pruneQueue } from "./rent/queue-d1.js";
 import { EXAM_BASE } from "./exam/config.js";
+import { redirectMycatheComToCn } from "./cn-redirect.js";
 
 export default {
 	scheduled,
@@ -85,6 +86,10 @@ async function handleUncaught(env, request, error) {
 async function route(request, env, ctx) {
 		const url = new URL(request.url);
 		const path = url.pathname;
+
+		// .com 的所有请求（含 API/非 GET）先到 .cn 同一路径；非 GET 用 308 保留方法。
+		const cnRedirect = redirectMycatheComToCn(request, url);
+		if (cnRedirect) return cnRedirect;
 
 		// 博客管理员租赁后台（独立于旧口令接口）
 		if (path.startsWith("/api/admin/rent/")) return handleRentAdmin(request, env);

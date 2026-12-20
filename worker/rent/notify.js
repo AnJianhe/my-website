@@ -268,7 +268,7 @@ export async function sendCustomerStatus(env, order, event) {
 export async function sendCustomerExpiryReminder(env, order, days = 3) {
 	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
 	if (!env.RESEND_API_KEY) return { sent: false, reason: "未配置发信服务" };
-	const renewUrl = "https://mycathe.com/rent/?renew=" + encodeURIComponent(order.id);
+	const renewUrl = "https://mycathe.cn/rent/?renew=" + encodeURIComponent(order.id);
 	const lines = [
 		(order.name || "") + " 你好，",
 		"",

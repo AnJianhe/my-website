@@ -285,7 +285,7 @@ const CLAUDE_RELEASES_JSON =
 const NODE_SHASUMS = 'goodhash  node-v24.24.0-darwin-arm64.tar.gz\ngoodhash  node-v24.24.0-darwin-x64.tar.gz\n';
 
 const RENT_ENV_SENTINEL =
-  'RENT_DEVICE_ID=mini-01\nRENT_DEVICE_TOKEN=ENV_FILE_TOKEN_SENTINEL\nRENT_API_BASE=https://mycathe.com\n';
+  'RENT_DEVICE_ID=mini-01\nRENT_DEVICE_TOKEN=ENV_FILE_TOKEN_SENTINEL\nRENT_API_BASE=https://mycathe.cn\n';
 
 const CLAUDE_DMG_URL = 'https://downloads.claude.ai/releases/darwin/universal/19.9903.1/Claude-f254c3e77c997354f53c20415f7be138de1bcb8e.dmg';
 const DSH_DMG_URL = 'https://download.deepseek.com/desktop/dsh-latest-macos-arm64.dmg';
@@ -541,8 +541,8 @@ test('README 写清 AI 工具自动安装的安装 / 升级 / 卖点 / 限制与
     '~/Library/LaunchAgents/com.cathe.rentagent.tools.plist',
     'launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist',
     'launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cathe.rentagent.tools.plist',
-    'https://mycathe.com/rent/agent/install-ai-tools.sh',
-    'https://mycathe.com/rent/agent/com.cathe.rentagent.tools.plist',
+    'https://mycathe.cn/rent/agent/install-ai-tools.sh',
+    'https://mycathe.cn/rent/agent/com.cathe.rentagent.tools.plist',
     '--check',
     '--apply',
     '--cli-only',

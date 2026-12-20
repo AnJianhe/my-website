@@ -36,7 +36,7 @@ const getDynamicNavBarConfig = (): NavBarConfig => {
 	// 应用下载（CatHe AI）
 	links.push({
 		name: "下载 App",
-		url: "https://dl.mycathe.com/",
+		url: "https://dl.mycathe.cn/",
 		external: true,
 		icon: "material-symbols:android",
 	});

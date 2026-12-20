@@ -40,7 +40,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $ScriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$SiteBase = 'https://mycathe.com/rent/agent'
+$SiteBase = 'https://mycathe.cn/rent/agent'
 $Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {

@@ -50,7 +50,7 @@ cp "$AGENT" "$DEST/rent-agent.sh"
 chmod 700 "$DEST/rent-agent.sh"
 cp "$RESET" "$DEST/reset-macos.sh"
 chmod 700 "$DEST/reset-macos.sh"
-printf 'RENT_DEVICE_ID=%s\nRENT_DEVICE_TOKEN=%s\nRENT_API_BASE=https://mycathe.com\n' "$DEVICE_ID" "$DEVICE_TOKEN" > "$DEST/rent-agent.env"
+printf 'RENT_DEVICE_ID=%s\nRENT_DEVICE_TOKEN=%s\nRENT_API_BASE=https://mycathe.cn\n' "$DEVICE_ID" "$DEVICE_TOKEN" > "$DEST/rent-agent.env"
 chmod 600 "$DEST/rent-agent.env"
 unset DEVICE_TOKEN
 printf '\n进行本机试运行；只会采集指标，不会发送请求。\n'
@@ -58,7 +58,7 @@ if ! /bin/bash "$DEST/rent-agent.sh" --dry-run >/dev/null; then
   fail '本机试运行失败。配置已保存，未启用定时任务。请联系维护者排查；不要发送配置文件。'
 fi
 printf '%s\n' '本机试运行结束。此结果不证明服务器能接收上报。'
-printf '\n是否启用每 5 分钟上报？启用后会立即向 mycathe.com 发送设备运行指标和进程名；收到交付待办时按上面的说明回传当次 UU 协助 ID 和验证码。输入 y 确认：'
+printf '\n是否启用每 5 分钟上报？启用后会立即向 mycathe.cn 发送设备运行指标和进程名；收到交付待办时按上面的说明回传当次 UU 协助 ID 和验证码。输入 y 确认：'
 IFS= read -r ANSWER
 [[ "$ANSWER" == y || "$ANSWER" == Y ]] || { printf '%s\n' '未启用定时上报；本地配置保留。'; exit 0; }
 mkdir -p "$HOME/Library/LaunchAgents"
