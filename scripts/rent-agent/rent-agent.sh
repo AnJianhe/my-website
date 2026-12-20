@@ -72,9 +72,9 @@ RESET_HANDOVER="${RESET_HANDOVER:-0}"
 RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5.0 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
-AGENT_VERSION="5.0"
-# 重置脚本版本：服务端据此判断 Mac 上是不是能处理交付前重置的新脚本
-RESET_SCRIPT_VERSION="reset-macos-1"
+AGENT_VERSION="5.1"
+# 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
+RESET_SCRIPT_VERSION="reset-2026-12-20-apps"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 die() { log "错误：$*"; exit 1; }

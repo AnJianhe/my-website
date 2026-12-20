@@ -56,7 +56,7 @@ HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
 # 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
-RESET_VERSION="reset-2026-12-13"
+RESET_VERSION="reset-2026-12-20-apps"
 EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
@@ -399,6 +399,8 @@ collect_candidates() {
 	# 只有显式加 --wipe-user-data（或 RESET_WIPE_USER_DATA=1）才纳入清理范围，
 	# 后台能看到这些路径出现在 items 里，知道这轮确实连文件一起清了。
 	if [ "${WIPE_USER_DATA:-0}" = "1" ]; then
+		# 应用目录作为单项删除；现有父目录解析及不跟随符号链接规则仍然生效。
+		add_candidate "$home/Applications"
 		add_candidate "$home/Documents"
 		add_candidate "$home/Downloads"
 		add_candidate "$home/Desktop"
