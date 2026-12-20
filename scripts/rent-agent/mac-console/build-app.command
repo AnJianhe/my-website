@@ -19,10 +19,11 @@ if [ -d "$OUT" ]; then
 	printf '目标已存在：%s（不会覆盖；请先自行移走旧 App）\n' "$OUT" >&2
 	exit 1
 fi
-if [ ! -f "$HERE/RentConsoleApp.swift" ] || [ ! -f "$HERE/Info.plist" ]; then
-	printf '%s\n' '缺少 RentConsoleApp.swift 或 Info.plist。' >&2
+if [ ! -f "$HERE/RentConsoleApp.swift" ] || [ ! -f "$HERE/ConsoleRuntime.swift" ] || [ ! -f "$HERE/ManagementViews.swift" ] || [ ! -f "$HERE/Info.plist" ]; then
+	printf '%s\n' '缺少 Swift 源文件（RentConsoleApp.swift / ConsoleRuntime.swift / ManagementViews.swift）或 Info.plist。' >&2
 	exit 1
 fi
+SWIFT_SOURCES=("$HERE"/*.swift)
 
 APP="$TMP/CATHE RENTAL.app"
 /bin/mkdir -p "$APP/Contents/MacOS"
@@ -37,7 +38,7 @@ case "$TARGET_ARCH" in
 esac
 swiftc -parse-as-library -swift-version 5 -O -target "${TARGET_ARCH}-apple-macos13.0" \
 	-framework SwiftUI -framework Foundation -framework AppKit \
-	"$HERE/RentConsoleApp.swift" -o "$APP/Contents/MacOS/RentConsole"
+	"${SWIFT_SOURCES[@]}" -o "$APP/Contents/MacOS/RentConsole"
 /usr/bin/codesign --force --sign - --timestamp=none "$APP"
 /usr/bin/codesign --verify --deep --strict "$APP"
 /bin/mv "$APP" "$OUT"

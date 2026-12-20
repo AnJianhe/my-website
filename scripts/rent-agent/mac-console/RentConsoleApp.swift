@@ -27,15 +27,6 @@ struct ReportRun: Sendable {
     let ran: Bool
 }
 
-struct CleanupOutcome: Sendable {
-    let exitCode: Int32
-    let timedOut: Bool
-    let helperMissing: Bool
-    let parsed: Bool
-    let passed: Bool
-    let count: Int
-}
-
 final class DataBox: @unchecked Sendable {
     var data = Data()
 }
@@ -103,96 +94,6 @@ enum ConsoleSupport {
         return ReportRun(status: process.terminationStatus, ran: true)
     }
 
-    /// Runs the packaged reset script. `apply == false` is a read-only dry-run.
-    /// Only exit status and counts are returned; printed paths are dropped immediately.
-    static func runCleanupHelper(apply: Bool) -> CleanupOutcome {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let script = home.appendingPathComponent(".rent-agent/reset-macos.sh")
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: script.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-            return CleanupOutcome(exitCode: 127, timedOut: false, helperMissing: true, parsed: false, passed: false, count: 0)
-        }
-        let arguments = apply ? ["--apply", "--wipe-user-data"] : ["--dry-run", "--wipe-user-data"]
-        let run = runProcessCollectingStdout(
-            executable: "/bin/bash",
-            arguments: [script.path] + arguments,
-            cwd: script.deletingLastPathComponent(),
-            timeout: apply ? 240 : 90,
-            environment: processEnvironment(home: home)
-        )
-        let summary = parseResetOutput(run.stdout)
-        return CleanupOutcome(
-            exitCode: run.exitCode,
-            timedOut: run.timedOut,
-            helperMissing: false,
-            parsed: summary != nil,
-            passed: summary?.passed ?? false,
-            count: summary?.count ?? 0
-        )
-    }
-
-    private struct ResetSummary: Decodable {
-        let passed: Bool
-        let items: [String]?
-    }
-
-    private static func parseResetOutput(_ data: Data) -> (passed: Bool, count: Int)? {
-        guard let text = String(data: data, encoding: .utf8) else { return nil }
-        for line in text.split(whereSeparator: \.isNewline).reversed() {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.hasPrefix("{"), trimmed.hasSuffix("}"), let lineData = trimmed.data(using: .utf8) else { continue }
-            if let summary = try? JSONDecoder().decode(ResetSummary.self, from: lineData) {
-                return (summary.passed, summary.items?.count ?? 0)
-            }
-        }
-        return nil
-    }
-
-    private static func runProcessCollectingStdout(
-        executable: String,
-        arguments: [String],
-        cwd: URL,
-        timeout: TimeInterval,
-        environment: [String: String]
-    ) -> (exitCode: Int32, timedOut: Bool, stdout: Data) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        process.arguments = arguments
-        process.currentDirectoryURL = cwd
-        process.environment = environment
-        process.standardInput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        let exitSemaphore = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in exitSemaphore.signal() }
-        do {
-            try process.run()
-        } catch {
-            return (126, false, Data())
-        }
-        let box = DataBox()
-        let readSemaphore = DispatchSemaphore(value: 0)
-        let handle = pipe.fileHandleForReading
-        DispatchQueue.global(qos: .utility).async {
-            box.data = handle.readDataToEndOfFile()
-            readSemaphore.signal()
-        }
-        let exited = exitSemaphore.wait(timeout: .now() + timeout) == .success
-        var timedOut = false
-        if !exited {
-            timedOut = true
-            process.terminate()
-            if exitSemaphore.wait(timeout: .now() + 5) == .timedOut {
-                kill(process.processIdentifier, SIGKILL)
-                _ = exitSemaphore.wait(timeout: .now() + 5)
-            }
-        }
-        _ = readSemaphore.wait(timeout: .now() + 10)
-        let stillRunning = process.isRunning
-        let status: Int32 = stillRunning ? -1 : process.terminationStatus
-        return (status, timedOut, box.data)
-    }
 }
 
 // MARK: - Worker payloads
@@ -238,11 +139,12 @@ struct RemoteAction: Codable, Identifiable, Equatable, Sendable {
     let confirmedAt: Double?
     let finishedAt: Double?
     let confirmHint: String?
+    let selection: [String]?
     let result: ActionResultPayload?
 }
 struct ActionsResponse: Codable { let ok: Bool; let serverTime: Double?; let actions: [RemoteAction] }
 struct ActionEnvelope: Codable { let ok: Bool; let action: RemoteAction?; let duplicate: Bool? }
-struct CreateActionBody: Encodable { let deviceId: String; let type: String }
+struct CreateActionBody: Encodable { let deviceId: String; let type: String; let selection: [String]? }
 struct ConfirmActionBody: Encodable { let deviceId: String; let actionId: String; let confirmation: String }
 struct CancelActionBody: Encodable { let deviceId: String; let actionId: String }
 struct ActionResultBody: Codable, Sendable, Equatable {
@@ -305,10 +207,41 @@ final class ConsoleModel: ObservableObject {
     @Published var actions: [RemoteAction] = []
     @Published var actionMessage: String?
     @Published var confirmPhraseDrafts: [String: String] = [:]
-    @Published var actionAwaitingLocalConfirm: RemoteAction?
+    @Published var localActionToConfirm: RemoteAction?
     @Published var isActing = false
     @Published var isRefreshingActions = false
     @Published var isExecutingLocalAction = false
+    // Tools / reconfigure / factory-reset management surface (unlocked admin only).
+    @Published var tools: [ManagedTool] = []
+    @Published var toolSelection: Set<String> = Set(ConsoleRuntime.toolIds)
+    @Published var toolsLoading = false
+    @Published var toolsMessage: String?
+    @Published var bundleDirDraft = ""
+    @Published var bundleDirSaved = ""
+    @Published var reconfigureDeviceId = ""
+    @Published var reconfigureToken = ""
+    @Published var reconfigurePassword = ""
+    @Published var reconfigureMessage: String?
+    @Published var isReconfiguring = false
+    @Published var showReconfigureConfirm = false
+    @Published var factoryPlanReady = false
+    @Published var factoryPlanId = ""
+    @Published var factoryCanApply = false
+    @Published var factoryPlanBlockers: [String] = []
+    @Published var factoryStages: [String: String] = [:]
+    @Published var factoryStageDetails: [String: String] = [:]
+    @Published var factoryMessage: String?
+    @Published var factoryPlanBusy = false
+    @Published var factoryAwaitingCredentials = false
+    @Published var factoryRunId = ""
+    @Published var factoryStateDir = ""
+    @Published var factoryCredentialStatusFile = ""
+    @Published var factoryCredentialActionId = ""
+    @Published var factoryCredentialDeviceId = ""
+    @Published var factoryCredentialToken = ""
+    @Published var factoryPassword = ""
+    @Published var factoryLocalPhrase = ""
+    @Published var isFactoryWorking = false
 
     private var token: String?
     private var sessionExpiresAt: Date?
@@ -319,19 +252,40 @@ final class ConsoleModel: ObservableObject {
     private var loginAttemptID: UUID?
     private var handledActionIDs: Set<String> = []
     private var pendingResultPosts: [ActionResultBody] = []
-    let config: LocalConfig
+    private var lastKnownDeviceId = ""
+    private(set) var config: LocalConfig
 
     init() {
-        self.config = ConsoleSupport.readConfig()
         let defaults = UserDefaults.standard
+        var loaded = ConsoleSupport.readConfig()
+        let savedLastDevice = defaults.string(forKey: "consoleLastDeviceId") ?? ""
+        if loaded.deviceId.isEmpty && !savedLastDevice.isEmpty {
+            // env 被从零清理删除后仍允许用上次设备编号重新解锁，以继续输入新凭据。
+            loaded.deviceId = savedLastDevice
+        }
+        self.config = loaded
+        self.lastKnownDeviceId = loaded.deviceId
+        if !loaded.deviceId.isEmpty { defaults.set(loaded.deviceId, forKey: "consoleLastDeviceId") }
+        self.reconfigureDeviceId = loaded.deviceId
+        self.bundleDirSaved = defaults.string(forKey: "consoleBundleDir") ?? ""
+        self.bundleDirDraft = self.bundleDirSaved
         let storedInterval = defaults.integer(forKey: "reportIntervalSeconds")
         if (60...3600).contains(storedInterval) { self.reportIntervalSeconds = storedInterval }
         if let data = defaults.data(forKey: "consolePendingActionResults"),
            let saved = try? JSONDecoder().decode([ActionResultBody].self, from: data) {
-            self.pendingResultPosts = saved.filter { $0.deviceId == self.config.deviceId }
+            self.pendingResultPosts = saved.filter { $0.deviceId == loaded.deviceId }
         }
         if let ids = defaults.stringArray(forKey: "consoleHandledActionIDs") {
             self.handledActionIDs = Set(ids.prefix(60))
+        }
+        if let data = defaults.data(forKey: "consoleFactoryPending"),
+           let pending = try? JSONDecoder().decode(FactoryPendingRun.self, from: data) {
+            self.factoryAwaitingCredentials = true
+            self.factoryRunId = pending.runId
+            self.factoryStateDir = pending.stateDir
+            self.factoryCredentialStatusFile = pending.credentialStatusFile
+            self.factoryCredentialActionId = pending.actionId
+            self.factoryStages = pending.stages
         }
     }
 
@@ -343,6 +297,42 @@ final class ConsoleModel: ObservableObject {
 
     var cleanupActionsAwaitingLocalConfirm: [RemoteAction] {
         actions.filter { $0.status == "queued" && $0.type == "cleanup_user_data" && !handledActionIDs.contains($0.id) }
+    }
+
+    var reinstallActionsAwaitingLocalConfirm: [RemoteAction] {
+        actions.filter { $0.status == "queued" && $0.type == "reinstall_tools" && !handledActionIDs.contains($0.id) }
+    }
+
+    var factoryActionsAwaitingLocalConfirm: [RemoteAction] {
+        actions.filter { $0.status == "queued" && $0.type == "factory_reset" && !handledActionIDs.contains($0.id) }
+    }
+
+    var factoryQueuedAction: RemoteAction? { factoryActionsAwaitingLocalConfirm.first }
+
+    var hasPendingFactoryAction: Bool {
+        actions.contains { $0.type == "factory_reset" && $0.status == "pending" }
+    }
+
+    var localConfirmTitle: String {
+        switch localActionToConfirm?.type ?? "" {
+        case "cleanup_user_data": return "确认执行完整清理？"
+        case "reinstall_tools": return "确认重装所选受管工具？"
+        case "factory_reset": return "确认执行「从零开始」完整重建？"
+        default: return "确认执行本机管理动作？"
+        }
+    }
+
+    var localConfirmMessage: String {
+        switch localActionToConfirm?.type ?? "" {
+        case "cleanup_user_data":
+            return "旧版常规交付前清理动作：新的完整清理助手与正式策略尚未接入，不会执行旧的 reset-macos.sh 白名单；请取消该动作。真正的完整清理/重建请使用“从零开始”。"
+        case "reinstall_tools":
+            return "将调用审计加固后的受管重装助手卸载并重装所选工具。它要求：root-owned 可信助手目录、root-owned 可信离线包、root-owned 管理员 helper（安装器内部仍各自弹 macOS 管理员授权），且只认 root-owned install record + 签名/Team ID。当前这些 root 组件尚未安装时会在执行前/由助手如实失败；不会假成功，也不会用租客可写脚本自提权。正在运行的工具会被中断。"
+        case "factory_reset":
+            return "将真正删除当前租客 HOME 中除运行助手、可信离线包、受保护状态与安装基线之外的全部用户数据——包括 Safari Cookies、DSH 用户文件/配置、浏览器登录态、Keychain 条目等；会卸载并重装受管 AI 工具、重建基线；UU 远程配置也会被删除，可能中断远程控制，建议现场执行。不会全盘抹除，不绕过 TCC；删不掉项会列为 blocker。完成后旧凭据删除，需输入新的设备编号/token 并验证。"
+        default:
+            return "该操作只在本机管理员再次确认后执行。"
+        }
     }
 
     var recentFinishedActions: [RemoteAction] {
@@ -498,12 +488,14 @@ final class ConsoleModel: ObservableObject {
             showingLogin = false
             lockNotice = nil
             loginAttemptID = nil
-            actionMessage = nil
-            confirmPhraseDrafts = [:]
+            lastKnownDeviceId = config.deviceId
+            UserDefaults.standard.set(config.deviceId, forKey: "consoleLastDeviceId")
+            resetManagementForSession()
             scheduleSessionExpiry()
             startActionPolling()
             _ = await loadOverview()
             await refreshActions()
+            Task { [weak self] in await self?.refreshTools() }
         } catch let error as APIError {
             guard loginAttemptID == attempt else { return }
             loginError = error.message
@@ -551,9 +543,35 @@ final class ConsoleModel: ObservableObject {
         unlocked = false
         overview = nil
         actions = []
-        actionAwaitingLocalConfirm = nil
+        localActionToConfirm = nil
         confirmPhraseDrafts = [:]
         actionMessage = nil
+        tools = []
+        toolsMessage = nil
+        bundleDirDraft = bundleDirSaved
+        reconfigureDeviceId = config.deviceId
+        reconfigureToken = ""
+        reconfigurePassword = ""
+        reconfigureMessage = nil
+        showReconfigureConfirm = false
+        toolsLoading = false
+        factoryPlanReady = false
+        factoryPlanId = ""
+        factoryCanApply = false
+        factoryPlanBlockers = []
+        factoryStages = [:]
+        factoryStageDetails = [:]
+        factoryMessage = nil
+        factoryPlanBusy = false
+        factoryAwaitingCredentials = false
+        factoryRunId = ""
+        factoryStateDir = ""
+        factoryCredentialStatusFile = ""
+        factoryCredentialActionId = ""
+        factoryCredentialDeviceId = ""
+        factoryCredentialToken = ""
+        factoryPassword = ""
+        factoryLocalPhrase = ""
         password = ""
         loginError = nil
         loginAttemptID = nil
@@ -632,20 +650,24 @@ final class ConsoleModel: ObservableObject {
 
     // MARK: Controlled action queue
 
-    func createAction(type: String) async {
+    func createAction(type: String, selection: [String]? = nil) async {
         guard unlocked, let token = self.token, !isActing else { return }
         guard !hasActiveAction(type) else { actionMessage = "已有同类待处理动作"; return }
         isActing = true
         defer { isActing = false }
         actionMessage = nil
         do {
-            let data = try JSONEncoder().encode(CreateActionBody(deviceId: config.deviceId, type: type))
+            let data = try JSONEncoder().encode(CreateActionBody(deviceId: config.deviceId, type: type, selection: selection))
             let response: ActionEnvelope = try await apiRequest("POST", path: "config/actions", token: token, body: data)
             guard unlocked, self.token == token else { return }
             guard response.ok else { actionMessage = "动作请求未被接受"; return }
             switch type {
             case "cleanup_user_data":
-                actionMessage = "已创建清理请求：需在下方输入服务端确认口令批准，批准后仍不会自动执行"
+                actionMessage = "已创建完整清理请求：需在下方输入服务端确认口令批准；批准后仍需本机二次确认才会执行"
+            case "reinstall_tools":
+                actionMessage = "已创建重装请求：需在下方输入服务端确认口令批准；批准后仍需本机确认，才会调用受管重装助手"
+            case "factory_reset":
+                actionMessage = "已创建从零重置请求：需在下方输入服务端确认口令批准；批准后仍需配置密码复核、本机确认词与警告框确认"
             default:
                 actionMessage = "已提交动作请求"
             }
@@ -671,9 +693,16 @@ final class ConsoleModel: ObservableObject {
             guard unlocked, self.token == token else { return }
             guard response.ok else { actionMessage = "批准失败，请稍后重试"; return }
             confirmPhraseDrafts[action.id] = nil
-            actionMessage = action.type == "cleanup_user_data"
-                ? "已批准清理请求，仍不会自动执行；请在下方再次确认本地执行"
-                : "已批准，等待本机处理"
+            switch action.type {
+            case "cleanup_user_data":
+                actionMessage = "已批准完整清理请求，仍不会自动执行；请在下方再次确认本地执行"
+            case "reinstall_tools":
+                actionMessage = "已批准重装请求，仍不会自动执行；请在下方再次确认本地执行"
+            case "factory_reset":
+                actionMessage = "已批准从零重置请求，仍不会自动执行；请在“从零开始”区域完成配置密码复核、本机确认词与警告框确认"
+            default:
+                actionMessage = "已批准，等待本机处理"
+            }
             await refreshActions()
         } catch let error as APIError {
             guard unlocked, self.token == token else { return }
@@ -765,28 +794,18 @@ final class ConsoleModel: ObservableObject {
                 guard let run = await performReport() else { continue }
                 let ok = run.status == 0
                 let code = ok ? "report_ok" : (run.status == 2 ? "report_auth_failed" : "report_failed")
-                await recordOutcome(action, status: ok ? "succeeded" : "failed", code: code, exitCode: Int(run.status), count: nil, using: token)
+                await recordOutcome(actionId: action.id, status: ok ? "succeeded" : "failed", code: code, exitCode: Int(run.status), count: nil, using: token)
                 actionMessage = ok ? "服务端请求的立即上报已完成" : "服务端请求的立即上报失败"
                 changed = true
             case "cleanup_preview":
-                let outcome = await Task.detached(priority: .utility) { ConsoleSupport.runCleanupHelper(apply: false) }.value
-                guard unlocked, self.token == token else { return changed }
-                let ok = !outcome.helperMissing && !outcome.timedOut && outcome.exitCode == 0 && outcome.parsed
-                let code: String
-                if outcome.helperMissing { code = "helper_missing" }
-                else if outcome.timedOut { code = "preview_timeout" }
-                else if ok { code = "preview_ok" }
-                else { code = "preview_failed" }
-                await recordOutcome(action, status: ok ? "succeeded" : "failed", code: code, exitCode: Int(outcome.exitCode), count: outcome.count, using: token)
-                if ok { actionMessage = "清理预览完成：计划处理 \(outcome.count) 项（只读，未删除任何文件）" }
-                else if outcome.helperMissing { actionMessage = "本机缺少 reset-macos.sh，未执行预览" }
-                else { actionMessage = "清理预览失败，未删除任何文件" }
+                // 常规交付前清理的新助手/正式策略尚未接入；不再用旧 reset-macos.sh 白名单冒充完整预览。
+                await recordOutcome(actionId: action.id, status: "failed", code: "cleanup_not_wired", exitCode: nil, count: nil, using: token)
+                actionMessage = "常规交付前清理尚未接入新的完整清理助手/正式策略；旧 reset-macos.sh 白名单不再由 GUI 调用，本次未执行任何删除。真正从零清理请使用下方“从零开始”（当前需 root 可信执行器）。"
                 changed = true
             case "reinstall_tools":
-                // 本地受管重装助手尚未接入：明确失败，不执行任何命令、不弹管理员授权。
-                await recordOutcome(action, status: "failed", code: "not_implemented", exitCode: nil, count: nil, using: token)
-                actionMessage = "重装工具尚未接入本地受管助手，未执行任何操作"
-                changed = true
+                continue // 敏感动作：必须由本机管理员在解锁界面再次确认后才执行
+            case "factory_reset":
+                continue // 敏感动作：必须由本机管理员再次确认后才执行
             case "cleanup_user_data":
                 continue
             default:
@@ -797,73 +816,617 @@ final class ConsoleModel: ObservableObject {
         return changed
     }
 
-    /// User clicked the alert's destructive confirmation for an already approved
-    /// cleanup action. Re-read the server first so a cancelled/expired action can
-    /// never run from a stale UI. If the state cannot be confirmed, do not run.
-    func confirmLocalCleanup() {
-        guard let action = actionAwaitingLocalConfirm else { return }
-        actionAwaitingLocalConfirm = nil
+    /// Called from the single generic warning alert. Only an explicit click in the
+    /// unlocked UI reaches this; each handler re-reads the server action first.
+    func confirmLocalAction() {
+        guard let action = localActionToConfirm else { return }
+        localActionToConfirm = nil
         guard unlocked, let token = self.token else {
-            actionMessage = "配置已锁定，未执行本地清理"
+            actionMessage = "配置已锁定，未执行本机管理动作"
             return
         }
-        guard action.type == "cleanup_user_data" else { return }
-        guard !isExecutingLocalAction, !handledActionIDs.contains(action.id) else { return }
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                let latest = try await self.fetchActions(token: token)
-                guard self.unlocked, self.token == token else { return }
-                self.actions = latest
-                guard latest.contains(where: { $0.id == action.id && $0.status == "queued" }),
-                      !self.handledActionIDs.contains(action.id) else {
-                    self.actionMessage = "动作已过期、已取消或已处理，未执行本地清理"
-                    return
-                }
-                await self.runLocalCleanup(action, token: token)
-            } catch let error as APIError {
-                if error.status == 401 {
-                    self.lock(reason: "配置会话已过期，未执行本地清理")
-                } else {
-                    self.actionMessage = "无法确认动作状态，未执行本地清理"
-                }
-            } catch {
-                self.actionMessage = "无法确认动作状态，未执行本地清理"
-            }
+        guard !isExecutingLocalAction, !isFactoryWorking, !handledActionIDs.contains(action.id) else { return }
+        switch action.type {
+        case "cleanup_user_data":
+            actionMessage = "常规交付前清理尚未接入新的完整清理助手/正式策略，未执行任何删除；请取消该旧动作。"
+        case "reinstall_tools":
+            Task { [weak self] in await self?.executeReinstallAction(action, token: token) }
+        case "factory_reset":
+            Task { [weak self] in await self?.runFactoryResetWorkflow(action, token: token) }
+        default:
+            break
         }
     }
 
-    private func runLocalCleanup(_ action: RemoteAction, token: String) async {
-        guard !isExecutingLocalAction, !handledActionIDs.contains(action.id) else { return }
-        isExecutingLocalAction = true
-        actionMessage = "正在执行本地清理…"
-        defer { isExecutingLocalAction = false }
-        let outcome = await Task.detached(priority: .utility) { ConsoleSupport.runCleanupHelper(apply: true) }.value
-        let ok = outcome.exitCode == 0 && !outcome.timedOut && outcome.parsed && outcome.passed
-        let code: String
-        if outcome.helperMissing { code = "helper_missing" }
-        else if outcome.timedOut { code = "cleanup_timeout" }
-        else if ok { code = "cleanup_ok" }
-        else { code = "cleanup_failed" }
-        await recordOutcome(action, status: ok ? "succeeded" : "failed", code: code, exitCode: Int(outcome.exitCode), count: outcome.count, using: token)
-        let finalMessage: String
-        if outcome.helperMissing { finalMessage = "本机缺少 reset-macos.sh，未执行清理" }
-        else if outcome.timedOut { finalMessage = "本地清理超时，结果未知；请人工核对，不要直接重复执行" }
-        else if ok { finalMessage = "本地清理完成：已处理 \(outcome.count) 项" }
-        else { finalMessage = "本地清理未完成或存在残留（\(code)），请人工核对" }
-        actionMessage = finalMessage
-        if unlocked, self.token == token { await refreshActions() }
+    /// Re-read server state right before a local side effect; a cancelled/expired
+    /// action, a changed session or a lost unlock must stop execution.
+    private func ensureActionStillQueued(_ action: RemoteAction, token: String) async -> Bool {
+        do {
+            let latest = try await fetchActions(token: token)
+            guard unlocked, self.token == token else { return false }
+            actions = latest
+            return latest.contains(where: { $0.id == action.id && $0.status == "queued" }) && !handledActionIDs.contains(action.id)
+        } catch let error as APIError {
+            if error.status == 401 { lock(reason: "配置会话已过期，请重新验证") }
+            return false
+        } catch {
+            return false
+        }
     }
 
-    private func recordOutcome(_ action: RemoteAction, status: String, code: String, exitCode: Int?, count: Int?, using token: String) async {
-        guard !handledActionIDs.contains(action.id) else { return }
-        handledActionIDs.insert(action.id)
+    private func reinstallDependencyText(_ code: String) -> String {
+        switch code {
+        case "python_missing": return "未找到受信任的 Python 3，未执行重装"
+        case "helper_missing": return "未找到 root-owned 可信受管重装助手（/Library/Application Support/RentAgent/assistant/factory-reinstall.py 等，尚未安装）；未执行重装"
+        case "helper_untrusted": return "只在 ~/.rent-agent 或非 root 目录找到重装助手；审计加固后的助手不再由租客可写脚本自提权，未执行重装。需要管理员安装 root-owned assistant。"
+        case "bundle_missing": return "未找到可信离线包（需要 root-owned 目录且含 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS；例如 /Library/Application Support/RentAgent/offline-bundle）"
+        case "untrusted_payload": return "离线包不是 root 拥有/不在 HOME 外/不可信（untrusted_payload）；未执行重装。需要管理员把可信离线包装到 root-owned 路径。"
+        case "trusted_admin_helper_required": return "重装需要 root-owned 管理员 helper（--admin-helper，例如 /Library/Application Support/RentAgent/bin/rent-admin-helper，可选 RENT_ADMIN_HELPER_SHA256 固定哈希）；当前尚未安装，未执行重装。"
+        case "admin_helper_untrusted": return "管理员 helper 不是 root 拥有/可被租客改写，未执行重装。"
+        case "selection_empty": return "未勾选任何工具，未执行重装"
+        case "launch_failed": return "无法启动受管重装助手，未执行重装"
+        default: return "重装未执行（\(code)）"
+        }
+    }
+
+    private func executeReinstallAction(_ action: RemoteAction, token: String) async {
+        guard !isExecutingLocalAction, !handledActionIDs.contains(action.id) else { return }
+        isExecutingLocalAction = true
+        actionMessage = "正在调用受管重装助手（可能弹出管理员授权、耗时较长）…"
+        toolsMessage = actionMessage
+        defer { isExecutingLocalAction = false }
+        guard await ensureActionStillQueued(action, token: token) else {
+            actionMessage = "动作已过期、已取消或无法确认，未执行重装"
+            return
+        }
+        let selection = action.selection ?? ConsoleRuntime.toolIds
+        let runId = UUID().uuidString.lowercased()
+        let bundle = bundleDirSaved
+        let outcome = await Task.detached(priority: .utility) { ConsoleRuntime.runReinstallTools(selection: selection, runId: runId, bundlePreferred: bundle) }.value
+        let ok = outcome.dependencyCode.isEmpty && !outcome.timedOut && outcome.exitCode == 0 && outcome.parsed && outcome.ok && outcome.status != "blocked" && outcome.status != "failed"
+        let code: String
+        if !outcome.dependencyCode.isEmpty { code = outcome.dependencyCode }
+        else if outcome.timedOut { code = "reinstall_timeout" }
+        else if ok { code = "reinstall_ok" }
+        else if outcome.status == "blocked" { code = "reinstall_blocked" }
+        else { code = "reinstall_failed" }
+        await recordOutcome(actionId: action.id, status: ok ? "succeeded" : "failed", code: code, exitCode: Int(outcome.exitCode), count: outcome.installedCount, using: token)
+        let message: String
+        if ok { message = "重装完成：已安装/恢复 \(outcome.installedCount) 个组件" }
+        else if !outcome.dependencyCode.isEmpty { message = reinstallDependencyText(outcome.dependencyCode) }
+        else if outcome.timedOut { message = "重装超时或被中断，结果未知；请刷新工具状态并人工核对" }
+        else if !outcome.message.isEmpty { message = "重装未完成：\(String(outcome.message.prefix(180)))" }
+        else { message = "重装未完成（\(code)）" }
+        actionMessage = message
+        toolsMessage = message
+        if unlocked, self.token == token { await refreshActions() }
+        await refreshTools()
+    }
+
+    private func recordOutcome(actionId: String, status: String, code: String, exitCode: Int?, count: Int?, using token: String) async {
+        guard !handledActionIDs.contains(actionId) else { return }
+        handledActionIDs.insert(actionId)
         if handledActionIDs.count > 60 {
             handledActionIDs = Set(Array(handledActionIDs).suffix(60))
         }
-        pendingResultPosts.append(ActionResultBody(deviceId: config.deviceId, actionId: action.id, status: status, code: code, exitCode: exitCode, count: count))
+        pendingResultPosts.append(ActionResultBody(deviceId: config.deviceId, actionId: actionId, status: status, code: code, exitCode: exitCode, count: count))
         persistActionState()
         await flushPendingReports(using: token)
+    }
+
+    // MARK: Unlock-scoped management state
+
+    private func resetManagementForSession() {
+        actionMessage = nil
+        confirmPhraseDrafts = [:]
+        localActionToConfirm = nil
+        tools = []
+        toolsMessage = nil
+        toolsLoading = false
+        bundleDirDraft = bundleDirSaved
+        reconfigureDeviceId = config.deviceId
+        reconfigureToken = ""
+        reconfigurePassword = ""
+        reconfigureMessage = nil
+        showReconfigureConfirm = false
+        factoryPassword = ""
+        factoryLocalPhrase = ""
+        factoryCredentialToken = ""
+        factoryCredentialDeviceId = ""
+        factoryMessage = nil
+        factoryPlanReady = false
+        factoryPlanId = ""
+        factoryCanApply = false
+        factoryPlanBlockers = []
+        factoryStages = [:]
+        factoryStageDetails = [:]
+        factoryPlanBusy = false
+        restoreFactoryPending()
+    }
+
+    private func restoreFactoryPending() {
+        if let data = UserDefaults.standard.data(forKey: "consoleFactoryPending"),
+           let pending = try? JSONDecoder().decode(FactoryPendingRun.self, from: data) {
+            factoryAwaitingCredentials = true
+            factoryRunId = pending.runId
+            factoryStateDir = pending.stateDir
+            factoryCredentialStatusFile = pending.credentialStatusFile
+            factoryCredentialActionId = pending.actionId
+            factoryStages = pending.stages
+            factoryStageDetails = [:]
+            factoryCredentialDeviceId = ""
+            factoryCredentialToken = ""
+            if factoryMessage == nil {
+                factoryMessage = "检测到上次未完成的从零重置：旧凭据已清除，请输入新的设备编号和 token 完成验证。"
+            }
+        } else {
+            factoryAwaitingCredentials = false
+            factoryRunId = ""
+            factoryStateDir = ""
+            factoryCredentialStatusFile = ""
+            factoryCredentialActionId = ""
+        }
+    }
+
+    private func persistFactoryPending(_ pending: FactoryPendingRun?) {
+        if let pending, let data = try? JSONEncoder().encode(pending) {
+            UserDefaults.standard.set(data, forKey: "consoleFactoryPending")
+        } else {
+            UserDefaults.standard.removeObject(forKey: "consoleFactoryPending")
+        }
+    }
+
+    private func reloadConfigFromEnv() {
+        let fresh = ConsoleSupport.readConfig()
+        if !fresh.deviceId.isEmpty {
+            config.deviceId = fresh.deviceId
+            lastKnownDeviceId = fresh.deviceId
+            UserDefaults.standard.set(fresh.deviceId, forKey: "consoleLastDeviceId")
+        }
+        if !fresh.apiBase.isEmpty { config.apiBase = fresh.apiBase }
+        reconfigureDeviceId = config.deviceId
+    }
+
+    private func reauthenticate(password: String) async throws {
+        let deviceId = config.deviceId
+        guard !deviceId.isEmpty else { throw APIError(status: 0, message: "缺少设备编号，无法二次验证配置密码") }
+        let requestBody = try JSONEncoder().encode(LoginBody(password: password, deviceId: deviceId))
+        let response: LoginResponse = try await apiRequest("POST", path: "config/session", body: requestBody)
+        guard response.ok, let received = response.token, response.deviceId == deviceId else {
+            throw APIError(status: 0, message: "登录响应无效")
+        }
+        let ttl: TimeInterval
+        if let expiresAt = response.expiresAt, let serverTime = response.serverTime {
+            let seconds = (expiresAt - serverTime) / 1000
+            guard seconds > 5, seconds <= 7200 else { throw APIError(status: 0, message: "登录响应无效") }
+            ttl = seconds
+        } else if let expiresAt = response.expiresAt {
+            let seconds = expiresAt / 1000 - Date().timeIntervalSince1970
+            guard seconds > 1, seconds <= 7200 else { throw APIError(status: 0, message: "登录响应无效") }
+            ttl = seconds
+        } else {
+            throw APIError(status: 0, message: "登录响应无效")
+        }
+        token = received
+        sessionExpiresAt = Date().addingTimeInterval(ttl)
+        scheduleSessionExpiry()
+    }
+
+    // MARK: Tools / offline bundle
+
+    func refreshTools() async {
+        guard !toolsLoading else { return }
+        toolsLoading = true
+        defer { toolsLoading = false }
+        let discovered = await Task.detached(priority: .utility) { ConsoleRuntime.probeTools() }.value
+        guard unlocked else { return }
+        tools = discovered
+        let valid = Set(ConsoleRuntime.toolIds)
+        toolSelection = toolSelection.intersection(valid)
+        if toolSelection.isEmpty { toolSelection = valid }
+    }
+
+    func saveBundleDirectory() {
+        let trimmed = bundleDirDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            UserDefaults.standard.removeObject(forKey: "consoleBundleDir")
+            bundleDirSaved = ""
+            bundleDirDraft = ""
+            if let auto = ConsoleRuntime.resolveBundleDir(preferred: "") {
+                bundleDirSaved = auto.path
+                bundleDirDraft = auto.path
+                toolsMessage = "已清除自定义目录，自动检测到可信离线包：\(auto.path)"
+            } else {
+                toolsMessage = "已清除自定义目录；未自动找到可信离线包（需要 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS）"
+            }
+            return
+        }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+        guard ConsoleRuntime.hasBundleMarkers(url) else {
+            toolsMessage = "该目录不是可信离线包：需要包含 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS"
+            return
+        }
+        UserDefaults.standard.set(url.path, forKey: "consoleBundleDir")
+        bundleDirSaved = url.path
+        bundleDirDraft = url.path
+        toolsMessage = "已保存可信离线包目录：\(url.path)"
+    }
+
+    func requestReinstallTools() {
+        guard unlocked, !isActing else { return }
+        guard !toolSelection.isEmpty else {
+            toolsMessage = "请先勾选要安装/重装的工具"
+            return
+        }
+        toolsMessage = nil
+        let selection = ConsoleRuntime.toolIds.filter { toolSelection.contains($0) }
+        Task { [weak self] in await self?.createAction(type: "reinstall_tools", selection: selection) }
+    }
+
+    func setToolSelected(_ id: String, selected: Bool) {
+        var next = toolSelection
+        if selected { next.insert(id) } else { next.remove(id) }
+        toolSelection = next
+    }
+
+    func requestFactoryReset() {
+        guard unlocked, !isActing else { return }
+        guard !hasActiveAction("factory_reset") else {
+            actionMessage = "已有待处理的从零重置请求"
+            return
+        }
+        Task { [weak self] in await self?.createAction(type: "factory_reset") }
+    }
+
+    func beginLocalConfirm(_ action: RemoteAction) {
+        guard unlocked, !isExecutingLocalAction, !isFactoryWorking else { return }
+        localActionToConfirm = action
+    }
+
+    // MARK: Reconfigure credentials (password re-verified by Worker; token only via stdin)
+
+    func prepareReconfigure() -> Bool {
+        guard unlocked, !isExecutingLocalAction, !isReconfiguring else { return false }
+        reconfigureMessage = nil
+        let deviceId = reconfigureDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard deviceId.range(of: "^[A-Za-z0-9_-]{6,64}$", options: .regularExpression) != nil else {
+            reconfigureMessage = "设备编号需为 6–64 位字母、数字、下划线或横线"
+            return false
+        }
+        guard reconfigureToken.range(of: "^[A-Fa-f0-9]{64}$", options: .regularExpression) != nil else {
+            reconfigureMessage = "设备 token 需为 64 位十六进制字符"
+            return false
+        }
+        guard !reconfigurePassword.isEmpty else {
+            reconfigureMessage = "请输入当前配置密码进行二次验证"
+            return false
+        }
+        reconfigureDeviceId = deviceId
+        showReconfigureConfirm = true
+        return true
+    }
+
+    func runReconfigure() async {
+        showReconfigureConfirm = false
+        guard unlocked, !isReconfiguring else { return }
+        let deviceId = reconfigureDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let newToken = reconfigureToken
+        let password = reconfigurePassword
+        reconfigurePassword = ""
+        reconfigureToken = ""
+        reconfigureMessage = nil
+        isReconfiguring = true
+        defer { isReconfiguring = false }
+        guard deviceId.range(of: "^[A-Za-z0-9_-]{6,64}$", options: .regularExpression) != nil else {
+            reconfigureMessage = "设备编号格式不合法，未写入任何配置"
+            return
+        }
+        guard newToken.range(of: "^[A-Fa-f0-9]{64}$", options: .regularExpression) != nil else {
+            reconfigureMessage = "设备 token 格式不合法，未写入任何配置"
+            return
+        }
+        guard !password.isEmpty else { reconfigureMessage = "缺少配置密码复核，未写入任何配置"; return }
+        do {
+            try await reauthenticate(password: password)
+        } catch let error as APIError {
+            reconfigureMessage = error.status == 401 ? "配置密码不正确，未修改本机凭据" : error.message
+            return
+        } catch {
+            reconfigureMessage = "无法连接配置服务，未修改本机凭据"
+            return
+        }
+        reconfigureMessage = "正在通过本机凭据助手写入并验证上报（token 只经 stdin）…"
+        let run = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runCredentials(deviceId: deviceId, token: newToken, runId: nil, discardOld: false, statusFile: nil)
+        }.value
+        let ok = run.dependencyCode.isEmpty && run.exitCode == 0 && run.parsed && run.ok && run.configured && run.verified && run.tokenAccepted
+        if ok {
+            let oldDevice = config.deviceId
+            reloadConfigFromEnv()
+            reconfigureMessage = "凭据已原子写入 ~/.rent-agent/rent-agent.env 并验证上报成功（设备编号 \(run.deviceId.isEmpty ? deviceId : run.deviceId)）"
+            if config.deviceId != oldDevice {
+                let notice = reconfigureMessage ?? "凭据已更新"
+                lock(reason: notice + "；设备编号已变化，请用新设备重新验证配置密码")
+                return
+            }
+            _ = await loadOverview()
+            await refreshActions()
+        } else {
+            reloadConfigFromEnv()
+            reconfigureMessage = credentialsFailureText(run, discardOld: false)
+        }
+    }
+
+    private func credentialsFailureText(_ run: CredentialsRun, discardOld: Bool) -> String {
+        if !run.dependencyCode.isEmpty {
+            switch run.dependencyCode {
+            case "python_missing": return "凭据助手缺少 python3，未写入凭据"
+            case "helper_missing": return "凭据助手尚未安装（可信助手目录未装，且 ~/.rent-agent/factory-credentials.py 不存在），未写入凭据"
+            case "launch_failed": return "无法启动凭据助手，未写入凭据"
+            default: return "凭据未写入（\(run.dependencyCode)）"
+            }
+        }
+        let reason = run.reason.isEmpty ? run.stage : run.reason
+        switch reason {
+        case "token_rejected":
+            return discardOld ? "服务器拒绝了新设备 token；旧凭据已清除，新 env 已删除，请核对后台设备编号/token 后重试" : "服务器拒绝了新设备 token，已回滚到旧配置"
+        case "report_timeout": return "使用新凭据验证上报超时；助手已尝试回滚/清理，请核对当前状态"
+        case "busy": return "另一个凭据写入正在进行，本次未修改配置"
+        case "interrupted": return "凭据写入被中断，助手已尝试回滚/清理；请核对当前状态"
+        case "invalid_device_id": return "设备编号格式不合法，未写入"
+        case "invalid_device_token": return "设备 token 格式不合法，未写入"
+        case "script_missing": return "~/.rent-agent/rent-agent.sh 缺失，未写入凭据"
+        case "timeout": return "凭据助手超时，未确认写入结果；请核对当前状态"
+        default:
+            if run.stage == "rolled_back" { return "凭据写入或上报失败（\(reason)），已回滚到旧配置" }
+            return "凭据未写入或验证失败（\(run.stage)/\(reason)）"
+        }
+    }
+
+    // MARK: From-zero reset (factory-reset.py orchestrator + credentials wizard)
+
+    private func factoryDependencyText(_ code: String) -> String {
+        switch code {
+        case "python_missing": return "未找到受信任的 Python 3，无法运行从零助手"
+        case "helper_missing": return "未找到可信的从零助手（应在 /Library/Application Support/RentAgent/assistant 等 root-owned 目录；~/.rent-agent 副本不被信任），未执行任何清理"
+        case "bundle_missing": return "未找到可信离线包（需要 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS）；可在工具管理中填写离线包目录"
+        case "launch_failed": return "无法启动从零助手，未执行任何清理"
+        case "root_executor_required": return "从零重置需要管理员安装的 root 可信执行器（root 拥有代码/策略/状态 + 认证 IPC）；当前尚未安装。GUI 以租客身份运行且不会自提权，未执行任何清理、也未运行从零助手。"
+        case "helper_untrusted": return "从零助手只在租客可写目录（如 ~/.rent-agent）或非 root 拥有目录找到，不能作为可信执行器；未执行任何清理。需要管理员安装 root-owned assistant 与 root executor。"
+        case "trusted_python_missing": return "未找到 root 拥有且不可被租客改写的 Python 3（例如 /usr/bin/python3），无法启动可信从零助手；未执行任何清理。"
+        default: return "从零流程依赖缺失（\(code)），未执行任何清理"
+        }
+    }
+
+    private func applyFactoryPlanResult(_ run: FactoryRun) {
+        factoryPlanReady = run.dependencyCode.isEmpty && run.parsed
+        factoryPlanId = run.planId
+        factoryCanApply = run.canApply
+        factoryStages = run.stages
+        factoryStageDetails = run.stageDetails
+        var blockers = run.blockers
+        if !run.dependencyCode.isEmpty {
+            blockers = [factoryDependencyText(run.dependencyCode)]
+        } else if !run.parsed {
+            blockers = [run.timedOut ? "检测超时" : "检测助手返回不可解析结果"]
+        } else if !run.canApply && blockers.isEmpty {
+            blockers = ["检测未通过：存在未列明的阻塞项"]
+        }
+        factoryPlanBlockers = blockers
+    }
+
+    func runFactoryPlanOnly() {
+        guard unlocked, !factoryPlanBusy, !isFactoryWorking else { return }
+        factoryPlanBusy = true
+        factoryMessage = "正在只读检测并生成计划（不改动任何文件）…"
+        let bundle = bundleDirSaved
+        Task { [weak self] in
+            guard let self else { return }
+            let run = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryPlan(bundlePreferred: bundle) }.value
+            self.applyFactoryPlanResult(run)
+            if !run.dependencyCode.isEmpty {
+                self.factoryMessage = self.factoryDependencyText(run.dependencyCode)
+            } else if !run.parsed {
+                self.factoryMessage = run.timedOut ? "从零检测超时，未执行任何清理" : "从零检测返回不可解析结果，未执行任何清理"
+            } else if run.canApply {
+                self.factoryMessage = "检测完成：计划可执行。仍需服务端批准、配置密码复核、本机确认词与警告框确认，才会真正清理。"
+            } else {
+                self.factoryMessage = "检测完成：存在 \(self.factoryPlanBlockers.count) 个阻塞项，不能执行；未删除任何文件。"
+            }
+            self.factoryPlanBusy = false
+        }
+    }
+
+    private func runFactoryResetWorkflow(_ action: RemoteAction, token: String) async {
+        guard !isFactoryWorking, !handledActionIDs.contains(action.id) else { return }
+        let password = factoryPassword
+        let phrase = factoryLocalPhrase
+        factoryPassword = ""
+        factoryLocalPhrase = ""
+        guard phrase == ConsoleRuntime.factoryPhrase else {
+            factoryMessage = "请输入本机确认词「\(ConsoleRuntime.factoryPhrase)」后再执行"
+            return
+        }
+        guard !password.isEmpty else {
+            factoryMessage = "请输入当前配置密码进行二次验证"
+            return
+        }
+        isFactoryWorking = true
+        factoryMessage = "正在重新验证配置密码（服务端）…"
+        defer { isFactoryWorking = false }
+        do {
+            try await reauthenticate(password: password)
+        } catch let error as APIError {
+            factoryMessage = error.status == 401 ? "配置密码不正确，未执行任何清理" : "配置密码验证失败：\(error.message)；未执行任何清理"
+            return
+        } catch {
+            factoryMessage = "无法连接配置服务，未执行任何清理"
+            return
+        }
+        let liveToken = self.token ?? token
+        guard await ensureActionStillQueued(action, token: liveToken) else {
+            factoryMessage = "动作已过期、已取消或无法确认，未执行从零重置"
+            return
+        }
+        let bundle = bundleDirSaved
+        factoryMessage = "① 正在只读检测并生成计划…"
+        let plan = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryPlan(bundlePreferred: bundle) }.value
+        applyFactoryPlanResult(plan)
+        if !plan.dependencyCode.isEmpty {
+            factoryMessage = factoryDependencyText(plan.dependencyCode)
+            await recordOutcome(actionId: action.id, status: "failed", code: plan.dependencyCode, exitCode: Int(plan.exitCode), count: nil, using: liveToken)
+            if unlocked, self.token == liveToken { await refreshActions() }
+            return
+        }
+        guard plan.parsed else {
+            let code = plan.timedOut ? "plan_timeout" : "plan_failed"
+            factoryMessage = plan.timedOut ? "从零检测超时，未执行任何清理" : "从零检测返回不可解析结果，未执行任何清理"
+            await recordOutcome(actionId: action.id, status: "failed", code: code, exitCode: Int(plan.exitCode), count: nil, using: liveToken)
+            if unlocked, self.token == liveToken { await refreshActions() }
+            return
+        }
+        guard plan.ok, plan.canApply, !plan.planId.isEmpty else {
+            let reason = factoryPlanBlockers.prefix(3).joined(separator: "；")
+            factoryMessage = "检测未通过，未执行任何清理：\(reason.isEmpty ? "canApply=false" : reason)"
+            await recordOutcome(actionId: action.id, status: "failed", code: "plan_blocked", exitCode: Int(plan.exitCode), count: nil, using: liveToken)
+            if unlocked, self.token == liveToken { await refreshActions() }
+            return
+        }
+        factoryMessage = "②③④ 正在执行从零重置：清理 → 卸载/重装 → 验证 → 重建基线（可能需要较长时间，请勿关闭窗口；如会话过期将自动锁定并需要重新验证）…"
+        let applied = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryApply(planId: plan.planId, bundlePreferred: bundle) }.value
+        factoryStages = applied.stages
+        factoryStageDetails = applied.stageDetails
+        if applied.parsed && applied.awaitingConfiguration && !applied.runId.isEmpty {
+            let stateDir = applied.stateDir.isEmpty ? ConsoleRuntime.makeContext(preferredBundle: bundle).stateDir.path : applied.stateDir
+            let statusFile = applied.credentialStatusFile.isEmpty ? stateDir + "/credentials-status.json" : applied.credentialStatusFile
+            let pending = FactoryPendingRun(runId: applied.runId, stateDir: stateDir, credentialStatusFile: statusFile, actionId: action.id, stages: applied.stages)
+            persistFactoryPending(pending)
+            factoryRunId = pending.runId
+            factoryStateDir = pending.stateDir
+            factoryCredentialStatusFile = pending.credentialStatusFile
+            factoryCredentialActionId = pending.actionId
+            factoryCredentialDeviceId = ""
+            factoryCredentialToken = ""
+            factoryAwaitingCredentials = true
+            factoryMessage = "自动阶段完成，旧凭据已清除。请重新输入新的设备编号和 token；写入并验证通过后才算完成。"
+            return
+        }
+        let failCode: String
+        if !applied.dependencyCode.isEmpty { failCode = applied.dependencyCode }
+        else if applied.timedOut { failCode = "factory_timeout" }
+        else { failCode = "factory_apply_failed" }
+        await recordOutcome(actionId: action.id, status: "failed", code: failCode, exitCode: Int(applied.exitCode), count: nil, using: liveToken)
+        let reason = applied.blockers.prefix(3).joined(separator: "；")
+        factoryMessage = "从零重置未完成（\(failCode)）\(reason.isEmpty ? "" : "：\(reason)")。请按阻塞项处理后重新发起；未把未完成阶段当作成功。"
+        if unlocked, self.token == liveToken { await refreshActions() }
+    }
+
+    func submitFactoryCredentials() {
+        guard unlocked, let token = self.token, !isFactoryWorking, factoryAwaitingCredentials else { return }
+        guard !isExecutingLocalAction else { return }
+        let deviceId = factoryCredentialDeviceId.trimmingCharacters(in: .whitespacesAndNewlines)
+        let deviceToken = factoryCredentialToken
+        factoryCredentialToken = ""
+        let runId = factoryRunId
+        let stateDir = factoryStateDir
+        let statusFile = factoryCredentialStatusFile
+        let actionId = factoryCredentialActionId
+        guard runId.range(of: "^[A-Za-z0-9_.-]{4,160}$", options: .regularExpression) != nil else {
+            factoryMessage = "缺少有效的重置运行编号，无法继续"
+            return
+        }
+        guard deviceId.range(of: "^[A-Za-z0-9_-]{6,64}$", options: .regularExpression) != nil else {
+            factoryMessage = "设备编号需为 6–64 位字母、数字、下划线或横线"
+            return
+        }
+        guard deviceToken.range(of: "^[A-Fa-f0-9]{64}$", options: .regularExpression) != nil else {
+            factoryMessage = "设备 token 需为 64 位十六进制字符"
+            return
+        }
+        guard !stateDir.isEmpty, !statusFile.isEmpty else {
+            factoryMessage = "缺少凭据状态文件路径，无法继续"
+            return
+        }
+        isFactoryWorking = true
+        factoryMessage = "正在写入新凭据并验证上报（token 只经 stdin 传给本机助手）…"
+        Task { [weak self] in
+            guard let self else { return }
+            let run = await Task.detached(priority: .utility) {
+                ConsoleRuntime.runCredentials(deviceId: deviceId, token: deviceToken, runId: runId, discardOld: true, statusFile: statusFile)
+            }.value
+            let ok = run.dependencyCode.isEmpty && run.exitCode == 0 && run.parsed && run.ok && run.configured && run.verified && run.tokenAccepted
+            if !ok {
+                self.factoryMessage = self.credentialsFailureText(run, discardOld: true)
+                self.isFactoryWorking = false
+                return
+            }
+            await self.finalizeFactoryRun(runId: runId, stateDir: stateDir, statusFile: statusFile, actionId: actionId, token: token)
+        }
+    }
+
+    func retryFactoryFinalize() {
+        guard unlocked, let token = self.token, !isFactoryWorking, factoryAwaitingCredentials,
+              !factoryRunId.isEmpty, !factoryStateDir.isEmpty, !factoryCredentialStatusFile.isEmpty else { return }
+        isFactoryWorking = true
+        let runId = factoryRunId
+        let stateDir = factoryStateDir
+        let statusFile = factoryCredentialStatusFile
+        let actionId = factoryCredentialActionId
+        Task { [weak self] in
+            guard let self else { return }
+            await self.finalizeFactoryRun(runId: runId, stateDir: stateDir, statusFile: statusFile, actionId: actionId, token: token)
+        }
+    }
+
+    private func finalizeFactoryRun(runId: String, stateDir: String, statusFile: String, actionId: String, token: String) async {
+        defer { isFactoryWorking = false }
+        factoryMessage = "凭据已接受，正在执行最终验证（finalize）…"
+        let run = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runFactoryFinalize(runId: runId, stateDir: stateDir, credentialStatus: statusFile)
+        }.value
+        factoryStages = run.stages
+        factoryStageDetails = run.stageDetails
+        let ok = run.parsed && run.passed && !run.timedOut
+        if ok {
+            // 先在旧会话/旧设备编号下把成功结果上报（若会话已过期会进入待重试；换设备后不匹配的旧结果会被丢弃）。
+            if !actionId.isEmpty {
+                await recordOutcome(actionId: actionId, status: "succeeded", code: "factory_reset_ok", exitCode: Int(run.exitCode), count: nil, using: token)
+            }
+            persistFactoryPending(nil)
+            let oldDevice = config.deviceId
+            reloadConfigFromEnv()
+            factoryAwaitingCredentials = false
+            factoryRunId = ""
+            factoryStateDir = ""
+            factoryCredentialStatusFile = ""
+            factoryCredentialActionId = ""
+            factoryCredentialDeviceId = ""
+            factoryCredentialToken = ""
+            factoryPassword = ""
+            factoryLocalPhrase = ""
+            factoryPlanReady = false
+            factoryCanApply = false
+            factoryMessage = "从零重建完成：清理、重装、基线与新凭据验证均已通过。"
+            if unlocked, self.token == token {
+                if config.deviceId != oldDevice {
+                    let done = factoryMessage ?? "从零重建完成"
+                    lock(reason: done + "；设备编号已更新，请用新设备重新验证配置密码。")
+                    return
+                }
+                _ = await loadOverview()
+                await refreshActions()
+                Task { [weak self] in await self?.refreshTools() }
+            }
+            return
+        }
+        let code = !run.dependencyCode.isEmpty ? run.dependencyCode : (run.timedOut ? "finalize_timeout" : "factory_finalize_failed")
+        let reason = run.blockers.prefix(3).joined(separator: "；")
+        factoryMessage = "最终验证未通过（\(code)）\(reason.isEmpty ? "" : "：\(reason)")。新凭据可能已写入但未确认上报；请核对后点“重试最终验证”，或重新发起。"
+        if !actionId.isEmpty {
+            await recordOutcome(actionId: actionId, status: "failed", code: code, exitCode: Int(run.exitCode), count: nil, using: token)
+        }
+        if unlocked, self.token == token { await refreshActions() }
     }
 
     private func persistActionState() {
@@ -880,7 +1443,11 @@ final class ConsoleModel: ObservableObject {
         guard let token = explicitToken ?? self.token else { return }
         if explicitToken == nil && !unlocked { return }
         guard !pendingResultPosts.isEmpty else { return }
-        let snapshot = pendingResultPosts
+        var snapshot = pendingResultPosts
+        if explicitToken == nil {
+            // 已完成从零重置并换了设备编号时，旧设备的未送达结果不能再用新会话重试，避免 401 锁定循环。
+            snapshot = snapshot.filter { $0.deviceId == config.deviceId }
+        }
         pendingResultPosts = []
         var retry: [ActionResultBody] = []
         for (index, report) in snapshot.enumerated() {
@@ -912,9 +1479,10 @@ enum ActionText {
     static func label(_ type: String) -> String {
         switch type {
         case "refresh_report": return "立即上报"
-        case "cleanup_preview": return "清理预览（只读）"
-        case "cleanup_user_data": return "清理用户级数据"
-        case "reinstall_tools": return "重装工具"
+        case "cleanup_preview": return "旧版清理预览（未接入）"
+        case "cleanup_user_data": return "旧版常规清理（未接入）"
+        case "reinstall_tools": return "重装所选受管工具"
+        case "factory_reset": return "从零开始（完整重建）"
         default: return "未识别动作"
         }
     }
@@ -928,18 +1496,33 @@ enum ActionText {
         case "expired": return "已过期"
         case "succeeded":
             if code == "preview_ok", let count = action.result?.count { return "预览完成：计划 \(count) 项（未删除）" }
-            if code == "cleanup_ok", let count = action.result?.count { return "清理完成：处理 \(count) 项" }
+            if code == "cleanup_ok", let count = action.result?.count { return "完整清理完成：删除 \(count) 项" }
+            if code == "reinstall_ok", let count = action.result?.count { return "重装完成：\(count) 个组件" }
+            if code == "factory_reset_ok" { return "从零重建完成并验证通过" }
             if code == "report_ok" { return "上报成功" }
             return "已完成"
         case "failed":
             switch code {
-            case "not_implemented": return "未执行：本机尚未接入受管重装助手"
+            case "not_implemented": return "未执行（旧版占位结果）"
             case "helper_missing": return "未执行：缺少本地脚本"
-            case "cleanup_timeout", "preview_timeout": return "超时，结果未知"
+            case "helper_untrusted": return "未执行：缺少 root-owned 可信助手"
+            case "trusted_admin_helper_required": return "未执行：缺少 root-owned 管理员 helper"
+            case "untrusted_payload": return "未执行：离线包不可信（须 root-owned）"
+            case "bundle_missing": return "未执行：未找到可信离线包"
+            case "python_missing": return "未执行：缺少 python3"
+            case "cleanup_store_missing": return "未执行：缺少 root 拥有的清理策略/基线存储"
+            case "cleanup_not_wired": return "未执行：常规清理新助手/正式策略尚未接入"
+            case "cleanup_timeout", "preview_timeout", "reinstall_timeout", "factory_timeout", "plan_timeout", "finalize_timeout": return "超时，结果未知"
             case "report_auth_failed": return "上报失败：设备认证异常"
             case "report_failed": return "上报失败"
-            case "cleanup_failed": return "清理未完成或有残留，请人工核对"
+            case "cleanup_failed", "cleanup_incomplete": return "完整清理未完成或有待人工/残留项，请人工核对"
             case "preview_failed": return "预览失败（未删除）"
+            case "reinstall_blocked": return "重装被阻塞（见本机提示）"
+            case "reinstall_failed": return "重装未完成，请人工核对"
+            case "plan_blocked": return "从零检测未通过，未执行清理"
+            case "plan_failed": return "从零检测失败，未执行清理"
+            case "factory_apply_failed": return "从零重置未完成，请人工核对"
+            case "factory_finalize_failed": return "从零最终验证未通过"
             default: return "失败"
             }
         default: return action.status
@@ -994,7 +1577,7 @@ struct RootView: View {
                     }
                     .padding(28)
                 }
-                .frame(width: 640, height: 720)
+                .frame(width: 720, height: 800)
             } else {
                 VStack(alignment: .leading, spacing: 18) {
                     header
@@ -1012,18 +1595,18 @@ struct RootView: View {
         .sheet(isPresented: $model.showingLogin) {
             LoginSheet(model: model)
         }
-        .alert("确认清理用户级数据？", isPresented: localConfirmBinding) {
-            Button("取消", role: .cancel) { model.actionAwaitingLocalConfirm = nil }
-            Button("确认清理（不可撤销）", role: .destructive) { model.confirmLocalCleanup() }
+        .alert(model.localConfirmTitle, isPresented: localConfirmBinding) {
+            Button("取消", role: .cancel) { model.localActionToConfirm = nil }
+            Button("确认执行（不可撤销）", role: .destructive) { model.confirmLocalAction() }
         } message: {
-            Text("将运行本机 reset-macos.sh --apply --wipe-user-data，删除当前租客账户的文稿、下载、桌面、影片、音乐、图片以及登录态等用户级数据。不会抹除整盘，也不会关闭正在运行的应用；请仅在已退租、下一次交付前执行。")
+            Text(model.localConfirmMessage)
         }
     }
 
     private var localConfirmBinding: Binding<Bool> {
         Binding(
-            get: { model.actionAwaitingLocalConfirm != nil },
-            set: { if !$0 { model.actionAwaitingLocalConfirm = nil } }
+            get: { model.localActionToConfirm != nil },
+            set: { if !$0 { model.localActionToConfirm = nil } }
         )
     }
 
@@ -1127,14 +1710,14 @@ struct UnlockedPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("已解锁 · 运维配置").font(.headline)
+                Text("已解锁 · 完整运维配置").font(.headline)
                 Spacer()
                 Button("锁定并清除会话") { model.lock() }.buttonStyle(.link)
             }
             if let info = model.overview {
                 Text("代理版本 \(info.device.agentVersion ?? "未知") · 最近服务端心跳 \(ConsoleFormat.heartbeat(info.device.heartbeatAt))")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("设备在租：\(info.device.hasActiveOrder == true ? "是" : "否") · 换码待办：\(info.device.rotatePending == true ? "有" : "无")")
+                Text("设备在租：\(info.device.hasActiveOrder == true ? "是" : "否") · 换码待办：\(info.device.rotatePending == true ? "有" : "无")（换码仍由后台到期/退租流程触发，这里不重复执行危险动作）")
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 ProgressView().controlSize(.small)
@@ -1155,133 +1738,13 @@ struct UnlockedPanel: View {
                 Button("保存配置") { Task { await model.saveSettings() } }.disabled(model.isSaving)
             }
             Divider()
-            actionSection
+            ActionQueuePanel(model: model)
+            Divider()
+            ToolsPanel(model: model)
+            Divider()
+            ReconfigurePanel(model: model)
+            Divider()
+            FactoryResetPanel(model: model)
         }
-    }
-
-    private var actionSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("受控动作").font(.subheadline.weight(.semibold))
-            Text("动作由服务端记录；清理与重装不会自动执行，必须在本机再次确认。清理仅作用于当前租客账户的用户级数据，不是整盘抹除。")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) {
-                Button("请求立即上报") { Task { await model.createAction(type: "refresh_report") } }
-                    .disabled(model.isActing || model.hasActiveAction("refresh_report"))
-                Button("清理预览（只读）") { Task { await model.createAction(type: "cleanup_preview") } }
-                    .disabled(model.isActing || model.hasActiveAction("cleanup_preview"))
-                Button("请求清理用户数据…") { Task { await model.createAction(type: "cleanup_user_data") } }
-                    .disabled(model.isActing || model.hasActiveAction("cleanup_user_data"))
-                Spacer()
-                Text("重装工具：尚未接入").font(.caption).foregroundStyle(.secondary)
-            }
-            if let message = model.actionMessage {
-                Text(message).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            }
-            pendingConfirmationSection
-            localCleanupSection
-            recentSection
-        }
-    }
-
-    @ViewBuilder
-    private var pendingConfirmationSection: some View {
-        let pending = model.pendingConfirmationActions
-        if !pending.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("等待服务端确认口令").font(.subheadline.weight(.semibold))
-                ForEach(pending) { action in
-                    PendingActionRow(model: model, action: action)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var localCleanupSection: some View {
-        let waiting = model.cleanupActionsAwaitingLocalConfirm
-        if !waiting.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("等待本机确认（不会自动执行）").font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
-                ForEach(waiting) { action in
-                    LocalCleanupRow(model: model, action: action)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var recentSection: some View {
-        let recent = model.recentFinishedActions
-        if !recent.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("最近动作").font(.subheadline.weight(.semibold))
-                ForEach(recent) { action in
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(ActionText.label(action.type)).font(.caption)
-                        Spacer()
-                        Text(ActionText.resultText(action)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@MainActor
-private struct PendingActionRow: View {
-    @ObservedObject var model: ConsoleModel
-    let action: RemoteAction
-
-    private var hint: String { action.confirmHint ?? "" }
-    private var draft: String { model.confirmPhraseDrafts[action.id] ?? "" }
-    private var phraseBinding: Binding<String> {
-        Binding(
-            get: { model.confirmPhraseDrafts[action.id] ?? "" },
-            set: { model.confirmPhraseDrafts[action.id] = $0 }
-        )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("\(ActionText.label(action.type))：请输入 \(hint) 后批准").font(.caption)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                TextField("确认口令", text: phraseBinding)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(model.isActing)
-                Button("批准") { Task { await model.confirmAction(action) } }
-                    .disabled(model.isActing || hint.isEmpty || draft != hint)
-                Button("取消") { Task { await model.cancelAction(action) } }
-                    .disabled(model.isActing)
-            }
-        }
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .cornerRadius(8)
-    }
-}
-
-@MainActor
-private struct LocalCleanupRow: View {
-    @ObservedObject var model: ConsoleModel
-    let action: RemoteAction
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("清理用户级数据已获服务端批准。点击下方按钮后还会弹出二次确认；确认后才会在本机运行 reset-macos.sh --apply --wipe-user-data。")
-                .font(.caption).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("执行本地清理…") { model.actionAwaitingLocalConfirm = action }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.red)
-                    .disabled(model.isExecutingLocalAction || model.isRefreshingActions)
-                Button("取消该动作") { Task { await model.cancelAction(action) } }
-                    .disabled(model.isActing || model.isExecutingLocalAction)
-                if model.isExecutingLocalAction { ProgressView().controlSize(.small) }
-            }
-        }
-        .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .cornerRadius(8)
     }
 }

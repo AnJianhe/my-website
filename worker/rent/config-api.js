@@ -5,8 +5,9 @@
  * - 与设备 token、管理员 ADMIN_TOKEN 完全分离。环境未配置密码哈希/会话密钥时
  *   fail closed；密码只通过 HTTPS 请求体传入并立即哈希，不写入 KV、日志或 URL。
  * - 只返回白名单状态与受控动作，不返回设备 token hash、指标原文、订单联系人。
- * - 动作队列使用固定 allowlist。破坏性动作（cleanup_user_data / reinstall_tools）
- *   必须由 GUI 在设备本地再次显式确认后才可能执行，服务端不会直接执行任何动作。
+ * - 动作队列使用固定 allowlist。破坏性动作（cleanup_user_data / reinstall_tools /
+ *   factory_reset）必须由 GUI 在设备本地再次显式确认后才可能执行，服务端不会直接
+ *   执行任何动作。reinstall_tools 可带 selection（dsh/codex/claude/antigravity）。
  * - KV 是最终一致存储：失败限速、revision 并发、动作取消与执行结果之间都不是严格
  *   事务（详见 docs/rent-console-auth.md）。这里只用于低并发单设备管理，不宣称强一致。
  */
@@ -32,8 +33,12 @@ const ACTION_TYPES = Object.freeze({
 	refresh_report: Object.freeze({ sensitive: false, confirm: null, ttlMs: 5 * 60 * 1000 }),
 	cleanup_preview: Object.freeze({ sensitive: false, confirm: null, ttlMs: 5 * 60 * 1000 }),
 	cleanup_user_data: Object.freeze({ sensitive: true, confirm: "CLEANUP_USER_DATA", ttlMs: 10 * 60 * 1000 }),
-	reinstall_tools: Object.freeze({ sensitive: true, confirm: "REINSTALL_TOOLS", ttlMs: 10 * 60 * 1000 }),
+	// 离线重装可能持续数十分钟；TTL 必须长于真实执行时间，否则轮询会把进行中的动作标成过期。
+	reinstall_tools: Object.freeze({ sensitive: true, confirm: "REINSTALL_TOOLS", ttlMs: 60 * 60 * 1000 }),
+	// 从零重置含完整清理、离线重装、重建基线与凭据验证；更长 TTL 避免执行中途被过期。
+	factory_reset: Object.freeze({ sensitive: true, confirm: "FACTORY_RESET_FROM_ZERO", ttlMs: 90 * 60 * 1000 }),
 });
+const REINSTALL_SELECTION = Object.freeze(["dsh", "codex", "claude", "antigravity"]);
 const ACTION_STATUSES = new Set(["pending", "queued", "succeeded", "failed", "cancelled", "expired"]);
 const MAX_ACTIONS_STORED = 20;
 const MAX_ACTIVE_ACTIONS = 5;
@@ -365,6 +370,18 @@ function expireActions(store, now) {
 	return changed;
 }
 
+function normalizeSelection(value) {
+	if (value === undefined) return { ok: true, selection: [...REINSTALL_SELECTION] };
+	if (!Array.isArray(value) || value.length === 0 || value.length > REINSTALL_SELECTION.length) return { ok: false };
+	const picked = new Set();
+	for (const item of value) {
+		if (typeof item !== "string" || !REINSTALL_SELECTION.includes(item)) return { ok: false };
+		picked.add(item);
+	}
+	if (!picked.size) return { ok: false };
+	return { ok: true, selection: REINSTALL_SELECTION.filter((id) => picked.has(id)) };
+}
+
 function publicAction(action) {
 	const def = ACTION_TYPES[action.type] || {};
 	const out = {
@@ -377,6 +394,11 @@ function publicAction(action) {
 	};
 	if (action.confirmedAt) out.confirmedAt = action.confirmedAt;
 	if (action.finishedAt) out.finishedAt = action.finishedAt;
+	if (action.type === "reinstall_tools") {
+		// 旧动作可能没有 selection 字段：一律回显为全部 AI 工具，保证新 GUI 可读。
+		const selection = Array.isArray(action.selection) ? REINSTALL_SELECTION.filter((id) => action.selection.includes(id)) : [];
+		out.selection = selection.length ? selection : [...REINSTALL_SELECTION];
+	}
 	if (action.result && typeof action.result === "object") {
 		const result = {};
 		if (typeof action.result.code === "string") result.code = action.result.code;
@@ -424,6 +446,14 @@ async function createAction(request, env, kv, now) {
 	const type = typeof parsed.body.type === "string" ? parsed.body.type : "";
 	if (!Object.hasOwn(ACTION_TYPES, type)) return reply({ ok: false, error: "不支持的动作类型" }, 400);
 	const def = ACTION_TYPES[type];
+	let selection;
+	if (type === "reinstall_tools") {
+		const normalized = normalizeSelection(parsed.body.selection);
+		if (!normalized.ok) return reply({ ok: false, error: "重装工具选择不合法（只接受 dsh/codex/claude/antigravity）" }, 400);
+		selection = normalized.selection;
+	} else if (parsed.body.selection !== undefined) {
+		return reply({ ok: false, error: "该动作不接受 selection" }, 400);
+	}
 	const store = await loadActions(kv, deviceId);
 	expireActions(store, now);
 	const active = store.items.filter(isActiveAction);
@@ -437,9 +467,10 @@ async function createAction(request, env, kv, now) {
 		expiresAt: now + def.ttlMs,
 	};
 	if (!def.sensitive) action.confirmedAt = now;
+	if (selection) action.selection = selection;
 	store.items.push(action);
 	await saveActions(kv, deviceId, store, now);
-	await writeAudit(kv, deviceId, { at: now, event: "action_requested", actionId: action.id, type, status: action.status });
+	await writeAudit(kv, deviceId, { at: now, event: "action_requested", actionId: action.id, type, status: action.status, ...(selection ? { selection } : {}) });
 	return reply({ ok: true, action: publicAction(action) });
 }
 
