@@ -1,0 +1,78 @@
+name: Rent Console Build
+
+on:
+  push:
+    branches: [ master ]
+    paths:
+      - '.github/workflows/rent-console.yml'
+      - 'scripts/rent-agent/mac-console/**'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - '.github/workflows/rent-console.yml'
+      - 'scripts/rent-agent/mac-console/**'
+  workflow_dispatch:
+
+concurrency:
+  group: rent-console-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos-compile:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Detect console sources
+        id: detect
+        run: |
+          if [ -f scripts/rent-agent/mac-console/RentConsoleApp.swift ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "mac-console sources are not on this ref; skipping compile."
+          fi
+      - name: Toolchain
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          sw_vers
+          uname -m
+          swiftc --version
+          bash --version | head -n 1
+      - name: Shell and plist checks
+        if: steps.detect.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          D="scripts/rent-agent/mac-console"
+          bash -n "$D/build-app.command"
+          bash -n "$D/install-console.command"
+          plutil -lint "$D/Info.plist"
+          plutil -lint "$D/com.cathe.rentagent.console.plist"
+          echo 'SHELL_PLIST_OK'
+      - name: Compile arm64 app with build-app.command
+        if: steps.detect.outputs.present == 'true'
+        env:
+          RENT_CONSOLE_ARCH: arm64
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/mac-console-build"
+          rm -rf "$WORK"
+          cp -R scripts/rent-agent/mac-console "$WORK"
+          bash "$WORK/build-app.command"
+          APP="$WORK/CATHE RENTAL.app"
+          test -x "$APP/Contents/MacOS/RentConsole"
+          /usr/bin/file "$APP/Contents/MacOS/RentConsole"
+          codesign --verify --deep --strict "$APP"
+          echo 'COMPILE_OK'
+      - name: Archive unsigned build artifact (CI record only; not published)
+        if: steps.detect.outputs.present == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rent-console-unsigned-arm64
+          path: ${{ runner.temp }}/mac-console-build/CATHE RENTAL.app
+          retention-days: 7
+          if-no-files-found: error
