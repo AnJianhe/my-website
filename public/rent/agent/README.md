@@ -62,7 +62,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.0**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`，v5.0 = 交付前隔离重置 + 到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.1**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
