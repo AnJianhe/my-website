@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - ci/rent-console-compile-20261220
+  pull_request:
+    branches:
+      - master
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
