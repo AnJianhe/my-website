@@ -112,7 +112,7 @@ enum PrivilegedAuthorization {
             }
             return .error(message.isEmpty ? "macOS 管理员授权失败（\(number)）" : "macOS 管理员授权失败（\(number)）：\(message)")
         }
-        var exitCode = process.terminationStatus
+        var exitCode = Int(process.terminationStatus)
         var output = raw
         if let range = raw.range(of: rcMarker, options: .backwards) {
             let tail = raw[range.upperBound...]

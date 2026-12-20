@@ -318,6 +318,14 @@ struct FactoryResetPanel: View {
 
     private var pythonFound: Bool { ConsoleRuntime.pythonPath() != nil }
 
+    private var installerSourceLabel: String {
+        let saved = model.bundleDirSaved
+        if !saved.isEmpty, ConsoleRuntime.isInstallerSource(URL(fileURLWithPath: saved)) {
+            return saved
+        }
+        return "自动探测（~/Downloads / ~/Desktop / App Resources）；未找到请点右侧选择部署包"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("从零开始（工厂级完整重建）").font(.subheadline.weight(.semibold))
