@@ -23,6 +23,7 @@ const DEVICE_ID = 'test-device';
 const TOKEN = 'TOKEN_SECRET';
 const ASSIST_SECRET = 'ASSTID_SECRET_7f3a';
 const CODE_SECRET = 'CODE_SECRET_9c1b';
+const RESPONSE_SECRET = 'HEARTBEAT_RESPONSE_SECRET_7c1e';
 
 // 假重置脚本的默认结果：重置通过，带一个可断言的路径。
 const RESET_ITEMS = ['/Users/rent/.ssh'];
@@ -143,7 +144,8 @@ lsof() { return 0; }
 ps() { echo /usr/bin/example; }
 jq() { node "$JQ_JS" "$@"; }
 curl() {
-  local calls="$MOCK_CALLS" url="" body="" want_body=0 arg count line
+  local calls="$MOCK_CALLS" url="" body="" auth="" config="" mode="" dirmode=""
+  local want_body=0 want_config=0 arg count line
   {
     printf 'CALL\n'
     printf '%s\n' "$@"
@@ -155,9 +157,22 @@ curl() {
       want_body=0
       continue
     fi
-    if [[ "$arg" == '--data-binary' ]]; then want_body=1; continue; fi
-    url="$arg"
+    if [[ $want_config -eq 1 ]]; then config="$arg"; want_config=0; continue; fi
+    case "$arg" in
+      --data-binary) want_body=1 ;;
+      -K|--config) want_config=1 ;;
+      http://*|https://*) url="$arg" ;;
+    esac
   done
+  if [[ -n "$config" && -f "$config" ]]; then
+    auth="$(sed -n 's/^[[:space:]]*header[[:space:]]*=[[:space:]]*"\(.*\)"[[:space:]]*$/\1/p' "$config" | head -n 1)"
+    mode="$(stat -c '%a' "$config" 2>/dev/null || echo unknown)"
+    dirmode="$(stat -c '%a' "$(dirname "$config")" 2>/dev/null || echo unknown)"
+  fi
+  printf 'AUTH %s\n' "$auth" >> "$calls"
+  printf 'CFG %s\n' "$config" >> "$calls"
+  printf 'CFG_MODE %s\n' "$mode" >> "$calls"
+  printf 'CFG_DIR_MODE %s\n' "$dirmode" >> "$calls"
   printf 'URL %s\n' "$url" >> "$calls"
   printf 'BODY %s\n' "$body" >> "$calls"
   printf 'END_CALL\n' >> "$calls"
@@ -373,12 +388,40 @@ function curlCalls(ctx) {
   let section = 'args';
   for (const line of fs.readFileSync(ctx.files.calls, 'utf8').split('\n')) {
     if (line === 'CALL') {
-      current = { args: [], url: '', body: '' };
+      current = {
+        args: [],
+        url: '',
+        body: '',
+        auth: '',
+        configPath: '',
+        configMode: '',
+        configDirMode: '',
+      };
       section = 'args';
       continue;
     }
     if (!current) continue;
     if (line === 'END_ARGS') {
+      section = 'other';
+      continue;
+    }
+    if (line.startsWith('AUTH ')) {
+      current.auth = line.slice(5);
+      section = 'other';
+      continue;
+    }
+    if (line.startsWith('CFG_DIR_MODE ')) {
+      current.configDirMode = line.slice(13);
+      section = 'other';
+      continue;
+    }
+    if (line.startsWith('CFG_MODE ')) {
+      current.configMode = line.slice(9);
+      section = 'other';
+      continue;
+    }
+    if (line.startsWith('CFG ')) {
+      current.configPath = line.slice(4);
       section = 'other';
       continue;
     }
@@ -434,6 +477,45 @@ function assertNoSecrets(value, label) {
   assert.equal(value.includes(CODE_SECRET), false, `${label} 里出现了验证码`);
 }
 
+const EXPECTED_AUTH = `Authorization: Bearer ${TOKEN}`;
+
+// 每个请求都必须通过 -K 配置文件带认证头；token/Authorization 不能出现在任何 curl 参数里。
+function assertCurlAuth(call, label) {
+  assert.equal(call.auth, EXPECTED_AUTH, `${label} 缺少经 0600 -K 配置传递的认证头`);
+  assert.ok(call.args.includes('-K'), `${label} 的 curl 未使用 -K 读取认证配置`);
+  for (const arg of call.args) {
+    assert.equal(arg.includes(TOKEN), false, `${label} 的 curl 参数里出现了设备 token：${arg}`);
+    assert.equal(/authorization/i.test(arg), false, `${label} 的 curl 参数里出现了 Authorization`);
+    assert.equal(arg.includes('Bearer'), false, `${label} 的 curl 参数里出现了 Bearer`);
+  }
+}
+
+// 认证临时文件/目录在脚本退出后不得残留（正常、认证失败、curl 失败都要覆盖）。
+function assertAuthFilesCleaned(calls, label) {
+  for (const call of calls) {
+    assert.ok(call.configPath, `${label}：没有记录到 -K 认证配置路径`);
+    assert.equal(
+      fs.existsSync(call.configPath),
+      false,
+      `${label}：认证临时文件未清理：${call.configPath}`,
+    );
+    assert.equal(
+      fs.existsSync(path.dirname(call.configPath)),
+      false,
+      `${label}：认证临时目录未清理`,
+    );
+  }
+}
+
+// Git Bash/Windows 的 NTFS 不保留 POSIX 0600/0700；Linux CI 与 macOS 必须严格断言。
+function assertAuthConfigModes(calls, label) {
+  if (process.platform === 'win32') return;
+  for (const call of calls) {
+    assert.equal(call.configMode, '600', `${label}：认证配置应为 0600`);
+    assert.equal(call.configDirMode, '700', `${label}：认证临时目录应为 0700`);
+  }
+}
+
 test('dry-run 只打印指标：不发请求、不读 UU 凭据、不输出 token', { skip: skipNoBash }, (t) => {
   const ctx = createSandbox(t);
   const { result, output } = runAgent(ctx, ['--dry-run']);
@@ -465,14 +547,14 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '5.1');
+  assert.equal(body.agentVersion, '5.2');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
     ['connOut', 'cpu', 'diskTotal', 'diskUsed', 'mailPorts', 'mem', 'netRx', 'netTx', 'procs'].sort(),
   );
   assert.equal(body.metrics.cpu, 3);
-  assert.equal(reports[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '请求头缺少设备 token');
+  assertCurlAuth(reports[0], '心跳请求');
 });
 
 test('有 delivery 时按顺序刷新一次验证码并回传凭据', { skip: skipNoBash }, (t) => {
@@ -503,7 +585,7 @@ test('有 delivery 时按顺序刷新一次验证码并回传凭据', { skip: sk
     assistId: ASSIST_SECRET,
     code: CODE_SECRET,
   });
-  assert.equal(sent[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '回传请求缺少设备 token');
+  assertCurlAuth(sent[0], '回传请求');
 });
 
 test('回传失败重试用同一份凭据，不重复执行 reset-code', { skip: skipNoBash }, (t) => {
@@ -598,7 +680,11 @@ test('凭据不出现在 stdout / stderr / 命令行参数里', { skip: skipNoBa
   assert.equal(calls.length, 3, '应有心跳 + 重置上报 + 凭据回传三次请求');
   for (const call of calls) {
     assertNoSecrets(call.args.join('\n'), '命令行参数');
+    assertCurlAuth(call, '交付请求');
   }
+  assertAuthFilesCleaned(calls, '交付请求');
+  assertAuthConfigModes(calls, '交付请求');
+  assert.equal(output.includes(TOKEN), false, '输出里出现了设备 token');
 
   // 凭据必须真的发出去了，只是只走请求体（curl 的 stdin），不落日志、不进参数。
   const sent = deliveryCalls(ctx);
@@ -607,6 +693,113 @@ test('凭据不出现在 stdout / stderr / 命令行参数里', { skip: skipNoBa
   assert.equal(sent[0].body.includes(CODE_SECRET), true);
   assert.equal(sent[0].args.includes('--data-binary'), true);
   assert.equal(sent[0].args.includes('@-'), true, '回传体应从 stdin 交给 curl');
+});
+
+test('设备 token 只经 0600 -K 临时文件交给 curl，不在 argv 中，退出后清理', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true });
+
+  const { result, output } = runAgent(ctx, []);
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes(TOKEN), false, '输出里出现了设备 token');
+
+  const reports = reportCalls(ctx);
+  assert.equal(reports.length, 1);
+  const call = reports[0];
+  assertCurlAuth(call, '心跳请求');
+  assert.equal(call.args.includes('-K'), true, '认证头应通过 -K 配置文件交给 curl');
+  assert.equal(path.basename(call.configPath), 'curl-auth.conf');
+  assert.match(path.basename(path.dirname(call.configPath)), /^rent-agent-auth\./);
+  // 认证配置在脚本运行时存在过（mock curl 读到了它），脚本退出后文件与私有目录都被清理。
+  assert.equal(call.auth, EXPECTED_AUTH);
+  assertAuthFilesCleaned([call], '心跳请求');
+  assertAuthConfigModes([call], '心跳请求');
+  // 请求体（指标）也不再放进 argv，只走 stdin。
+  assert.equal(call.args.includes('--data-binary'), true);
+  assert.equal(call.args.includes('@-'), true, '心跳请求体应从 stdin 交给 curl');
+  const body = JSON.parse(call.body);
+  assert.equal(body.deviceId, DEVICE_ID);
+  assert.equal(body.agentVersion, '5.2');
+  assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
+});
+
+test('心跳响应完整内容不写日志：成功/认证失败/其他失败只记固定事件，失败也清理认证临时文件', { skip: skipNoBash }, (t) => {
+  const cases = [
+    {
+      label: '成功',
+      response: { ok: true, echo: RESPONSE_SECRET, risk: { level: 'ok', note: RESPONSE_SECRET } },
+      status: 0,
+      event: '上报结果：成功',
+    },
+    {
+      label: '认证失败',
+      response: { ok: false, error: '设备认证失败', debug: RESPONSE_SECRET },
+      status: 2,
+      event: '上报结果：设备认证失败',
+    },
+    {
+      label: '其他失败',
+      response: { ok: false, error: 'upstream error', debug: RESPONSE_SECRET },
+      status: 1,
+      event: '上报结果：失败',
+    },
+  ];
+
+  for (const item of cases) {
+    const ctx = createSandbox(t);
+    setReport(ctx, item.response);
+    const { result, output } = runAgent(ctx, []);
+
+    assert.equal(result.status, item.status, `${item.label}: ${output}`);
+    assert.equal(output.includes(item.event), true, `${item.label}: 缺少固定结果事件`);
+    assert.equal(output.includes(RESPONSE_SECRET), false, `${item.label}: 完整响应被写进了日志/输出`);
+    assert.equal(output.includes('"debug"'), false, `${item.label}: 响应字段被写进了日志/输出`);
+    assert.equal(output.includes(TOKEN), false, `${item.label}: 输出里出现了设备 token`);
+    assertNoSecrets(output, item.label);
+
+    const calls = curlCalls(ctx);
+    assert.equal(calls.length, 1, `${item.label}: 失败/成功都只应发一次心跳`);
+    assertCurlAuth(calls[0], item.label);
+    assertAuthFilesCleaned(calls, item.label);
+    assertAuthConfigModes(calls, item.label);
+    assert.deepEqual(deliveryCalls(ctx), [], `${item.label}: 失败不应触发交付`);
+    assert.deepEqual(resetCalls(ctx), [], `${item.label}: 失败不应触发重置`);
+    assert.deepEqual(uuycInvocations(ctx), [], `${item.label}: 失败不应触碰 UU 凭据`);
+  }
+});
+
+test('token 含 curl 配置/请求头不安全字符时 fail closed：不发请求、不打印 token', { skip: skipNoBash }, (t) => {
+  const badTokens = [
+    'TOKEN_SECRET"injected',
+    'TOKEN_SECRET\nheader = "X-Injected: 1"',
+    'TOKEN_SECRET\\escaped',
+    'TOKEN_SECRET with-space',
+    'TOKEN_SECRET;command',
+  ];
+  for (const badToken of badTokens) {
+    const ctx = createSandbox(t);
+    setReport(ctx, { ok: true });
+    const { result, output } = runAgent(ctx, [], { RENT_DEVICE_TOKEN: badToken });
+    assert.equal(result.status, 1, `应拒绝不安全 token（${JSON.stringify(badToken)}）：${output}`);
+    assert.equal(output.includes('认证配置初始化失败，跳过本次上报'), true, '缺少固定初始化失败事件');
+    assert.equal(output.includes('TOKEN_SECRET'), false, '输出里出现了设备 token');
+    assert.equal(output.includes('injected'), false, '输出里出现了 token 片段');
+    assert.deepEqual(curlCalls(ctx), [], '不安全 token 不应发起任何 curl 请求（含 mock 记录）');
+    assert.deepEqual(orderLines(ctx), [], '不安全 token 不应触发重置/交付');
+  }
+});
+
+test('认证临时目录创建失败时不上报、不打印 token', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true });
+  const { result, output } = runAgent(ctx, [], {
+    TMPDIR: toPosix(path.join(ctx.dir, 'no-such-tmpdir')),
+  });
+  assert.equal(result.status, 1, output);
+  assert.equal(output.includes('认证配置初始化失败，跳过本次上报'), true);
+  assert.equal(output.includes(TOKEN), false, '输出里出现了设备 token');
+  assert.deepEqual(curlCalls(ctx), []);
+  assert.deepEqual(orderLines(ctx), []);
 });
 
 // ---------- 交付前客户隔离重置 ----------
@@ -643,10 +836,10 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '5.1',
+    agentVersion: '5.2',
     scriptVersion: 'reset-2026-12-20-apps',
   });
-  assert.equal(resets[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '重置上报缺少设备 token');
+  assertCurlAuth(resets[0], '重置上报');
   assert.equal(resets[0].args.includes('--data-binary'), true);
   assert.equal(resets[0].args.includes('@-'), true, '重置上报体应从 stdin 交给 curl');
 });
@@ -670,7 +863,7 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '5.1');
+  assert.equal(body.agentVersion, '5.2');
   assert.equal(body.scriptVersion, 'reset-2026-12-20-apps');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
@@ -729,7 +922,7 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '5.1',
+    agentVersion: '5.2',
     scriptVersion: 'reset-2026-12-20-apps',
   });
 });
@@ -753,6 +946,29 @@ test('脚本保持 bash 3.2 兼容（不含 bash 4+ 专有语法）', { skip: sk
 
   const syntax = spawnSync(BASH, ['-n', AGENT], { encoding: 'utf8' });
   assert.equal(syntax.status, 0, syntax.stderr);
+});
+
+test('静态检查：设备 token 不经 curl argv、完整响应不进日志、认证临时文件有 trap 清理', () => {
+  const source = fs.readFileSync(AGENT, 'utf8');
+  // 任何 curl 都不得把 Bearer token 作为 -H 参数；认证头只能出现在 0600 -K 配置文件里。
+  assert.equal(source.includes('Authorization: Bearer ${RENT_DEVICE_TOKEN}'), false, '仍有 token 进 curl argv');
+  assert.equal(/curl[\s\S]{0,200}-H\s+"Authorization:/i.test(source), false, 'curl -H 里仍有 Authorization');
+  assert.equal(/-H\s+"Authorization:/i.test(source), false, '脚本里仍有 Authorization 请求头参数');
+  assert.equal(source.includes('Bearer ${RENT_DEVICE_TOKEN}'), false, '仍有 Bearer token 插值');
+  const kUses = (source.match(/-K "\$AUTH_CONFIG"/g) || []).length;
+  assert.equal(kUses, 5, '5 处 curl 调用都应使用 -K "$AUTH_CONFIG"');
+  // 心跳响应原文（$resp）不得出现在 log/echo 输出里。
+  assert.equal(source.includes('log "上报结果：$resp"'), false, '仍在把完整心跳响应写日志');
+  assert.equal(/log[^\n]*\$\{?resp\}?/.test(source), false, '仍有日志引用响应变量');
+  assert.equal(/echo[^\n]*\$\{?resp\}?/.test(source), false, '仍有 echo 输出响应变量');
+  // 认证配置 0600、私有目录 0700，正常退出/信号通过 trap 清理。
+  assert.match(source, /umask 077/);
+  assert.match(source, /chmod 700 "\$AUTH_TMP_DIR"/);
+  assert.match(source, /chmod 600 "\$AUTH_CONFIG"/);
+  assert.match(source, /trap cleanup_auth_tmp EXIT/);
+  assert.match(source, /trap 'cleanup_auth_tmp; exit 143' TERM/);
+  assert.match(source, /trap 'cleanup_auth_tmp; exit 130' INT/);
+  assert.match(source, /mktemp -d "\$\{TMPDIR:-\/tmp\}\/rent-agent-auth\.XXXXXX"/);
 });
 
 test('--uu-check：已登录时只打印打码后的协助 ID，不上报、不重置', { skip: skipNoBash }, (t) => {
@@ -912,7 +1128,7 @@ test('心跳响应带 rotate：调一次 assist reset-code 换新码，再 POST 
   const rotates = rotateCalls(ctx);
   assert.equal(rotates.length, 1, '换码成功后应确认一次');
   assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, rotated: true });
-  assert.equal(rotates[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '确认请求缺少设备 token');
+  assertCurlAuth(rotates[0], '换码确认');
   assert.equal(rotates[0].args.includes('--data-binary'), true);
   assert.equal(rotates[0].args.includes('@-'), true, '确认体应从 stdin 交给 curl');
   // 新验证码只留在 UU 端，绝不打印
@@ -957,7 +1173,7 @@ test('reset-code 失败：重试 3 次后上报 rotated:false，下一次心跳�
   assert.equal(failedBody.rotated, false);
   assert.equal(typeof failedBody.error, 'string');
   assert.equal(failedBody.error.length > 0, true, '失败要带 error 说明');
-  assert.equal(failed[0].args.includes(`Authorization: Bearer ${TOKEN}`), true, '失败上报也要带设备 token');
+  assertCurlAuth(failed[0], '换码失败上报');
 
   // 第二次心跳：服务端保留了待办（rotate 还在），这次 reset-code 成功 → 确认 rotated:true
   fs.rmSync(ctx.files.uuycLog, { force: true });
