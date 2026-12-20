@@ -1,5 +1,14 @@
 # 租赁邮件认证现状（Resend）
 
+## 2026-12-20：`.com` 被 clientHold 后的迁移状态
+
+- **`.cn` 收信已启用**：Cloudflare Email Routing 在 `mycathe.cn` 上为 `ready / enabled`；已自动写入 3 条 MX（`route1/2/3.mx.cloudflare.net`）、根域 DKIM（`cf2024-1._domainkey.mycathe.cn`）以及 SPF（`include:_spf.mx.cloudflare.net`）。阿里 DoH 实测能查到 3 条 MX；未做真实的“发一封邮件到 hi@mycathe.cn”收件测试。
+- **已验证的转发规则**：`hi@mycathe.cn` 与 `cathe@mycathe.cn` 都 forward 到已通过 Cloudflare 验证的 `2789791910@qq.com`；规则 enabled。`hi` 是站点公开联系地址，`cathe` 用于承接原发件身份回复。旧 `.com` 地址已 clientHold，不能再作为可靠入口。
+- **发件代码迁移**：公开联系邮箱改为 `hi@mycathe.cn`；Cloudflare `send_email` 绑定默认 From 改为 `cathe@mycathe.cn`；Resend 兜底 From 改为 `rent@mail.mycathe.cn`。
+- **发件域名尚未完成迁移（关键）**：本机没有 `RESEND_API_KEY`，无法在 Resend 控制台新增/验证 `mail.mycathe.cn`；Worker 现有 `MAIL_FROM` secret 尚未改，Resend 实际仍指向旧的 `.com`（clientHold 可能已无法投递）。`mail.mycathe.cn` 尚无 Resend 的 `send` 退信 MX、SPF、DKIM、DMARC 记录。**在新发件域名通过 Resend 验证并更新 `MAIL_FROM` 前，不能宣称客户邮件/验证码已恢复。** 管理员 `EMAIL` 绑定改发 `.cn` 也需要部署及真实投递验证。
+
+以下为 `.com` 时代的历史实测记录，保留作对照。
+
 这份文件记录**已经核实的事实**和**还没核实的部分**，避免把“DNS 有记录”误当成“邮件一定不会进垃圾箱”。
 
 ## 发信结构

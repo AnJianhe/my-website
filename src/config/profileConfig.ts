@@ -28,7 +28,7 @@ export const profileConfig: ProfileConfig = {
 		{
 			name: "邮箱",
 			icon: "fa7-solid:envelope",
-			url: "mailto:hi@mycathe.com",
+			url: "mailto:hi@mycathe.cn",
 			showName: false,
 		},
 		{

@@ -14,7 +14,7 @@ import { listKv } from "../kv-list.js";
 const TO_ADDRESS = "2789791910@qq.com";
 /** 老板（运维）邮箱：告警没有单独配 ALERT_EMAIL 时用它兜底，别让告警悄悄发不出去。 */
 export const OWNER_EMAIL = TO_ADDRESS;
-const FROM = { email: "cathe@mycathe.com", name: "CatHe" };
+const FROM = { email: "cathe@mycathe.cn", name: "CatHe" };
 
 function beijingTime(ts) {
 	if (!Number.isFinite(ts)) return "—";
@@ -453,7 +453,7 @@ export async function sendOrderCodeMail(env, order, code) {
 			method: "POST",
 			headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
 			body: JSON.stringify({
-				from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.com>",
+				from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.cn>",
 				to: [order.email],
 				subject: "订单查询验证码：" + code,
 				text: lines.join("\n"),

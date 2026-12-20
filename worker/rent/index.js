@@ -621,7 +621,7 @@ async function handle(request, env) {
 					method: "POST",
 					headers: { authorization: "Bearer " + env.RESEND_API_KEY, "content-type": "application/json" },
 					body: JSON.stringify({
-						from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.com>",
+						from: env.MAIL_FROM || "CatHe 租赁 <rent@mail.mycathe.cn>",
 						to: [email],
 						subject: "你的租赁订单号",
 						text: lines.join("\n"),
