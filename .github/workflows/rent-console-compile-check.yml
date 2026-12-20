@@ -1,0 +1,44 @@
+name: Rent Console Compile Check
+
+on:
+  push:
+    branches:
+      - ci/rent-console-compile-20261220
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain info
+        run: |
+          sw_vers
+          uname -m
+          swiftc --version
+          bash --version | head -n 1
+      - name: Shell and plist checks
+        run: |
+          set -euo pipefail
+          bash -n mac-console/build-app.command
+          bash -n mac-console/install-console.command
+          plutil -lint mac-console/Info.plist
+          plutil -lint mac-console/com.cathe.rentagent.console.plist
+          echo 'SHELL_PLIST_OK'
+      - name: Build with build-app.command for arm64
+        env:
+          RENT_CONSOLE_ARCH: arm64
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/mac-console-build"
+          rm -rf "$WORK"
+          cp -R mac-console "$WORK"
+          bash "$WORK/build-app.command"
+          APP="$WORK/CATHE RENTAL.app"
+          test -x "$APP/Contents/MacOS/RentConsole"
+          /usr/bin/file "$APP/Contents/MacOS/RentConsole"
+          codesign --verify --deep --strict "$APP"
+          echo 'COMPILE_OK'
