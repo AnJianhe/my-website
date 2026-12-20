@@ -295,7 +295,7 @@ struct FactoryResetPanel: View {
     @ObservedObject var model: ConsoleModel
 
     private var helperFound: Bool {
-        ConsoleRuntime.resolveTrustedAssistantDir().0 != nil
+        ConsoleRuntime.factoryAdminctlReady()
     }
 
     private var credentialsFound: Bool {
@@ -305,22 +305,16 @@ struct FactoryResetPanel: View {
         return FileManager.default.isReadableFile(atPath: trusted) || FileManager.default.isReadableFile(atPath: user)
     }
 
-    private var pythonFound: Bool { ConsoleRuntime.trustedPythonPath() != nil }
-
-    private var rootExecutorReady: Bool { geteuid() == 0 && helperFound }
-
-    private var bundleLabel: String {
-        model.bundleDirSaved.isEmpty ? "自动检测（未设置自定义）" : model.bundleDirSaved
-    }
+    private var pythonFound: Bool { ConsoleRuntime.pythonPath() != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("从零开始（工厂级完整重建）").font(.subheadline.weight(.semibold))
             Text("高影响操作：会真正删除当前租客 HOME 中除运行助手、可信离线包、受保护状态与安装基线之外的全部用户数据——包括 Safari Cookies、DSH 用户文件/配置、浏览器登录态、Keychain 条目等；会卸载并重装受管 AI 工具、重建基线；UU 远程配置也会被删除，可能中断远程控制，建议现场执行。不会全盘抹除，不绕过 TCC；删不掉或未实机验证的项会列为 blocker，不会假称完成。")
                 .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
-            Text("root 可信执行器：\(rootExecutorReady ? "当前进程为 root 且已找到可信助手" : "未就绪（当前 GUI 非 root；且尚未安装 root helper / 认证 IPC）") · 可信目录从零助手：\(helperFound ? "已找到" : "未找到（~/.rent-agent 副本不被信任）") · 凭据助手：\(credentialsFound ? "已找到" : "未找到") · root Python：\(pythonFound ? "已找到" : "未找到") · 离线包：\(bundleLabel)")
+            Text("root 管理调用层（固定路径 /Library/Application Support/RentAgent/bin/factory-adminctl）：\(helperFound ? "已找到" : "未找到 / 不可执行 / 不可信（DAEMON_UNAVAILABLE）") · 凭据助手：\(credentialsFound ? "已找到" : "未找到") · 凭据助手 Python：\(pythonFound ? "已找到" : "未找到")")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("当前真实状态：从零生产流程要求由管理员安装的 root 可信执行器（root-owned 代码/策略/状态 + 认证 IPC）运行；该执行器/安装包尚未交付。租客 GUI 不会用 osascript 自提权，也不会调用租客可写的旧脚本。点“① 只读检测”会如实停在 root_executor_required blocker，不删除任何数据、不把未执行当成功。后续接入 root helper 后，GUI 只消费其经认证 IPC 回传的只读摘要。")
+            Text("当前调用方式：GUI 只调用固定路径 factory-adminctl 的固定动作（plan/apply/finalize/resume），不传 --home/--bundle/--layout/路径/命令/token，不再用租客 Python 直接跑 factory-reset.py，也不会用 osascript 自提权。root daemon（PR #226 原型，未真机验收）负责以 root 运行；安装器/可信 Python 3.9+ 需管理员准备，缺装或 daemon 未启动会显示 DAEMON_UNAVAILABLE。当前 plan 仍会返回真实审计 blockers（停进程/FDA/Keychain/shared/tmp/账户重建/credential root trust/layout 未 mac-verified 等），所以 canApply 仍为 false；不会删除或假成功。")
                 .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             Text("流程：① 只读检测 → ② 服务端确认口令批准（FACTORY_RESET_FROM_ZERO） → ③ 配置密码服务端复核 + 本机确认词 + 不可撤销警告 → ④ 清理 → 卸载/重装 → 验证/基线 → ⑤ 输入新凭据并验证 → finalize 通过后才算完成。")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
