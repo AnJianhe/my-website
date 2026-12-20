@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "kind": "rent-agent-extension-layouts",
+  "reviewedAt": "2026-12-20",
+  "note": "这是候选目录证据表，不是可上线清单。所有条目在目标 macOS 租客账户实测并改成 mac-verified 前，record 默认拒绝。",
+  "tools": {
+    "codex": [
+      {
+        "path": ".agents/skills",
+        "status": "docs-only",
+        "evidence": "OpenAI Codex skills docs / Codex manual: user-global skills live in $HOME/.agents/skills (2026-12-20 fetch); also used by Antigravity and DSH. Target macOS version still needs real-account probe."
+      },
+      {
+        "path": ".codex/skills",
+        "status": "unverified",
+        "evidence": "Observed in local Windows ~/.codex and older tooling; current Codex docs point user-global skills to ~/.agents/skills. Might be legacy/not read on target macOS version."
+      },
+      {
+        "path": ".codex/plugins",
+        "status": "unverified",
+        "evidence": "Observed in local Windows ~/.codex/plugins with Codex 0.177.x install. User plugin install/cache semantics on macOS (and whether install-time bundle writes here) must be verified before recording."
+      }
+    ],
+    "claude": [
+      {
+        "path": ".claude/skills",
+        "status": "docs-only",
+        "evidence": "Claude Code docs (https://code.claude.com/docs/en/skills): personal skills are loaded from ~/.claude/skills. Target macOS version still needs real-account probe."
+      },
+      {
+        "path": ".claude/plugins",
+        "status": "docs-only",
+        "evidence": "Claude Code plugin loading docs (https://code.claude.com/docs/en/plugins/loading): plugin files and state are stored under ~/.claude/plugins unless CLAUDE_CODE_PLUGIN_CACHE_DIR is set. Env override/custom cache dirs are not covered by this candidate."
+      }
+    ],
+    "dsh": [
+      {
+        "path": ".dsh/skills",
+        "status": "docs-only",
+        "evidence": "Installed DSH 0.3.0-rc.2 app.asar source (skill-filesystem): user-dsh root is $DSH_HOME/skills or ~/.dsh/skills, and the user root skips its .system child. DSH_HOME override needs separate handling."
+      },
+      {
+        "path": ".agents/skills",
+        "status": "docs-only",
+        "evidence": "Installed DSH 0.3.0-rc.2 app.asar source: user-agents root is $DSH_AGENTS_HOME/skills or ~/.agents/skills. Shared with Codex/Antigravity; record merges tools for the same path."
+      },
+      {
+        "path": ".dsh/profiles",
+        "status": "unverified",
+        "evidence": "Installed DSH source documents profiles at $DSH_HOME/profiles/<name>, with installed bundles under node_modules/ and package.json. This is also live runtime/user config, not a pure skills/plugins directory; recording the whole tree would restore non-plugin config and may hit symlinks. Needs a scoped plugin inventory before enabling."
+      },
+      {
+        "path": ".dsh/plugins",
+        "status": "unverified",
+        "evidence": "Not documented by the installed DSH 0.3.0-rc.2 source inspected and not present in local ~/.dsh. Keep as a candidate only; do not enable without Mac evidence."
+      }
+    ],
+    "antigravity": [
+      {
+        "path": ".agents/skills",
+        "status": "docs-only",
+        "evidence": "Antigravity docs https://antigravity.google/docs/customization-discovery and /docs/skills: global cross-tool skills at ~/.agents/skills, lower priority than ~/.gemini/config/skills. Shared with Codex/DSH."
+      },
+      {
+        "path": ".gemini/config/skills",
+        "status": "docs-only",
+        "evidence": "Antigravity docs https://antigravity.google/docs/skills: global skills at ~/.gemini/config/skills/<skill-folder>. Target macOS version still needs real-account probe."
+      },
+      {
+        "path": ".gemini/config/plugins",
+        "status": "docs-only",
+        "evidence": "Antigravity docs /docs/customization-discovery table lists plugins at plugins/<plugin-folder>/ under ~/.gemini/config; /docs/skills documents plugin-provided skills at ~/.gemini/config/plugins/<plugin-folder>/skills/. Exact install-time contents must be probed on target Mac."
+      },
+      {
+        "path": ".gemini/antigravity/skills",
+        "status": "unverified",
+        "evidence": "Antigravity docs call ~/.gemini/antigravity/skills a legacy supported location. Do not assume target install uses it; verify first."
+      },
+      {
+        "path": ".gemini/antigravity-cli/skills",
+        "status": "unverified",
+        "evidence": "Antigravity docs say the CLI (not the App) also loads ~/.gemini/antigravity-cli/skills. Current installer installs Antigravity App/IDE; CLI availability must be checked."
+      },
+      {
+        "path": ".gemini/skills",
+        "status": "unverified",
+        "evidence": "Antigravity docs say the CLI loads ~/.gemini/skills; the App does not. Verify whether the installed Antigravity surface reads it before enabling."
+      }
+    ]
+  }
+}

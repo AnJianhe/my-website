@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "kind": "rent-agent-factory-reset-policy",
+  "version": "factory-zero-2026-12-20",
+  "status": "prototype-not-mac-verified",
+  "note": "From zero 保留集：仅运行中的从零助手自身、可信离线安装包、必要引导文件；不再保留旧 reset 的 Safari/工具配置/Keychain 宽泛白名单。其余当前租客 HOME 内容全部尝试删除；系统 TCC/权限或删不掉的项列为 blocker，不判 passed。",
+  "preserve": {
+    "assistant_files": [
+      "rent-agent.sh",
+      "reset-macos.sh",
+      "install-ai-tools.sh",
+      "extension-baseline.py",
+      "extension-layouts.catalog.json",
+      "provision-detect.py",
+      "factory-reset.py",
+      "factory-reinstall.py",
+      "factory-credentials.py",
+      "factory-reset-policy.json",
+      "FACTORY-RESET.md",
+      "factory-reinstall-state.json",
+      "factory-reinstall-report.json",
+      "tools/jq-macos-arm64",
+      "tools/jq-macos-amd64"
+    ],
+    "launch_agents": [
+      "Library/LaunchAgents/com.cathe.rentagent.plist",
+      "Library/LaunchAgents/com.cathe.rentagent.console.plist",
+      "Library/LaunchAgents/com.cathe.rentagent.tools.plist"
+    ],
+    "protected_container_dirs": [
+      "Library"
+    ],
+    "keychains_container": "Library/Keychains"
+  },
+  "sensitive": {
+    "safari_cookie_candidates": [
+      "Library/Cookies/Cookies.binarycookies",
+      "Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies",
+      "Library/Containers/com.apple.Safari/Data/Library/Cookies",
+      "Library/Safari",
+      "Library/WebKit"
+    ],
+    "cookie_file_name": "Cookies.binarycookies",
+    "dsh_paths": [
+      ".dsh",
+      ".dsh/.credentials.yaml",
+      ".dsh/.env",
+      ".dsh/sessions",
+      ".dsh/profiles",
+      ".dsh/skills",
+      ".dsh/storages",
+      ".dsh/attachments",
+      ".dsh/tools",
+      ".dsh/logs",
+      ".dsh/tmp",
+      ".dsh/cache"
+    ],
+    "note": "cookie 精确子路径随 macOS/Safari 版本可能不同；本流程删除整个 ~/Library 下受保护引导项以外的内容，并在清理后全量扫描 Library 下名为 Cookies.binarycookies 的文件，因此不依赖单一猜测路径。真实 Mac 路径需在临时账户验收。"
+  },
+  "out_of_scope": [
+    "/Applications 中非受管应用、/Library、/System、/usr/local 非受管内容、其他账户 HOME、/Users/Shared",
+    "recovery 分区、SMC/NVRAM、整盘擦除；不保证已删除数据不可恢复",
+    "系统级 TCC 保护的路径若拒绝删除，只报告 blocker，不绕过权限",
+    "UU 远程配置不在保留集（会作为用户数据删除）；远程操作可能中断，需在 Mac 验收时决定由现场还是远程执行"
+  ]
+}
