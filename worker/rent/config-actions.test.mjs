@@ -233,3 +233,83 @@ test("结果与取消请求的参数校验，以及动作存储上限", async ()
 	assert.equal(list.actions[0].id, active.body.action.id);
 	assert.equal(list.actions[0].status, "pending");
 });
+
+test("reinstall_tools 支持最小 selection：缺省全部 AI 工具，自定义去重排序，非法选择 400", async () => {
+	const { kv, env, token } = await setup();
+	const def = await create(env, token, "reinstall_tools");
+	assert.equal(def.res.status, 200);
+	assert.deepEqual(def.body.action.selection, ["dsh", "codex", "claude", "antigravity"]);
+	// 结束默认动作，避免同类去重。
+	assert.equal((await call(env, "POST", "/config/actions/cancel", token, { deviceId: DEVICE, actionId: def.body.action.id })).status, 200);
+
+	const pick = await call(env, "POST", "/config/actions", token, { deviceId: DEVICE, type: "reinstall_tools", selection: ["codex", "dsh", "codex"] });
+	assert.equal(pick.status, 200);
+	const picked = await pick.json();
+	assert.deepEqual(picked.action.selection, ["dsh", "codex"]);
+	assert.equal(picked.action.status, "pending");
+	const confirm = await call(env, "POST", "/config/actions/confirm", token, { deviceId: DEVICE, actionId: picked.action.id, confirmation: "REINSTALL_TOOLS" });
+	assert.equal(confirm.status, 200);
+	const list = await (await call(env, "GET", "/config/actions?deviceId=" + DEVICE, token)).json();
+	const listed = list.actions.find((a) => a.id === picked.action.id);
+	assert.deepEqual(listed.selection, ["dsh", "codex"]);
+
+	for (const bad of [[], ["shell"], ["dsh", 1], "dsh", ["dsh", "dsh", "codex", "claude", "antigravity"]]) {
+		const res = await call(env, "POST", "/config/actions", token, { deviceId: DEVICE, type: "reinstall_tools", selection: bad });
+		assert.equal(res.status, 400, JSON.stringify(bad));
+	}
+	// 同类活跃动作去重优先于其它校验之外的创建；先用一个未结束的 refresh_report 验证 selection 不被其它类型接受。
+	const refresh = await create(env, token, "refresh_report");
+	assert.equal(refresh.res.status, 200);
+	const wrongType = await call(env, "POST", "/config/actions", token, { deviceId: DEVICE, type: "refresh_report", selection: ["dsh"] });
+	assert.equal(wrongType.status, 400);
+	// 审计只记录 selection 元数据，不含口令/密码/token。
+	const audits = [...kv.data.entries()].filter(([key]) => key.startsWith("cfg:audit:" + DEVICE + ":")).map(([, value]) => JSON.parse(value));
+	const requested = audits.find((a) => a.event === "action_requested" && a.actionId === picked.action.id);
+	assert.deepEqual(requested.selection, ["dsh", "codex"]);
+	assert.ok(!JSON.stringify(audits).includes(PASSWORD));
+	assert.ok(!JSON.stringify(audits).includes(token));
+	assert.ok(!JSON.stringify(audits).includes("super-secret-device-token-hash"));
+});
+
+test("旧 reinstall_tools 动作（无 selection 字段）仍可读取并默认全部 AI 工具", async () => {
+	const { kv, env, token } = await setup();
+	const id = "11111111-1111-4111-8111-111111111111";
+	kv.data.set("cfg:actions:" + DEVICE, JSON.stringify({ items: [{
+		id, type: "reinstall_tools", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 600000,
+	}] }));
+	const list = await (await call(env, "GET", "/config/actions?deviceId=" + DEVICE, token)).json();
+	assert.equal(list.actions.length, 1);
+	assert.equal(list.actions[0].id, id);
+	assert.deepEqual(list.actions[0].selection, ["dsh", "codex", "claude", "antigravity"]);
+});
+
+test("factory_reset 是独立破坏性动作：需 FACTORY_RESET_FROM_ZERO 口令，pending 不可执行，结果只记元数据", async () => {
+	const { kv, env, token } = await setup();
+	const { res, body } = await create(env, token, "factory_reset");
+	assert.equal(res.status, 200);
+	assert.equal(body.action.type, "factory_reset");
+	assert.equal(body.action.status, "pending");
+	assert.equal(body.action.sensitive, true);
+	assert.equal(body.action.confirmHint, "FACTORY_RESET_FROM_ZERO");
+	const id = body.action.id;
+	const early = await call(env, "POST", "/config/actions/result", token, { deviceId: DEVICE, actionId: id, status: "succeeded", code: "factory_reset_ok" });
+	assert.equal(early.status, 409);
+	const wrong = await call(env, "POST", "/config/actions/confirm", token, { deviceId: DEVICE, actionId: id, confirmation: "CLEANUP_USER_DATA" });
+	assert.equal(wrong.status, 400);
+	const ok = await call(env, "POST", "/config/actions/confirm", token, { deviceId: DEVICE, actionId: id, confirmation: "FACTORY_RESET_FROM_ZERO" });
+	assert.equal(ok.status, 200);
+	assert.equal((await ok.json()).action.status, "queued");
+	const dup = await create(env, token, "factory_reset");
+	assert.equal(dup.res.status, 409);
+	const done = await call(env, "POST", "/config/actions/result", token, { deviceId: DEVICE, actionId: id, status: "succeeded", code: "factory_reset_ok", count: 3 });
+	assert.equal(done.status, 200);
+	const doneBody = await done.json();
+	assert.equal(doneBody.action.status, "succeeded");
+	assert.equal(doneBody.action.result.code, "factory_reset_ok");
+	assert.equal(doneBody.action.result.count, 3);
+	const audits = [...kv.data.entries()].filter(([key]) => key.startsWith("cfg:audit:" + DEVICE + ":")).map(([, value]) => value).join("\n");
+	assert.ok(audits.includes("factory_reset"));
+	assert.ok(!audits.includes("FACTORY_RESET_FROM_ZERO"));
+	assert.ok(!audits.includes(PASSWORD));
+	assert.ok(!audits.includes("super-secret-device-token-hash"));
+});
