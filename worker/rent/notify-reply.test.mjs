@@ -10,7 +10,7 @@ test("客户邮件回复地址可用，退款文案不声称已打款", async ()
 		return new Response("{}", { status: 200 });
 	};
 	try {
-		const env = { RESEND_API_KEY: "test", MAIL_FROM: "rent@mail.mycathe.com" };
+		const env = { RESEND_API_KEY: "test", MAIL_FROM: "rent@mail.mycathe.cn" };
 		const order = { id: "test", email: "test@example.com", amount: 100, expiresAt: Date.now() };
 		await sendCustomerMail(env, order);
 		await sendCustomerStatus(env, order, "refunded");

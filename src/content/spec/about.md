@@ -13,7 +13,7 @@
 
 ## 📮 联系我
 
-- 邮箱：hi@mycathe.com
+- 邮箱：hi@mycathe.cn
 - GitHub：[AnJianhe](https://github.com/AnJianhe)
 
 ---
