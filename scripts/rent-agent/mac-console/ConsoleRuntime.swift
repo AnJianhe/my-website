@@ -103,10 +103,9 @@ struct FactoryStageItem: Identifiable, Sendable {
 enum ConsoleRuntime {
     static let trustedRoot = "/Library/Application Support/RentAgent"
     static let trustedStateDir = "/Library/Application Support/RentAgent/factory-state"
+    static let factoryAdminctlPath = "/Library/Application Support/RentAgent/bin/factory-adminctl"
     static let toolIds = ["dsh", "codex", "claude", "antigravity"]
     static let bundleMarkers = ["install-ai-tools.sh", "payload/manifest.env", "payload/SHA256SUMS"]
-    static let factoryLayoutPath = "/Library/Application Support/RentAgent/extensions/layout.json"
-    static let factoryBaselinePath = "/Library/Application Support/RentAgent/factory-baseline"
     static let factoryPhrase = "从零开始"
     static let stageItems: [FactoryStageItem] = [
         FactoryStageItem(id: "detection", label: "检测"),
@@ -140,7 +139,12 @@ enum ConsoleRuntime {
         if let configured = ProcessInfo.processInfo.environment["RENT_PYTHON"], !configured.isEmpty {
             candidates.append(configured)
         }
-        candidates.append(contentsOf: ["/usr/bin/python3", "/opt/homebrew/bin/python3", "/usr/local/bin/python3"])
+        candidates.append(contentsOf: [
+            "/usr/bin/python3",
+            trustedRoot + "/python/bin/python3",
+            "/opt/homebrew/bin/python3",
+            "/usr/local/bin/python3",
+        ])
         for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
             return path
         }
@@ -632,40 +636,64 @@ enum ConsoleRuntime {
         )
     }
 
-    // MARK: From-zero orchestrator (factory-reset.py)
+    // MARK: From-zero orchestrator (fixed-action root daemon via factory-adminctl)
 
-    private static func factoryContextArguments(_ ctx: HelperContext, assistant: URL, bundle: URL) -> [String] {
-        var arguments = [
-            "--home", ctx.home.path, "--bundle", bundle.path,
-            "--assistant-dir", assistant.path, "--state-dir", ctx.stateDir.path,
-        ]
-        if FileManager.default.fileExists(atPath: factoryLayoutPath) {
-            arguments += ["--layout", factoryLayoutPath]
+    /// The ONLY from-zero entry point is the installed root-owned fixed-action
+    /// client. GUI never invokes factory-reset.py, never passes paths/commands/tokens
+    /// and never self-elevates. A missing/untrusted client is reported as
+    /// DAEMON_UNAVAILABLE (the fixed daemon contract); the client itself reports
+    /// DAEMON_UNAVAILABLE when the LaunchDaemon/socket is not reachable.
+    private static func factoryAdminctlProblem() -> String? {
+        let fileManager = FileManager.default
+        let homePath = fileManager.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let url = URL(fileURLWithPath: factoryAdminctlPath).resolvingSymlinksInPath().standardizedFileURL
+        if url.path == homePath || url.path.hasPrefix(homePath + "/") { return "DAEMON_UNAVAILABLE" }
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+              fileManager.isExecutableFile(atPath: url.path),
+              isRootOwnedNotWritable(url), isRootOwnedNotWritable(url.deletingLastPathComponent()) else {
+            return "DAEMON_UNAVAILABLE"
         }
-        if FileManager.default.fileExists(atPath: factoryBaselinePath) {
-            arguments += ["--baseline-store", factoryBaselinePath]
-        }
-        return arguments
+        return nil
     }
+
+    static func factoryAdminctlReady() -> Bool { factoryAdminctlProblem() == nil }
 
     private static func factoryDependency(_ code: String) -> FactoryRun {
         FactoryRun(launchError: false, exitCode: 127, timedOut: false, parsed: false, ok: false, passed: false, awaitingConfiguration: false, planId: "", canApply: false, runId: "", stateDir: "", credentialStatusFile: "", stages: [:], stageDetails: [:], blockers: [code], reason: code, dependencyCode: code)
     }
 
-    /// From-zero must run in a trusted root/admin executor. This prototype has no
-    /// root helper/IPC yet; a tenant GUI must never self-elevate via osascript, so
-    /// a non-root invocation stops here with a real blocker and does not run the
-    /// helper at all.
-    private static func factoryExecutorGuard(_ ctx: HelperContext) -> FactoryRun? {
-        guard let assistant = ctx.assistantDir,
-              let helper = ctx.factoryReset,
-              FileManager.default.isReadableFile(atPath: helper.path) else {
-            return factoryDependency(ctx.assistantProblem ?? "helper_missing")
+    static func factoryErrorSummary(code: String, message: String, exitCode: Int) -> String {
+        let c = code.uppercased()
+        let base: String
+        switch c {
+        case "DAEMON_UNAVAILABLE":
+            base = "root 管理调用层不可用（固定路径 /Library/Application Support/RentAgent/bin/factory-adminctl 未安装/不可执行，或 LaunchDaemon/socket 未运行）；未执行任何清理"
+        case "UNAUTHORIZED_PEER":
+            base = "root 调用层拒绝当前本地身份（仅安装时租客账户或 root 可调用）；请确认 GUI 以正确租客账户运行；未执行任何清理"
+        case "PLAN_UNKNOWN":
+            base = "计划不存在或已作废（daemon 重启会清空待执行 plan 表）；本次未执行，请重新“只读检测并生成计划”"
+        case "PLAN_EXPIRED":
+            base = "计划已过期；本次未执行，请重新只读检测生成新计划"
+        case "PLAN_ALREADY_USED":
+            base = "计划已被使用（一次性 plan 不可重放）；本次未执行，请重新检测申请"
+        case "BUSY":
+            base = "已有其他从零动作正在运行（单实例锁）；本次未执行，请等待当前 run 结束/超时后再试"
+        case "TIMEOUT":
+            base = "从零动作执行超时；结果未知，不会自动重试，请人工核对后使用 resume 或重新申请"
+        case "RUN_UNKNOWN":
+            base = "root 状态中找不到该 run；无法 resume/finalize，请核对后重新检测申请"
+        case "WORKER_NO_JSON":
+            base = "root worker 未返回有效 JSON；未视为成功，请查看 root 审计/日志"
+        case "INVALID_FIELD", "UNKNOWN_ACTION", "INVALID_REQUEST", "INVALID_PLAN_ID", "INVALID_PLANID", "USAGE":
+            base = "root 调用层拒绝了请求（GUI 不应传路径/命令/token 等参数）；请升级/核对 GUI"
+        default:
+            base = "从零调用层返回错误"
         }
-        if !isRootOwnedNotWritable(assistant) { return factoryDependency("helper_untrusted") }
-        if geteuid() != 0 { return factoryDependency("root_executor_required") }
-        if trustedPythonPath() == nil { return factoryDependency("trusted_python_missing") }
-        return nil
+        let detail = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let safeDetail = detail.isEmpty ? "" : "；\(String(detail.prefix(220)))"
+        let codeSuffix = exitCode != 0 ? "（\(c)，退出码 \(exitCode)）" : "（\(c)）"
+        return base + codeSuffix + safeDetail + "。该结果不算完成。"
     }
 
     private static func stageDetailMap(_ value: Any?) -> [String: String] {
@@ -687,23 +715,39 @@ enum ConsoleRuntime {
 
     private static func parseFactory(_ run: HelperRun) -> FactoryRun {
         guard run.launched else {
-            return FactoryRun(launchError: true, exitCode: run.exitCode, timedOut: false, parsed: false, ok: false, passed: false, awaitingConfiguration: false, planId: "", canApply: false, runId: "", stateDir: "", credentialStatusFile: "", stages: [:], stageDetails: [:], blockers: [], reason: "launch_failed", dependencyCode: "launch_failed")
+            return FactoryRun(launchError: true, exitCode: 126, timedOut: false, parsed: false, ok: false, passed: false, awaitingConfiguration: false, planId: "", canApply: false, runId: "", stateDir: "", credentialStatusFile: "", stages: [:], stageDetails: [:], blockers: [factoryErrorSummary(code: "DAEMON_UNAVAILABLE", message: "无法启动 factory-adminctl", exitCode: 126)], reason: "DAEMON_UNAVAILABLE", dependencyCode: "DAEMON_UNAVAILABLE")
         }
         guard let json = parseLastJSONObject(run.stdout) else {
-            return FactoryRun(launchError: false, exitCode: run.exitCode, timedOut: run.timedOut, parsed: false, ok: false, passed: false, awaitingConfiguration: false, planId: "", canApply: false, runId: "", stateDir: "", credentialStatusFile: "", stages: [:], stageDetails: [:], blockers: [], reason: run.timedOut ? "timeout" : "no_json", dependencyCode: "")
+            let code = run.timedOut ? "TIMEOUT" : "WORKER_NO_JSON"
+            return FactoryRun(launchError: false, exitCode: run.exitCode, timedOut: run.timedOut, parsed: false, ok: false, passed: false, awaitingConfiguration: false, planId: "", canApply: false, runId: "", stateDir: "", credentialStatusFile: "", stages: [:], stageDetails: [:], blockers: [factoryErrorSummary(code: code, message: "factory-adminctl 未输出 JSON", exitCode: Int(run.exitCode))], reason: code, dependencyCode: "")
         }
-        var blockers = messages(json["blockers"]) + messages(json["failures"])
-        let errorText = stringValue(json["error"])
-        if !errorText.isEmpty { blockers.insert(errorText, at: 0) }
-        let reasonText = stringValue(json["reason"])
+        let errorObject = json["error"] as? [String: Any]
+        var errorCode = stringValue(json["errorCode"])
+        if errorCode.isEmpty { errorCode = stringValue(errorObject?["code"]) }
+        let errorMessage = stringValue(errorObject?["message"])
+        let effectiveExit = (json["exitCode"] != nil ? intValue(json["exitCode"]) : Int(run.exitCode))
+        let effectiveExit32 = Int32(clamping: effectiveExit)
+        let isOkErrorCode = errorCode.uppercased() == "OK"
+        let hasError = !errorCode.isEmpty && !isOkErrorCode
+        var blockers: [String] = []
+        if hasError || !errorMessage.isEmpty {
+            let summaryCode = errorCode.isEmpty ? "ERROR" : errorCode
+            blockers.append(factoryErrorSummary(code: summaryCode, message: errorMessage, exitCode: effectiveExit))
+        }
+        let rawBlockers = messages(json["blockers"]) + messages(json["failures"])
+        for item in rawBlockers where item != errorCode && !blockers.contains(item) {
+            blockers.append(item)
+        }
+        let reasonText = hasError ? errorCode : stringValue(json["reason"])
         if blockers.isEmpty && !reasonText.isEmpty { blockers = [reasonText] }
+        let timedOut = run.timedOut || errorCode.uppercased() == "TIMEOUT" || effectiveExit == 124
         return FactoryRun(
             launchError: false,
-            exitCode: run.exitCode,
-            timedOut: run.timedOut,
+            exitCode: effectiveExit32,
+            timedOut: timedOut,
             parsed: true,
-            ok: boolValue(json["ok"]),
-            passed: boolValue(json["passed"]),
+            ok: boolValue(json["ok"]) && !hasError,
+            passed: boolValue(json["passed"]) && !hasError,
             awaitingConfiguration: boolValue(json["awaitingConfiguration"]),
             planId: stringValue(json["planId"]),
             canApply: boolValue(json["canApply"]),
@@ -718,39 +762,34 @@ enum ConsoleRuntime {
         )
     }
 
+    // Fixed argv only: no paths, no --home/--bundle/--layout, no commands, no token.
     static func runFactoryPlan(bundlePreferred: String) -> FactoryRun {
-        let ctx = makeContext(preferredBundle: bundlePreferred)
-        if let blocked = factoryExecutorGuard(ctx) { return blocked }
-        guard let assistant = ctx.assistantDir, let helper = ctx.factoryReset, let python = trustedPythonPath() else { return factoryDependency("helper_missing") }
-        guard let bundle = ctx.bundleDir else { return factoryDependency("bundle_missing") }
-        let arguments = [helper.path, "plan"] + factoryContextArguments(ctx, assistant: assistant, bundle: bundle)
-        return parseFactory(runHelper(executable: python, arguments: arguments, cwd: ctx.home, timeout: 240, captureStderr: true))
+        _ = bundlePreferred
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let problem = factoryAdminctlProblem() { return factoryDependency(problem) }
+        return parseFactory(runHelper(executable: factoryAdminctlPath, arguments: ["plan"], cwd: home, timeout: 360))
     }
 
     static func runFactoryApply(planId: String, bundlePreferred: String) -> FactoryRun {
-        let ctx = makeContext(preferredBundle: bundlePreferred)
-        if let blocked = factoryExecutorGuard(ctx) { return blocked }
-        guard let assistant = ctx.assistantDir, let helper = ctx.factoryReset, let python = trustedPythonPath() else { return factoryDependency("helper_missing") }
-        guard let bundle = ctx.bundleDir else { return factoryDependency("bundle_missing") }
-        let arguments = [helper.path, "apply", "--plan-id", planId, "--confirm-from-zero"] + factoryContextArguments(ctx, assistant: assistant, bundle: bundle)
-        return parseFactory(runHelper(executable: python, arguments: arguments, cwd: ctx.home, timeout: 3600, captureStderr: true))
+        _ = bundlePreferred
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let problem = factoryAdminctlProblem() { return factoryDependency(problem) }
+        return parseFactory(runHelper(executable: factoryAdminctlPath, arguments: ["apply", "--plan-id", planId, "--confirm-from-zero"], cwd: home, timeout: 3720))
     }
 
     static func runFactoryResume(runId: String, stateDir: String, bundlePreferred: String) -> FactoryRun {
-        let ctx = makeContext(preferredBundle: bundlePreferred)
-        if let blocked = factoryExecutorGuard(ctx) { return blocked }
-        guard let helper = ctx.factoryReset, let python = trustedPythonPath() else { return factoryDependency("helper_missing") }
-        let effectiveState = stateDir.isEmpty ? ctx.stateDir.path : stateDir
-        let arguments = [helper.path, "resume", "--run-id", runId, "--state-dir", effectiveState, "--confirm-from-zero"]
-        return parseFactory(runHelper(executable: python, arguments: arguments, cwd: ctx.home, timeout: 3600, captureStderr: true))
+        _ = stateDir
+        _ = bundlePreferred
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let problem = factoryAdminctlProblem() { return factoryDependency(problem) }
+        return parseFactory(runHelper(executable: factoryAdminctlPath, arguments: ["resume", "--run-id", runId, "--confirm-from-zero"], cwd: home, timeout: 3720))
     }
 
     static func runFactoryFinalize(runId: String, stateDir: String, credentialStatus: String) -> FactoryRun {
-        let ctx = makeContext(preferredBundle: "")
-        if let blocked = factoryExecutorGuard(ctx) { return blocked }
-        guard let helper = ctx.factoryReset, let python = trustedPythonPath() else { return factoryDependency("helper_missing") }
-        let effectiveState = stateDir.isEmpty ? ctx.stateDir.path : stateDir
-        let arguments = [helper.path, "finalize", "--state-dir", effectiveState, "--run-id", runId, "--credential-status", credentialStatus]
-        return parseFactory(runHelper(executable: python, arguments: arguments, cwd: ctx.home, timeout: 180, captureStderr: true))
+        _ = stateDir
+        _ = credentialStatus
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        if let problem = factoryAdminctlProblem() { return factoryDependency(problem) }
+        return parseFactory(runHelper(executable: factoryAdminctlPath, arguments: ["finalize", "--run-id", runId], cwd: home, timeout: 300))
     }
 }

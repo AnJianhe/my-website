@@ -1188,19 +1188,32 @@ final class ConsoleModel: ObservableObject {
 
     private func factoryDependencyText(_ code: String) -> String {
         switch code {
-        case "python_missing": return "未找到受信任的 Python 3，无法运行从零助手"
-        case "helper_missing": return "未找到可信的从零助手（应在 /Library/Application Support/RentAgent/assistant 等 root-owned 目录；~/.rent-agent 副本不被信任），未执行任何清理"
-        case "bundle_missing": return "未找到可信离线包（需要 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS）；可在工具管理中填写离线包目录"
-        case "launch_failed": return "无法启动从零助手，未执行任何清理"
-        case "root_executor_required": return "从零重置需要管理员安装的 root 可信执行器（root 拥有代码/策略/状态 + 认证 IPC）；当前尚未安装。GUI 以租客身份运行且不会自提权，未执行任何清理、也未运行从零助手。"
-        case "helper_untrusted": return "从零助手只在租客可写目录（如 ~/.rent-agent）或非 root 拥有目录找到，不能作为可信执行器；未执行任何清理。需要管理员安装 root-owned assistant 与 root executor。"
-        case "trusted_python_missing": return "未找到 root 拥有且不可被租客改写的 Python 3（例如 /usr/bin/python3），无法启动可信从零助手；未执行任何清理。"
-        default: return "从零流程依赖缺失（\(code)），未执行任何清理"
+        case "DAEMON_UNAVAILABLE": return "root 管理调用层不可用（DAEMON_UNAVAILABLE）：未找到可执行的 root-owned /Library/Application Support/RentAgent/bin/factory-adminctl，或 root daemon 未运行。请管理员按 FACTORY-ROOT-EXECUTOR.md 安装/启动（需可信 Python 3.9+）；未执行任何清理。"
+        default: return "从零调用层依赖不可用（\(code)），未执行任何清理"
         }
     }
 
+    /// Worker result codes are lower-case stable tokens; daemon errors are
+    /// UPPER_SNAKE (e.g. PLAN_UNKNOWN / BUSY / TIMEOUT / RUN_UNKNOWN).
+    private func actionOutcomeCode(_ raw: String, fallback: String) -> String {
+        let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if lowered.range(of: "^[a-z0-9_]{1,48}$", options: .regularExpression) != nil { return lowered }
+        return fallback
+    }
+
+    private var defaultCredentialStatusFile: String {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".rent-agent/factory/credentials-status.json").path
+    }
+
+    /// Daemon/client error JSON carries an UPPER_SNAKE `errorCode` in `reason`.
+    /// A blocked plan (ok=false, canApply=false) has audit blocker strings instead.
+    private func isFactoryDaemonError(_ run: FactoryRun) -> Bool {
+        run.reason.range(of: "^[A-Z][A-Z0-9_]+$", options: .regularExpression) != nil && run.reason != "OK"
+    }
+
     private func applyFactoryPlanResult(_ run: FactoryRun) {
-        factoryPlanReady = run.dependencyCode.isEmpty && run.parsed
+        let daemonError = isFactoryDaemonError(run)
+        factoryPlanReady = run.dependencyCode.isEmpty && run.parsed && !daemonError
         factoryPlanId = run.planId
         factoryCanApply = run.canApply
         factoryStages = run.stages
@@ -1209,7 +1222,9 @@ final class ConsoleModel: ObservableObject {
         if !run.dependencyCode.isEmpty {
             blockers = [factoryDependencyText(run.dependencyCode)]
         } else if !run.parsed {
-            blockers = [run.timedOut ? "检测超时" : "检测助手返回不可解析结果"]
+            blockers = run.blockers.isEmpty ? [run.timedOut ? "检测调用超时，结果未知；未执行任何清理" : "从零调用层返回不可解析结果；未执行任何清理"] : run.blockers
+        } else if daemonError && blockers.isEmpty {
+            blockers = ["从零调用失败（\(run.reason)），未执行任何清理"]
         } else if !run.canApply && blockers.isEmpty {
             blockers = ["检测未通过：存在未列明的阻塞项"]
         }
@@ -1228,7 +1243,11 @@ final class ConsoleModel: ObservableObject {
             if !run.dependencyCode.isEmpty {
                 self.factoryMessage = self.factoryDependencyText(run.dependencyCode)
             } else if !run.parsed {
-                self.factoryMessage = run.timedOut ? "从零检测超时，未执行任何清理" : "从零检测返回不可解析结果，未执行任何清理"
+                let reason = run.blockers.prefix(2).joined(separator: "；")
+                self.factoryMessage = "从零检测未得到有效结果，未执行任何清理" + (reason.isEmpty ? "（\(run.timedOut ? "超时" : "不可解析")）" : "：\(reason)")
+            } else if self.isFactoryDaemonError(run) {
+                let reason = self.factoryPlanBlockers.prefix(2).joined(separator: "；")
+                self.factoryMessage = "从零检测调用失败，未执行任何清理" + (reason.isEmpty ? "（\(run.reason)）" : "：\(reason)")
             } else if run.canApply {
                 self.factoryMessage = "检测完成：计划可执行。仍需服务端批准、配置密码复核、本机确认词与警告框确认，才会真正清理。"
             } else {
@@ -1275,13 +1294,14 @@ final class ConsoleModel: ObservableObject {
         applyFactoryPlanResult(plan)
         if !plan.dependencyCode.isEmpty {
             factoryMessage = factoryDependencyText(plan.dependencyCode)
-            await recordOutcome(actionId: action.id, status: "failed", code: plan.dependencyCode, exitCode: Int(plan.exitCode), count: nil, using: liveToken)
+            await recordOutcome(actionId: action.id, status: "failed", code: actionOutcomeCode(plan.dependencyCode, fallback: "daemon_unavailable"), exitCode: Int(plan.exitCode), count: nil, using: liveToken)
             if unlocked, self.token == liveToken { await refreshActions() }
             return
         }
         guard plan.parsed else {
             let code = plan.timedOut ? "plan_timeout" : "plan_failed"
-            factoryMessage = plan.timedOut ? "从零检测超时，未执行任何清理" : "从零检测返回不可解析结果，未执行任何清理"
+            let reason = plan.blockers.prefix(3).joined(separator: "；")
+            factoryMessage = "从零检测未得到有效结果，未执行任何清理" + (reason.isEmpty ? "（\(plan.timedOut ? "超时" : "不可解析")）" : "：\(reason)")
             await recordOutcome(actionId: action.id, status: "failed", code: code, exitCode: Int(plan.exitCode), count: nil, using: liveToken)
             if unlocked, self.token == liveToken { await refreshActions() }
             return
@@ -1289,7 +1309,13 @@ final class ConsoleModel: ObservableObject {
         guard plan.ok, plan.canApply, !plan.planId.isEmpty else {
             let reason = factoryPlanBlockers.prefix(3).joined(separator: "；")
             factoryMessage = "检测未通过，未执行任何清理：\(reason.isEmpty ? "canApply=false" : reason)"
-            await recordOutcome(actionId: action.id, status: "failed", code: "plan_blocked", exitCode: Int(plan.exitCode), count: nil, using: liveToken)
+            let planCode: String
+            if isFactoryDaemonError(plan) {
+                planCode = actionOutcomeCode(plan.reason, fallback: "plan_failed")
+            } else {
+                planCode = "plan_blocked"
+            }
+            await recordOutcome(actionId: action.id, status: "failed", code: planCode, exitCode: Int(plan.exitCode), count: nil, using: liveToken)
             if unlocked, self.token == liveToken { await refreshActions() }
             return
         }
@@ -1298,8 +1324,10 @@ final class ConsoleModel: ObservableObject {
         factoryStages = applied.stages
         factoryStageDetails = applied.stageDetails
         if applied.parsed && applied.awaitingConfiguration && !applied.runId.isEmpty {
-            let stateDir = applied.stateDir.isEmpty ? ConsoleRuntime.makeContext(preferredBundle: bundle).stateDir.path : applied.stateDir
-            let statusFile = applied.credentialStatusFile.isEmpty ? stateDir + "/credentials-status.json" : applied.credentialStatusFile
+            // daemon fixes the root state; credential status stays at the tenant-home
+            // path returned by root (fallback per FACTORY-ROOT-EXECUTOR.md).
+            let stateDir = applied.stateDir
+            let statusFile = applied.credentialStatusFile.isEmpty ? defaultCredentialStatusFile : applied.credentialStatusFile
             let pending = FactoryPendingRun(runId: applied.runId, stateDir: stateDir, credentialStatusFile: statusFile, actionId: action.id, stages: applied.stages)
             persistFactoryPending(pending)
             factoryRunId = pending.runId
@@ -1313,9 +1341,9 @@ final class ConsoleModel: ObservableObject {
             return
         }
         let failCode: String
-        if !applied.dependencyCode.isEmpty { failCode = applied.dependencyCode }
-        else if applied.timedOut { failCode = "factory_timeout" }
-        else { failCode = "factory_apply_failed" }
+        if !applied.dependencyCode.isEmpty { failCode = actionOutcomeCode(applied.dependencyCode, fallback: "daemon_unavailable") }
+        else if !applied.parsed { failCode = applied.timedOut ? "factory_timeout" : "factory_apply_failed" }
+        else { failCode = actionOutcomeCode(applied.reason, fallback: applied.timedOut ? "factory_timeout" : "factory_apply_failed") }
         await recordOutcome(actionId: action.id, status: "failed", code: failCode, exitCode: Int(applied.exitCode), count: nil, using: liveToken)
         let reason = applied.blockers.prefix(3).joined(separator: "；")
         factoryMessage = "从零重置未完成（\(failCode)）\(reason.isEmpty ? "" : "：\(reason)")。请按阻塞项处理后重新发起；未把未完成阶段当作成功。"
@@ -1330,7 +1358,7 @@ final class ConsoleModel: ObservableObject {
         factoryCredentialToken = ""
         let runId = factoryRunId
         let stateDir = factoryStateDir
-        let statusFile = factoryCredentialStatusFile
+        let statusFile = factoryCredentialStatusFile.isEmpty ? defaultCredentialStatusFile : factoryCredentialStatusFile
         let actionId = factoryCredentialActionId
         guard runId.range(of: "^[A-Za-z0-9_.-]{4,160}$", options: .regularExpression) != nil else {
             factoryMessage = "缺少有效的重置运行编号，无法继续"
@@ -1344,7 +1372,7 @@ final class ConsoleModel: ObservableObject {
             factoryMessage = "设备 token 需为 64 位十六进制字符"
             return
         }
-        guard !stateDir.isEmpty, !statusFile.isEmpty else {
+        guard !statusFile.isEmpty else {
             factoryMessage = "缺少凭据状态文件路径，无法继续"
             return
         }
@@ -1367,7 +1395,7 @@ final class ConsoleModel: ObservableObject {
 
     func retryFactoryFinalize() {
         guard unlocked, let token = self.token, !isFactoryWorking, factoryAwaitingCredentials,
-              !factoryRunId.isEmpty, !factoryStateDir.isEmpty, !factoryCredentialStatusFile.isEmpty else { return }
+              !factoryRunId.isEmpty else { return }
         isFactoryWorking = true
         let runId = factoryRunId
         let stateDir = factoryStateDir
@@ -1420,7 +1448,14 @@ final class ConsoleModel: ObservableObject {
             }
             return
         }
-        let code = !run.dependencyCode.isEmpty ? run.dependencyCode : (run.timedOut ? "finalize_timeout" : "factory_finalize_failed")
+        let code: String
+        if !run.dependencyCode.isEmpty {
+            code = actionOutcomeCode(run.dependencyCode, fallback: "daemon_unavailable")
+        } else if !run.parsed {
+            code = run.timedOut ? "finalize_timeout" : "factory_finalize_failed"
+        } else {
+            code = actionOutcomeCode(run.reason, fallback: run.timedOut ? "finalize_timeout" : "factory_finalize_failed")
+        }
         let reason = run.blockers.prefix(3).joined(separator: "；")
         factoryMessage = "最终验证未通过（\(code)）\(reason.isEmpty ? "" : "：\(reason)")。新凭据可能已写入但未确认上报；请核对后点“重试最终验证”，或重新发起。"
         if !actionId.isEmpty {
