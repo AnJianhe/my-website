@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleRentConfig, __configTest } from "./config-api.js";
-import { handleRentApi } from "./index.js";
+import websiteWorker from "../index.js";
 
 const PASSWORD = "correct-horse-session-test";
 const SESSION_SECRET = "x".repeat(48);
@@ -190,15 +190,15 @@ test("登录响应带 serverTime，设备不存在时正确密码也拿不到会
 	assert.ok(body.expiresAt - body.serverTime <= 3_600_000);
 });
 
-test("Worker 入口 /rent/api/config/* 路由到配置模块，不要求 ADMIN_TOKEN", async () => {
+test("Worker 入口 /rent/api/config/* 经外层白名单进入配置模块，不要求 ADMIN_TOKEN", async () => {
 	const kv = new MemoryKV();
 	kv.data.set("dev:test-device", JSON.stringify({ tokenHash: "secret" }));
 	const env = await envFor(kv);
-	const res = await handleRentApi(new Request("https://x.test/rent/api/config/session", {
+	const res = await websiteWorker.fetch(new Request("https://x.test/rent/api/config/session", {
 		method: "POST",
 		headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.44" },
 		body: JSON.stringify({ password: PASSWORD, deviceId: "test-device" }),
-	}), env);
+	}), { ...env, STATS: kv, KV: kv }, { waitUntil() {}, passThroughOnException() {} });
 	assert.equal(res.status, 200);
 	const data = await res.json();
 	assert.equal(data.ok, true);
