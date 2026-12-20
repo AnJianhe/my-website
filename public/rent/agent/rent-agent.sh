@@ -41,8 +41,10 @@
 #
 # 安全边界（改脚本前先读 README）：
 #   · 协助 ID 和验证码只在本次进程内存和请求体里出现，绝不写日志、stderr、文件；
-#   · 凭据只经 stdin 交给 jq 和 curl，不出现在命令行参数里（ps 看不到）；
-#   · 重置结果上报/交付响应体一律不写日志，日志里只有固定事件名；
+#   · 设备 token 不放进 curl 命令行参数：只写进 mktemp 创建的 0600 curl 配置文件，
+#     由 curl -K 读取；脚本退出/失败/收到信号时由 trap 清理临时目录；
+#     协助 ID/验证码与重置/交付/换码请求体只经 stdin 交给 curl，不进参数；
+#   · 心跳响应、重置结果上报/交付响应体一律不写日志，日志里只有固定事件名；
 #   · dry-run 在发心跳、跑重置、读任何 UU 凭据之前就退出；
 #   · 重置未通过/上报失败、找不到 uuyc-cli、CLI 失败、凭据无效都只记固定事件，
 #     只放弃本次交付，不影响指标上报的退出码；
@@ -72,7 +74,8 @@ RESET_HANDOVER="${RESET_HANDOVER:-0}"
 RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5.0 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
-AGENT_VERSION="5.1"
+#           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
+AGENT_VERSION="5.2"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
 RESET_SCRIPT_VERSION="reset-2026-12-20-apps"
 
@@ -82,6 +85,23 @@ die() { log "错误：$*"; exit 1; }
 [[ -n "${RENT_DEVICE_ID:-}" ]] || die "缺少 RENT_DEVICE_ID"
 [[ -n "${RENT_DEVICE_TOKEN:-}" ]] || die "缺少 RENT_DEVICE_TOKEN"
 command -v jq >/dev/null || die "缺少 jq，请先 brew install jq"
+# 若 token 是被父进程导出的环境变量，别让它再传给 curl/jq 等子进程；正常安装不会导出。
+export -n RENT_DEVICE_TOKEN 2>/dev/null || true
+
+# ---------- 认证临时文件清理 ----------
+AUTH_TMP_DIR=""
+AUTH_CONFIG=""
+cleanup_auth_tmp() {
+	if [[ -n "${AUTH_TMP_DIR:-}" ]]; then
+		rm -rf -- "$AUTH_TMP_DIR" 2>/dev/null || true
+		AUTH_TMP_DIR=""
+		AUTH_CONFIG=""
+	fi
+}
+trap cleanup_auth_tmp EXIT
+trap 'cleanup_auth_tmp; exit 130' INT
+trap 'cleanup_auth_tmp; exit 143' TERM
+trap 'cleanup_auth_tmp; exit 129' HUP
 
 # ---------- 采集运行指标 ----------
 collect_metrics() {
@@ -162,6 +182,39 @@ is_hex16() {
 		*[!0-9a-f]*) return 1 ;;
 	esac
 	[[ ${#1} -eq 16 ]]
+}
+
+# ---------- curl 认证配置（不经 argv） ----------
+# 设备 token 只写入 mktemp 私有目录里的 0600 curl 配置文件，curl 用 -K 读取；
+# 参数里只有临时文件路径（随机名，不含 token）。退出/失败/信号由 trap 清理。
+# 返回非零时不打印 token，由调用方只记固定事件。
+setup_auth_config() {
+	local token old_umask
+	token="${RENT_DEVICE_TOKEN:-}"
+	# 实际设备 token 是 64 位 hex；这里允许常见 token 字符，拒绝引号/反斜杠/换行/空白等
+	# 可能破坏 curl 配置或请求头的字符。
+	case "$token" in
+		""|*[!A-Za-z0-9._+/=-]*) return 1 ;;
+	esac
+	old_umask="$(umask)" || old_umask=""
+	umask 077
+	AUTH_TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rent-agent-auth.XXXXXX" 2>/dev/null)" || AUTH_TMP_DIR=""
+	if [[ -n "$old_umask" ]]; then umask "$old_umask"; fi
+	[[ -n "$AUTH_TMP_DIR" ]] || return 1
+	if ! chmod 700 "$AUTH_TMP_DIR" 2>/dev/null; then
+		cleanup_auth_tmp
+		return 1
+	fi
+	AUTH_CONFIG="${AUTH_TMP_DIR}/curl-auth.conf"
+	if ! ( umask 077; printf 'header = "Authorization: Bearer %s"\n' "$token" > "$AUTH_CONFIG" ) 2>/dev/null; then
+		cleanup_auth_tmp
+		return 1
+	fi
+	if ! chmod 600 "$AUTH_CONFIG" 2>/dev/null; then
+		cleanup_auth_tmp
+		return 1
+	fi
+	return 0
 }
 
 # ---------- UU 登录自检（只读） ----------
@@ -345,8 +398,8 @@ run_delivery() {
 		*) reset_passed_json='false' ;;
 	esac
 
-	# 上报重置结果。值只经 stdin 交给 jq 和 curl，命令行参数里只有设备号 / 交付编号；
-	# 请求体和响应都不写日志。
+	# 上报重置结果。请求体只经 stdin 交给 jq 和 curl；认证头由 0600 的 -K 配置文件读取，
+	# 命令行参数里只有 URL 和临时配置路径（没有 token）；请求体和响应都不写日志。
 	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
 	reason_esc="$(printf '%s' "$reset_reason" | json_string)"
 	if [[ -z "$device_esc" || -z "$reason_esc" ]]; then
@@ -355,8 +408,8 @@ run_delivery() {
 	fi
 	payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"passed\":$reset_passed_json,\"items\":$reset_items,\"reason\":$reason_esc,\"agentVersion\":\"$AGENT_VERSION\",\"scriptVersion\":\"$reset_script_version\"}"
 	reset_resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+		-K "$AUTH_CONFIG" \
 		-X POST \
-		-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
 		-H "Content-Type: application/json" \
 		--data-binary @- \
 		"${RENT_API_BASE}/rent/api/device/reset" 2>/dev/null)"
@@ -408,7 +461,7 @@ run_delivery() {
 	# 新验证码已经生成：旧码此时已经失效，和「到期/退租/退款后换新凭据」是同一件事。
 	DELIVERY_FRESH_CODE=1
 
-	# 3. 回传凭据。值只经 stdin 进 jq、进 curl，命令行参数里只有设备号 / 交付编号。
+	# 3. 回传凭据。协助 ID / 验证码与请求体只经 stdin 进 jq、进 curl；token 在 0600 -K 配置里。
 	assist_esc="$(printf '%s' "$assist_id" | json_string)"
 	code_esc="$(printf '%s' "$code" | json_string)"
 	if [[ -z "$assist_esc" || -z "$code_esc" ]]; then
@@ -422,8 +475,8 @@ run_delivery() {
 	ok=0
 	while [[ $attempt -le 3 ]]; do
 		resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+			-K "$AUTH_CONFIG" \
 			-X POST \
-			-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
 			-H "Content-Type: application/json" \
 			--data-binary @- \
 			"${RENT_API_BASE}/rent/api/device/delivery" 2>/dev/null)"
@@ -510,8 +563,8 @@ run_rotate() {
 		payload="{\"deviceId\":$device_esc,\"rotated\":false,\"error\":$error_esc}"
 		# 服务端收到失败只回 ok、不清待办；上报本身失败也不影响心跳退出码。
 		printf '%s' "$payload" | curl -sS --max-time 30 \
+			-K "$AUTH_CONFIG" \
 			-X POST \
-			-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
 			-H "Content-Type: application/json" \
 			--data-binary @- \
 			"${RENT_API_BASE}/rent/api/device/rotate" >/dev/null 2>&1
@@ -524,8 +577,8 @@ run_rotate() {
 	ready=0
 	while [[ $attempt -le 3 ]]; do
 		resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+			-K "$AUTH_CONFIG" \
 			-X POST \
-			-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
 			-H "Content-Type: application/json" \
 			--data-binary @- \
 			"${RENT_API_BASE}/rent/api/device/rotate" 2>/dev/null)"
@@ -561,17 +614,23 @@ if [[ $DRY_RUN -eq 1 ]]; then
 	exit 0
 fi
 
-resp="$(curl -sS --max-time 30 \
+# 设备 token 只经 0600 的 curl 配置文件（-K）传递，不进 argv；请求体也只经 stdin。
+if ! setup_auth_config; then
+	log "认证配置初始化失败，跳过本次上报"
+	exit 1
+fi
+
+resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
+	-K "$AUTH_CONFIG" \
 	-X POST \
-	-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}" \
 	-H "Content-Type: application/json" \
-	--data-binary "$payload" \
+	--data-binary @- \
 	"${RENT_API_BASE}/rent/api/device/report" 2>&1)"
 
-log "上报结果：$resp"
-
-# 401 说明 token 失效，提示但不退出非零（避免 launchd 反复重启刷日志）
+# 心跳响应只用于解析，绝不写日志（可能含待办/账号字段）；日志只记固定结果。
+# 401 说明 token 失效，提示但 exit 2（launchd 由 KeepAlive 配置决定是否重启）。
 if printf '%s' "$resp" | grep -q '"ok":true'; then
+	log "上报结果：成功"
 	# 心跳成功后才看交付待办与换新凭据待办；没有对应字段时行为和纯指标上报完全一致。
 	delivery_id="$(json_field "$resp" '.delivery.deliveryId')"
 	order_id="$(json_field "$resp" '.delivery.orderId')"
@@ -598,8 +657,10 @@ if printf '%s' "$resp" | grep -q '"ok":true'; then
 	fi
 	exit 0
 elif printf '%s' "$resp" | grep -q '设备认证失败'; then
+	log "上报结果：设备认证失败"
 	log "设备 token 无效，请到后台重新下发 token 并更新 $ENV_FILE"
 	exit 2
 else
+	log "上报结果：失败"
 	exit 1
 fi

@@ -62,7 +62,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.1**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.2**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.2 = 设备 token 不再进 curl argv、心跳响应原文不写日志；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
@@ -90,7 +90,7 @@ chmod 600 ~/.rent-agent/rent-agent.env
 ~/.rent-agent/rent-agent.sh             # 真跑一次（没有交付待办时不会执行重置）
 ```
 
-看到 `上报结果：{"ok":true,...}` 就说明通了。重置脚本的默认模式永远是 dry-run，只有 `--apply` 才真删；**代理交付默认执行 `reset-macos.sh --apply --wipe-user-data`**（连六个用户目录一起清，除非在 `rent-agent.env` 设 `RESET_WIPE_USER_DATA=0`）；手动 `reset-macos.sh --apply` 默认只清登录态/凭据，不碰六个用户目录。
+看到 `上报结果：成功` 就说明通了（心跳响应原文不再写日志；失败/认证失败只记 `上报结果：失败` / `上报结果：设备认证失败`）。重置脚本的默认模式永远是 dry-run，只有 `--apply` 才真删；**代理交付默认执行 `reset-macos.sh --apply --wipe-user-data`**（连六个用户目录一起清，除非在 `rent-agent.env` 设 `RESET_WIPE_USER_DATA=0`）；手动 `reset-macos.sh --apply` 默认只清登录态/凭据，不碰六个用户目录。
 
 **心跳里的进程名只能说明「UU 在跑」，说明不了「UU 已登录」**。要确认登录态就跑 `--uu-check`：
 
@@ -650,9 +650,10 @@ handover 只把这些路径的「存在/可读」写进 JSON（`steps.permission
 ## 安全边界（凭据）
 
 - 协助 ID / 验证码只在本次进程内存里出现，**不写日志、不写 stderr、不落任何文件**；
-- 凭据只通过 **stdin** 交给 `jq` 和 `curl`，不出现在命令行参数里（`ps` 看不到）；
+- **设备 token 不再进 curl 命令行参数**：发包前把认证头写进 `mktemp -d` 创建的私有目录（0700）里的 `curl-auth.conf`（0600），curl 用 `-K` 读取；命令行里只有随机临时路径，不含 token。脚本正常退出、失败或收到 INT/TERM/HUP 都由 `trap` 删除临时目录；硬杀（SIGKILL/断电）不在 trap 覆盖范围内，依赖系统临时目录清理策略；
+- 协助 ID / 验证码与重置、交付、换码请求体只通过 **stdin** 交给 `jq` / `curl`，不出现在命令行参数、不落盘；
 - 日志里只有固定事件名，例如 `交付：读取协助 ID 失败，跳过本次交付`、`交付：凭据已回传，后台会发给客户`，不带任何凭据、不带 CLI 原始输出；
-- 重置脚本的 stdout JSON 只解析、不写日志；重置结果上报的请求体和响应体也不写日志。`items` 里只有路径，不含凭据或 `rent-agent.env` 内容；
+- 心跳响应原文、重置脚本的 stdout JSON、重置结果/交付/换码的请求体和响应体一律只解析、不写日志。`items` 里只有路径，不含凭据或 `rent-agent.env` 内容；
 - `--dry-run` 在发心跳之前就退出，**不执行交付、不跑重置、不读取任何 UU 凭据**；
 - 找不到重置脚本、重置未通过、重置结果上报失败、找不到 `uuyc-cli`、CLI 返回失败、凭据为空或超长、待办字段格式不对，都只记录固定事件并跳过本次交付，不影响指标上报；
 - 交付流程里 `assist reset-code` 只调一次，回传重试只重复 POST，绝不重新刷新验证码；
@@ -737,7 +738,8 @@ node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 `rent-agent.test.cjs` 使用隔离目录和模拟命令（`curl`、`uuyc-cli`、`jq`、`reset-macos.sh`、`handover-macos.sh` 都是 mock），覆盖：
 
 - dry-run 不调用网络、不执行重置、不读取 UU 凭据、不输出 token；
-- 正常上报的请求体只有设备编号和指标，认证 token 只放在请求头；
+- 正常上报的请求体只有设备编号和指标；设备 token 只经 `0600` 的 `-K` 临时配置文件作为请求头发送，不出现在任何 curl argv/输出里；认证临时文件与私有目录在退出、认证失败、其他失败后都清理（POSIX 断言 0600/0700）；token 含引号/换行/空白等危险字符或 `TMPDIR` 不可用时 fail closed，不发请求、不打印 token；
+- 心跳响应原文不写日志：成功 / 设备认证失败（退出 2）/ 其他失败（退出 1）只记固定结果事件；响应里带标记字段也不会出现在 stdout/stderr；
 - 心跳没有 `delivery` 时不调用 `uuyc-cli`、不执行重置脚本、不上报重置结果；
 - 有 `delivery` 时先执行重置脚本并上报重置结果，通过后才按顺序调用一次 `assist id`、一次 `reset-code`，然后回传凭据；
 - 重置未通过时仍上报结果，但不碰 UU 凭据、不回传凭据，日志输出固定放弃事件，退出码仍是 0；
@@ -749,7 +751,8 @@ node --test "scripts/rent-agent/*.test.cjs"   # 四个测试一起跑
 - `reset-code` 失败时单轮最多尝试 3 次并上报 `{deviceId, rotated:false, error}`；下一次心跳仍能正常换码并确认；
 - 同一轮心跳同时有 `delivery` 与 `rotate` 时，交付换过新码后只再 POST 一次 `rotated:true`，不会第二次调 `reset-code`；
 - 换码成功后确认 POST 失败只重试 POST（最多 3 次），不会重新刷新验证码；找不到 `uuyc-cli` 时上报 `rotated:false` 且退出码仍是 0；
-- 协助 ID / 验证码不出现在 stdout、stderr 和命令行参数里；
+- 协助 ID / 验证码不出现在 stdout、stderr 和命令行参数里；设备 token 不出现在 stdout/stderr/任何 curl 参数里；
+- 源码守卫：不存在 `-H "Authorization: Bearer ${RENT_DEVICE_TOKEN}"`，5 处 curl 都用 `-K "$AUTH_CONFIG"`；不存在 `log "上报结果：$resp"`；认证临时文件有 `trap ... EXIT/INT/TERM/HUP` 清理；
 - `RESET_HANDOVER` 默认关闭；=1 时在凭据回传成功后才调用 `handover-macos.sh --apply` 并带上重置 JSON；dry-run 时调用收尾但不带 `--apply`；凭据回传失败时**不**调用（避免重启循环）；
 - 脚本不含 bash 4+ 专有语法（保持 bash 3.2 兼容）。
 
