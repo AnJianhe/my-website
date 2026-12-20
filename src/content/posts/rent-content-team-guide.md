@@ -111,4 +111,4 @@ draft: false
 ~~安建赫：写完发现最像人话的一句，居然还是「不是一根管子」。~~
 ~~陈意露：那这句拿去做封面。~~
 
-租赁页：[mycathe.com/rent](https://mycathe.com/rent/)；协议和隐私声明都在页面底部。
+租赁页：[mycathe.cn/rent](https://mycathe.cn/rent/)；协议和隐私声明都在页面底部。

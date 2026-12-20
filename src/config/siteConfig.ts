@@ -12,7 +12,7 @@ export const siteConfig: SiteConfig = {
 	subtitle: "个人博客",
 
 	// 站点 URL
-	site_url: "https://mycathe.com",
+	site_url: "https://mycathe.cn",
 
 	// 站点描述
 	description: "CatHe 的个人博客，记录生活与技术。",

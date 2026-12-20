@@ -16,10 +16,10 @@ draft: false
 四步就能拿到压缩包：
 
 [grid]
-![1. 点左上角菜单](https://dl.mycathe.com/img/tutorial/step1-lg.webp)
-![2. 点左下角头像](https://dl.mycathe.com/img/tutorial/step2-lg.webp)
-![3. 设置里点数据管理](https://dl.mycathe.com/img/tutorial/step3-lg.webp)
-![4. 点导出所有历史对话](https://dl.mycathe.com/img/tutorial/step4-lg.webp)
+![1. 点左上角菜单](https://dl.mycathe.cn/img/tutorial/step1-lg.webp)
+![2. 点左下角头像](https://dl.mycathe.cn/img/tutorial/step2-lg.webp)
+![3. 设置里点数据管理](https://dl.mycathe.cn/img/tutorial/step3-lg.webp)
+![4. 点导出所有历史对话](https://dl.mycathe.cn/img/tutorial/step4-lg.webp)
 [/grid]
 
 ### 1. 打开 App，点左上角菜单

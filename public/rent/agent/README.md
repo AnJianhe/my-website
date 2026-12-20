@@ -46,14 +46,14 @@ chmod 700 ~/.rent-agent/rent-agent.sh ~/.rent-agent/reset-macos.sh ~/.rent-agent
 
 **升级（不重装、不动 token）**：代理 v3 起交付依赖 `reset-macos.sh`，两个脚本都要更新；代理 v5.0 起到期 / 退租 / 退款后还会自动换新 UU 验证码（同样依赖 `uuyc-cli`）；要用交付收尾就再加一个 `handover-macos.sh`。三个文件都托管在本站，GitHub raw 在国内经常被连接重置，所以优先用这三个地址：
 
-- <https://mycathe.com/rent/agent/rent-agent.sh>
-- <https://mycathe.com/rent/agent/reset-macos.sh>
-- <https://mycathe.com/rent/agent/handover-macos.sh>（可选）
+- <https://mycathe.cn/rent/agent/rent-agent.sh>
+- <https://mycathe.cn/rent/agent/reset-macos.sh>
+- <https://mycathe.cn/rent/agent/handover-macos.sh>（可选）
 
 ```bash
-curl -fsSL https://mycathe.com/rent/agent/rent-agent.sh -o /tmp/rent-agent.sh && shasum -a 256 /tmp/rent-agent.sh
-curl -fsSL https://mycathe.com/rent/agent/reset-macos.sh -o /tmp/reset-macos.sh && shasum -a 256 /tmp/reset-macos.sh
-curl -fsSL https://mycathe.com/rent/agent/handover-macos.sh -o /tmp/handover-macos.sh && shasum -a 256 /tmp/handover-macos.sh
+curl -fsSL https://mycathe.cn/rent/agent/rent-agent.sh -o /tmp/rent-agent.sh && shasum -a 256 /tmp/rent-agent.sh
+curl -fsSL https://mycathe.cn/rent/agent/reset-macos.sh -o /tmp/reset-macos.sh && shasum -a 256 /tmp/reset-macos.sh
+curl -fsSL https://mycathe.cn/rent/agent/handover-macos.sh -o /tmp/handover-macos.sh && shasum -a 256 /tmp/handover-macos.sh
 # 哈希与仓库 scripts/rent-agent/ 下同名文件一致时再装
 install -m 700 /tmp/rent-agent.sh ~/.rent-agent/rent-agent.sh
 install -m 700 /tmp/reset-macos.sh ~/.rent-agent/reset-macos.sh
@@ -72,7 +72,7 @@ launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 cat > ~/.rent-agent/rent-agent.env <<'EOF'
 RENT_DEVICE_ID=mini-01
 RENT_DEVICE_TOKEN=这里粘贴后台下发的 64 位 token
-RENT_API_BASE=https://mycathe.com
+RENT_API_BASE=https://mycathe.cn
 EOF
 chmod 600 ~/.rent-agent/rent-agent.env
 ```
@@ -206,12 +206,12 @@ launchctl print gui/$(id -u)/com.cathe.rentagent.tools | head -n 5
 
 两个新文件都托管在本站（GitHub raw 在国内经常被连接重置），优先从这里下：
 
-- <https://mycathe.com/rent/agent/install-ai-tools.sh>
-- <https://mycathe.com/rent/agent/com.cathe.rentagent.tools.plist>
+- <https://mycathe.cn/rent/agent/install-ai-tools.sh>
+- <https://mycathe.cn/rent/agent/com.cathe.rentagent.tools.plist>
 
 ```bash
-curl -fsSL https://mycathe.com/rent/agent/install-ai-tools.sh -o /tmp/install-ai-tools.sh && shasum -a 256 /tmp/install-ai-tools.sh
-curl -fsSL https://mycathe.com/rent/agent/com.cathe.rentagent.tools.plist -o /tmp/com.cathe.rentagent.tools.plist && shasum -a 256 /tmp/com.cathe.rentagent.tools.plist
+curl -fsSL https://mycathe.cn/rent/agent/install-ai-tools.sh -o /tmp/install-ai-tools.sh && shasum -a 256 /tmp/install-ai-tools.sh
+curl -fsSL https://mycathe.cn/rent/agent/com.cathe.rentagent.tools.plist -o /tmp/com.cathe.rentagent.tools.plist && shasum -a 256 /tmp/com.cathe.rentagent.tools.plist
 # 哈希与仓库 scripts/rent-agent/ 下同名文件一致时再装
 install -m 700 /tmp/install-ai-tools.sh ~/.rent-agent/install-ai-tools.sh
 sed -i '' "s/REPLACE_ME/$(whoami)/g" /tmp/com.cathe.rentagent.tools.plist
@@ -277,9 +277,9 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 
 需要本机已有 Node.js（建议 24.x，含 npm）、`curl.exe`、`tar.exe`，并已连上可用代理/VPN；双击 `build-ai-tools-offline.cmd` 即可（等价于运行 `build-ai-tools-offline.ps1`）。构建器与双击入口也托管在站点，可直接下载：
 
-- <https://mycathe.com/rent/agent/build-ai-tools-offline.cmd>
-- <https://mycathe.com/rent/agent/build-ai-tools-offline.ps1>
-- <https://mycathe.com/rent/agent/install-ai-tools-offline.command>
+- <https://mycathe.cn/rent/agent/build-ai-tools-offline.cmd>
+- <https://mycathe.cn/rent/agent/build-ai-tools-offline.ps1>
+- <https://mycathe.cn/rent/agent/install-ai-tools-offline.command>
 
 ```powershell
 # 默认 arm64（Apple 芯片 Mac mini）；需要 Intel 时用 -Arch x64

@@ -6,8 +6,8 @@ export const backgroundWallpaper: BackgroundWallpaperConfig = {
 	playerEnable: false,
 
 	src: {
-		desktop: ["https://dl.mycathe.com/img/bg-desk.webp"],
-		mobile: ["https://dl.mycathe.com/img/bg-mobile.webp"],
+		desktop: ["https://dl.mycathe.cn/img/bg-desk.webp"],
+		mobile: ["https://dl.mycathe.cn/img/bg-mobile.webp"],
 	},
 
 	common: {

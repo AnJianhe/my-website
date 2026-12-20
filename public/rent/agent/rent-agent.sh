@@ -17,7 +17,7 @@
 # 环境变量（写在 rent-agent.env 里，权限 600）：
 #   RENT_DEVICE_ID    设备编号，例如 mini-01（必须和服务端设备台账一致）
 #   RENT_DEVICE_TOKEN 设备 token（后台「下发 token」时给的 64 位串）
-#   RENT_API_BASE     默认 https://mycathe.com
+#   RENT_API_BASE     默认 https://mycathe.cn
 #   UUYC_CLI          可选，uuyc-cli 路径，默认 /usr/local/bin/uuyc-cli
 #                     （只给非标准安装路径和隔离测试用，正常部署不需要设）
 #   RESET_SCRIPT      可选，客户隔离重置脚本路径，默认与本脚本同目录的
@@ -61,7 +61,7 @@ if [[ -f "$ENV_FILE" ]]; then
 	# shellcheck disable=SC1090
 	source "$ENV_FILE"
 fi
-RENT_API_BASE="${RENT_API_BASE:-https://mycathe.com}"
+RENT_API_BASE="${RENT_API_BASE:-https://mycathe.cn}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
 # 默认连租客文件一起清（用户明确要求）；设 RESET_WIPE_USER_DATA=0 退回「只清登录态/会话」
