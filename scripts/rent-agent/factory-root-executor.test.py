@@ -87,6 +87,8 @@ def make_source(base):
     write(console / "install-console.command", "#!/bin/bash\n# fixture install\n", 0o755)
     write(console / "Info.plist", "<plist/>")
     write(console / "RentConsoleApp.swift", "// fixture\n")
+    write(console / "ConsoleRuntime.swift", "// fixture\n")
+    write(console / "ManagementViews.swift", "// fixture\n")
     write(console / "com.cathe.rentagent.console.plist", "<plist/>")
     return src
 
@@ -142,18 +144,22 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertTrue(data["ok"] and data["passed"] and data["passed"] is True and data["dryRun"] is False, data)
         for rel in ("assistant/factory-reset.py", "assistant/factory-reinstall.py", "assistant/factory-credentials.py",
+                    "assistant/tenant-cleanup.py",
                     "assistant/factory-admind.py", "assistant/factory-adminctl.py", "assistant/provision-detect.py",
                     "assistant/extension-baseline.py", "assistant/extension-layouts.catalog.json",
                     "assistant/factory-reset-policy.json", "assistant/FACTORY-ROOT-EXECUTOR.md",
                     "extensions/layout.json", "config/factory-admin.json", "python/bin/python3",
                     "offline-bundle/payload/manifest.env", "offline-bundle/payload/SHA256SUMS",
                     "offline-bundle/rent-agent/mac-console/Info.plist",
+                    "offline-bundle/rent-agent/mac-console/ConsoleRuntime.swift",
+                    "offline-bundle/rent-agent/mac-console/ManagementViews.swift",
                     "offline-bundle/antigravity/Antigravity-IDE-arm64.dmg",
                     "install-manifest.json", "bin/factory-adminctl",
                     "launchd/com.cathe.rentagent.factory-admin.plist"):
             self.assertTrue((self.root / rel).is_file(), "missing installed file " + rel)
         self.assertFalse((self.root / "offline-bundle" / "rent-agent" / "factory-reset.py").exists())
         self.assertTrue((self.root / "factory-state").is_dir() and (self.root / "factory-baseline").is_dir())
+
         cfg = json.loads((self.root / "config" / "factory-admin.json").read_text(encoding="utf-8"))
         self.assertEqual(cfg["tenantUid"], 501); self.assertEqual(cfg["tenantGid"], 20)
         self.assertEqual(cfg["home"], str(self.base / "Users" / "rent"))
@@ -529,6 +535,18 @@ else:
         self.assertNotEqual(proc.returncode, 0)
         self.assertIsInstance(r, dict); self.assertFalse(r["ok"])
         self.assertEqual(r["error"]["code"], "DAEMON_UNAVAILABLE")
+
+    def test_repo_ships_every_runtime_dependency_and_console_source(self):
+        # Regression: PR #226 copied the helpers into git but omitted tenant-cleanup.py,
+        # which factory-reset.py imports at startup, and the two newer Swift files
+        # required by build-app.command. A test run from the development bundle could
+        # mask the omission; these assertions must pass from a clean git checkout.
+        for rel in fi.ASSISTANT_FILES:
+            self.assertTrue((HERE / rel).is_file(), "repo missing assistant runtime dependency: " + rel)
+        self.assertIn("tenant-cleanup.py", fi.ASSISTANT_FILES)
+        for rel in ("RentConsoleApp.swift", "ConsoleRuntime.swift", "ManagementViews.swift"):
+            self.assertIn("rent-agent/mac-console/" + rel, fi.BUNDLE_REQUIRED, "installer bundle check omits GUI source " + rel)
+            self.assertTrue((HERE / "mac-console" / rel).is_file(), "repo missing GUI source " + rel)
 
 
 if __name__ == "__main__":

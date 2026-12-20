@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "kind": "rent-agent-tenant-cleanup-policy",
+  "reviewedAt": "2026-12-20",
+  "status": "template-not-mac-verified",
+  "note": "完整用户级清理策略模板：HOME 根默认删除未受保护项；受保护容器内的未分类项进入 manualReview，不删除且不判通过。先把本文件复制到 root 拥有、组/其他不可写的位置，在目标 Mac 的临时租客账户 dry-run 逐项核对并补齐分类后才能用于真实交付。",
+  "protected": [
+    {
+      "path": ".rent-agent",
+      "kind": "tree",
+      "reason": "租赁代理运行配置、脚本、设备 token 环境文件、日志与安装状态"
+    },
+    {
+      "path": "Library/LaunchAgents/com.cathe.rentagent.plist",
+      "kind": "file",
+      "reason": "租赁代理 LaunchAgent"
+    },
+    {
+      "path": "Library/LaunchAgents/com.cathe.rentagent.tools.plist",
+      "kind": "file",
+      "reason": "AI 工具安装 LaunchAgent"
+    },
+    {
+      "path": "Library/Application Support/UURemote",
+      "kind": "tree",
+      "reason": "UU 远程配置/登录态；原 reset 已一直保留该目录（未在 Mac 核实内部布局，先保护）"
+    },
+    {
+      "path": ".zprofile",
+      "kind": "file",
+      "reason": "安装器可能在末尾写入受管 PATH 区块"
+    },
+    {
+      "path": ".zshrc",
+      "kind": "file",
+      "reason": "安装器可能在末尾写入受管 PATH 区块"
+    },
+    {
+      "path": ".bash_profile",
+      "kind": "file",
+      "reason": "安装器可能在末尾写入受管 PATH 区块"
+    },
+    {
+      "path": ".profile",
+      "kind": "file",
+      "reason": "安装器可能在末尾写入受管 PATH 区块"
+    },
+    {
+      "path": ".claude.json",
+      "kind": "file",
+      "reason": "Claude Code 全局配置/状态；原 reset 从未清理该文件；是否含账号凭据需在 Mac 核实后决定"
+    }
+  ],
+  "containers": [
+    {
+      "path": ".codex",
+      "default": "manual",
+      "reason": "Codex 运行/配置目录；只清理既有凭证/会话项，未核实项交人工",
+      "protect": [
+        {
+          "path": "config.toml",
+          "kind": "file",
+          "reason": "Codex 用户配置（既有 reset 保留）"
+        }
+      ],
+      "delete": [
+        {
+          "path": "auth.json",
+          "kind": "file",
+          "reason": "登录态（既有 reset 清理）"
+        },
+        {
+          "path": "auth.json.lock",
+          "kind": "file",
+          "reason": "登录态锁文件（既有 reset 清理）"
+        },
+        {
+          "path": "sessions",
+          "kind": "tree",
+          "reason": "本地会话（既有 reset 清理）"
+        },
+        {
+          "path": "archived_sessions",
+          "kind": "tree",
+          "reason": "归档会话（既有 reset 清理）"
+        },
+        {
+          "path": "history.jsonl",
+          "kind": "file",
+          "reason": "命令历史（既有 reset 清理）"
+        },
+        {
+          "path": "session_index.jsonl",
+          "kind": "file",
+          "reason": "会话索引（既有 reset 清理）"
+        }
+      ]
+    },
+    {
+      "path": ".claude",
+      "default": "manual",
+      "reason": "Claude Code 配置目录；只清理既有凭证/会话项，未核实项交人工",
+      "protect": [
+        {
+          "path": "settings.json",
+          "kind": "file",
+          "reason": "Claude Code 用户配置（既有 reset 保留）"
+        }
+      ],
+      "delete": [
+        {
+          "path": ".credentials.json",
+          "kind": "file",
+          "reason": "登录态（既有 reset 清理）"
+        },
+        {
+          "path": "projects",
+          "kind": "tree",
+          "reason": "本地会话（既有 reset 清理）"
+        },
+        {
+          "path": "todos",
+          "kind": "tree",
+          "reason": "会话待办缓存（既有 reset 清理）"
+        },
+        {
+          "path": "shell-snapshots",
+          "kind": "tree",
+          "reason": "shell 快照（既有 reset 清理）"
+        }
+      ]
+    },
+    {
+      "path": ".dsh",
+      "default": "manual",
+      "reason": "DSH 配置目录；profiles、.env 等未逐项核实，除明确项外交人工",
+      "protect": [
+        {
+          "path": "AGENTS.md",
+          "kind": "file",
+          "reason": "DSH 用户全局指令（既有 reset 保留）"
+        }
+      ],
+      "delete": [
+        {
+          "path": ".credentials.yaml",
+          "kind": "file",
+          "reason": "登录态（既有 reset 清理）"
+        },
+        {
+          "path": ".credentials.yaml.bak",
+          "kind": "file",
+          "reason": "登录态备份（既有 reset 清理）"
+        },
+        {
+          "path": "sessions",
+          "kind": "tree",
+          "reason": "本地会话（既有 reset 清理）"
+        },
+        {
+          "path": ".env",
+          "kind": "file",
+          "reason": "安装版 DSH 源码显示 dsh-credentials-local 使用 $DSH_HOME/.env 存凭据；原 reset 未含此项，需 Mac 核实后决定"
+        }
+      ]
+    },
+    {
+      "path": ".agents",
+      "default": "manual",
+      "reason": "跨工具 Agent 配置根；已安装基线目录自动保护，其余不猜测删除",
+      "delete": []
+    },
+    {
+      "path": ".gemini",
+      "default": "manual",
+      "reason": "Antigravity 配置根；已安装基线目录自动保护，其余不猜测删除",
+      "delete": []
+    },
+    {
+      "path": "Library",
+      "default": "manual",
+      "reason": "macOS 用户 Library：只删除已确认租客数据/缓存和浏览器登录态，其他应用用数据与系统托管项交人工",
+      "protect": [],
+      "delete": [
+        {
+          "path": "Caches",
+          "kind": "tree",
+          "reason": "用户缓存，系统/应用会重建"
+        },
+        {
+          "path": "Logs",
+          "kind": "tree",
+          "reason": "用户日志"
+        },
+        {
+          "path": "HTTPStorages",
+          "kind": "tree",
+          "reason": "HTTP 缓存/Cookie 存储"
+        },
+        {
+          "path": "Saved Application State",
+          "kind": "tree",
+          "reason": "应用恢复状态"
+        },
+        {
+          "path": "Safari",
+          "kind": "tree",
+          "reason": "Safari 用户数据（既有 reset 清理）"
+        },
+        {
+          "path": "WebKit",
+          "kind": "tree",
+          "reason": "WebKit 数据（既有 reset 清理）"
+        },
+        {
+          "path": "Cookies",
+          "kind": "tree",
+          "reason": "Cookie 数据（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Google",
+          "kind": "tree",
+          "reason": "Chrome 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Chromium",
+          "kind": "tree",
+          "reason": "Chromium 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Microsoft Edge",
+          "kind": "tree",
+          "reason": "Edge 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Firefox",
+          "kind": "tree",
+          "reason": "Firefox 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/BraveSoftware",
+          "kind": "tree",
+          "reason": "Brave 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Arc",
+          "kind": "tree",
+          "reason": "Arc 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Opera",
+          "kind": "tree",
+          "reason": "Opera 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Application Support/Vivaldi",
+          "kind": "tree",
+          "reason": "Vivaldi 登录态/profile（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.apple.Safari",
+          "kind": "tree",
+          "reason": "Safari 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.apple.Safari.SafeBrowsing",
+          "kind": "tree",
+          "reason": "Safari 安全浏览容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.apple.SafariServices",
+          "kind": "tree",
+          "reason": "Safari 服务容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.google.Chrome",
+          "kind": "tree",
+          "reason": "Chrome 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.microsoft.edgemac",
+          "kind": "tree",
+          "reason": "Edge 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/org.mozilla.firefox",
+          "kind": "tree",
+          "reason": "Firefox 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.brave.Browser",
+          "kind": "tree",
+          "reason": "Brave 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/company.thebrowser.Browser",
+          "kind": "tree",
+          "reason": "Arc 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.operasoftware.Opera",
+          "kind": "tree",
+          "reason": "Opera 容器（既有 reset 清理）"
+        },
+        {
+          "path": "Containers/com.vivaldi.Vivaldi",
+          "kind": "tree",
+          "reason": "Vivaldi 容器（既有 reset 清理）"
+        }
+      ]
+    },
+    {
+      "path": "Library/Keychains",
+      "default": "delete",
+      "reason": "只删除 Keychains 目录内的条目，保留目录本身（既有 reset 规则）",
+      "delete": []
+    }
+  ]
+}
