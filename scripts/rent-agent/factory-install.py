@@ -42,7 +42,7 @@ LAUNCHD_PLIST = "/Library/LaunchDaemons/" + LAUNCHD_LABEL + ".plist"
 LOG_DIR = "/Library/Logs/RentAgent"
 ASSISTANT_FILES = (
     "factory-reset.py", "provision-detect.py", "extension-baseline.py", "extension-layouts.catalog.json",
-    "factory-reset-policy.json", "factory-reinstall.py", "factory-credentials.py",
+    "tenant-cleanup.py", "factory-reset-policy.json", "factory-reinstall.py", "factory-credentials.py",
     "factory-admind.py", "factory-adminctl.py", "FACTORY-RESET.md", "FACTORY-REINSTALL.md",
     "FACTORY-CREDENTIALS.md", "FACTORY-ROOT-EXECUTOR.md",
 )
@@ -54,7 +54,8 @@ BUNDLE_REQUIRED = (
     "payload/desktop/Claude-Desktop.dmg", "antigravity/Antigravity-IDE-arm64.dmg",
     "antigravity/Antigravity-Desktop-arm64.dmg", "rent-agent/mac-console/build-app.command",
     "rent-agent/mac-console/install-console.command", "rent-agent/mac-console/Info.plist",
-    "rent-agent/mac-console/RentConsoleApp.swift", "rent-agent/mac-console/com.cathe.rentagent.console.plist",
+    "rent-agent/mac-console/RentConsoleApp.swift", "rent-agent/mac-console/ConsoleRuntime.swift",
+    "rent-agent/mac-console/ManagementViews.swift", "rent-agent/mac-console/com.cathe.rentagent.console.plist",
 )
 PRESERVE_ON_UPGRADE = ("factory-state", "factory-baseline", "managed-software.json")
 _SUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
