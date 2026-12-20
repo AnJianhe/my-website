@@ -36,6 +36,20 @@ struct ReinstallRun: Sendable {
     let dependencyCode: String
 }
 
+/// Outcome of a system-authorized fixed command (plan/apply/finalize/reinstall…).
+/// `result` distinguishes cancelled/denied/error from an authorized inner run.
+struct AuthorizedFactoryAttempt: Sendable {
+    let result: PrivilegedAuthorizationResult
+    let run: FactoryRun?
+    let setupError: String?
+}
+
+struct AuthorizedReinstallAttempt: Sendable {
+    let result: PrivilegedAuthorizationResult
+    let run: ReinstallRun?
+    let setupError: String?
+}
+
 struct CredentialsRun: Sendable {
     let launchError: Bool
     let exitCode: Int32
@@ -291,6 +305,102 @@ enum ConsoleRuntime {
                 sha = expected.lowercased()
             }
             return (url.path, sha)
+        }
+        return nil
+    }
+
+    static let daemonPlistPath = "/Library/LaunchDaemons/com.cathe.rentagent.factory-admin.plist"
+
+    /// A deployment-package root from which the admin installer can run. It must
+    /// contain rent-agent/install-factory-assistant.command + factory-install.py
+    /// + payload markers. The installed root offline-bundle intentionally excludes
+    /// rent-agent/install-factory-assistant.command, so it is not a valid source.
+    static func isInstallerSource(_ url: URL) -> Bool {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else { return false }
+        let markers = [
+            "rent-agent/install-factory-assistant.command",
+            "rent-agent/factory-install.py",
+            "rent-agent/factory-reset.py",
+            "payload/SHA256SUMS",
+            "install-ai-tools.sh",
+        ]
+        return markers.allSatisfy { fileManager.fileExists(atPath: url.appendingPathComponent($0).path) }
+    }
+
+    static func resolveInstallerSource(preferred: String) -> URL? {
+        let fileManager = FileManager.default
+        let home = fileManager.homeDirectoryForCurrentUser
+        var candidates: [String] = []
+        let trimmed = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { candidates.append(trimmed) }
+        if let env = ProcessInfo.processInfo.environment["RENT_AGENT_SOURCE_DIR"], !env.isEmpty { candidates.append(env) }
+        if let resources = Bundle.main.resourceURL {
+            candidates.append(resources.path)
+            candidates.append(resources.appendingPathComponent("deployment").path)
+            candidates.append(resources.appendingPathComponent("offline-bundle").path)
+            candidates.append(resources.appendingPathComponent("rent-agent").deletingLastPathComponent().path)
+        }
+        candidates.append(home.appendingPathComponent("Downloads/Mac一键部署-arm64-权限修复").path)
+        candidates.append(home.appendingPathComponent("Desktop/Mac一键部署-arm64-权限修复").path)
+        for base in [home.appendingPathComponent("Downloads"), home.appendingPathComponent("Desktop")] {
+            if let entries = try? fileManager.contentsOfDirectory(at: base, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) {
+                for entry in entries.prefix(80) {
+                    if (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                        candidates.append(entry.path)
+                    }
+                }
+            }
+        }
+        for raw in candidates where !raw.isEmpty {
+            let expanded = (raw as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded, isDirectory: true).standardizedFileURL
+            if isInstallerSource(url) { return url }
+        }
+        return nil
+    }
+
+    private static func installerSetupCommand(source: URL) -> String {
+        let script = source.appendingPathComponent("rent-agent/install-factory-assistant.command").path
+        return PrivilegedAuthorization.shellCommand(
+            executable: "/bin/bash",
+            arguments: [script, "--apply", "--source", source.path, "--allow-user-owned-source"]
+        )
+    }
+
+    private static func daemonBootstrapCommand() -> String? {
+        let plist = daemonPlistPath
+        guard FileManager.default.isExecutableFile(atPath: "/bin/launchctl"),
+              FileManager.default.fileExists(atPath: plist),
+              isRootOwnedNotWritable(URL(fileURLWithPath: plist)) else { return nil }
+        let launchctl = PrivilegedAuthorization.shellQuote("/bin/launchctl")
+        let plistQuote = PrivilegedAuthorization.shellQuote(plist)
+        return "\(launchctl) bootout system/com.cathe.rentagent.factory-admin >/dev/null 2>&1 || true; \(launchctl) bootstrap system \(plistQuote) && \(launchctl) enable system/com.cathe.rentagent.factory-admin"
+    }
+
+    /// Fixed-argv command string for an admin-authorized daemon action. If the
+    /// daemon is not reachable, the SAME authorization prompt installs/upgrades
+    /// the root assistant (installer source needed) or bootstraps the daemon
+    /// (client+plist already installed), then runs the requested fixed action.
+    static func authorizedClientActionCommand(arguments: [String], sourcePreferred: String, forceInstall: Bool = false) -> String? {
+        let clientQuote = PrivilegedAuthorization.shellQuote(factoryAdminctlPath)
+        let action = PrivilegedAuthorization.shellCommand(executable: factoryAdminctlPath, arguments: arguments)
+        let recovery: String?
+        if let source = resolveInstallerSource(preferred: sourcePreferred) {
+            recovery = installerSetupCommand(source: source)
+        } else {
+            recovery = daemonBootstrapCommand()
+        }
+        if forceInstall {
+            guard let recovery else { return nil }
+            return recovery + " && /bin/sleep 1 && " + action
+        }
+        if let recovery {
+            return "if [ -x \(clientQuote) ] && \(clientQuote) ping >/dev/null 2>&1; then \(action); else \(recovery) && /bin/sleep 1 && \(action); fi"
+        }
+        if FileManager.default.isExecutableFile(atPath: factoryAdminctlPath) {
+            return action
         }
         return nil
     }
@@ -791,5 +901,168 @@ enum ConsoleRuntime {
         let home = FileManager.default.homeDirectoryForCurrentUser
         if let problem = factoryAdminctlProblem() { return factoryDependency(problem) }
         return parseFactory(runHelper(executable: factoryAdminctlPath, arguments: ["finalize", "--run-id", runId], cwd: home, timeout: 300))
+    }
+
+    // MARK: Privileged (native macOS administrator prompt) execution paths
+
+    private static func isInstallerJSON(_ json: [String: Any]) -> Bool {
+        if stringValue(json["command"]) == "install-factory-assistant" { return true }
+        if json["installedRoot"] != nil || json["filesInstalled"] != nil || json["willWrite"] != nil { return true }
+        if json["plan"] != nil && json["planId"] == nil && json["runId"] == nil && json["canApply"] == nil { return true }
+        return false
+    }
+
+    private static func installerErrorText(_ json: [String: Any]) -> String {
+        let errorObject = json["error"] as? [String: Any]
+        var code = stringValue(json["code"])
+        if code.isEmpty { code = stringValue(errorObject?["code"]) }
+        var message = stringValue(errorObject?["message"])
+        if message.isEmpty { message = stringValue(json["message"]) }
+        let blockers = messages(json["blockers"]).filter { $0 != code }
+        let warnings = messages(json["warnings"])
+        var parts: [String] = []
+        if !code.isEmpty { parts.append("错误码 \(code)") }
+        if !message.isEmpty { parts.append(String(message.prefix(220))) }
+        if !blockers.isEmpty { parts.append("阻塞：" + blockers.prefix(3).joined(separator: "；")) }
+        if !warnings.isEmpty { parts.append("提示：" + warnings.prefix(2).joined(separator: "；")) }
+        return "管理员组件安装未完成：" + (parts.isEmpty ? "安装器返回失败" : parts.joined(separator: "；"))
+    }
+
+    /// Run one fixed `factory-adminctl` action through the native admin prompt,
+    /// auto-installing/restarting the root assistant inside the same grant when
+    /// the daemon is not yet reachable. Never passes user paths/tokens.
+    static func runAuthorizedClient(arguments: [String], sourcePreferred: String, forceInstall: Bool = false, timeout: TimeInterval) -> AuthorizedFactoryAttempt {
+        guard let command = authorizedClientActionCommand(arguments: arguments, sourcePreferred: sourcePreferred, forceInstall: forceInstall) else {
+            let message = "未找到管理员安装源（含 rent-agent/install-factory-assistant.command 的部署包），且当前无法启动 root 管理组件。请在从零面板点“选择部署包目录…”选择部署包后再试；未执行任何操作。"
+            return AuthorizedFactoryAttempt(result: .error(message), run: nil, setupError: nil)
+        }
+        let result = PrivilegedAuthorization.run(command: command, timeout: timeout)
+        guard case .authorized(let exitCode, let output) = result else {
+            return AuthorizedFactoryAttempt(result: result, run: nil, setupError: nil)
+        }
+        guard let json = parseLastJSONObject(Data(output.utf8)) else {
+            let tail = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snippet = String(tail.suffix(400))
+            let message = "管理员授权命令未返回 JSON（退出码 \(exitCode)）" + (snippet.isEmpty ? "" : "：\(snippet)")
+            return AuthorizedFactoryAttempt(result: result, run: nil, setupError: message)
+        }
+        if isInstallerJSON(json) {
+            if boolValue(json["ok"]) && boolValue(json["passed"]) {
+                return AuthorizedFactoryAttempt(result: result, run: nil, setupError: "管理员组件已安装/启动，但同一次命令未取得后续结果；请再点一次当前操作重试。")
+            }
+            return AuthorizedFactoryAttempt(result: result, run: nil, setupError: installerErrorText(json))
+        }
+        let run = parseFactory(HelperRun(exitCode: Int32(clamping: exitCode), timedOut: exitCode == 124, stdout: Data(output.utf8), launched: true))
+        return AuthorizedFactoryAttempt(result: result, run: run, setupError: nil)
+    }
+
+    static func runFactoryPlanAuthorized(sourcePreferred: String, forceInstall: Bool = false) -> AuthorizedFactoryAttempt {
+        runAuthorizedClient(arguments: ["plan"], sourcePreferred: sourcePreferred, forceInstall: forceInstall, timeout: 2400)
+    }
+
+    static func runFactoryApplyAuthorized(planId: String, sourcePreferred: String) -> AuthorizedFactoryAttempt {
+        runAuthorizedClient(arguments: ["apply", "--plan-id", planId, "--confirm-from-zero"], sourcePreferred: sourcePreferred, timeout: 3720)
+    }
+
+    static func runFactoryResumeAuthorized(runId: String, sourcePreferred: String) -> AuthorizedFactoryAttempt {
+        runAuthorizedClient(arguments: ["resume", "--run-id", runId, "--confirm-from-zero"], sourcePreferred: sourcePreferred, timeout: 3720)
+    }
+
+    static func runFactoryFinalizeAuthorized(runId: String, sourcePreferred: String) -> AuthorizedFactoryAttempt {
+        runAuthorizedClient(arguments: ["finalize", "--run-id", runId], sourcePreferred: sourcePreferred, timeout: 2400)
+    }
+
+    /// Prompt the administrator to install/start the root assistant and verify
+    /// daemon reachability (`factory-adminctl ping`). Used before creating a
+    /// reinstall action so the root step is granted up front.
+    static func runAuthorizedRootSetup(sourcePreferred: String) -> AuthorizedFactoryAttempt {
+        runAuthorizedClient(arguments: ["ping"], sourcePreferred: sourcePreferred, timeout: 2400)
+    }
+
+    // MARK: Privileged managed-tool reinstall (root mode; no tenant admin-helper)
+
+    static func parseReinstallOutput(_ output: String, exitCode: Int, timedOut: Bool = false) -> ReinstallRun {
+        guard let json = parseLastJSONObject(Data(output.utf8)) else {
+            return ReinstallRun(launchError: false, exitCode: Int32(clamping: exitCode), timedOut: timedOut, parsed: false, ok: false, status: "no_json", message: timedOut ? "timeout" : "no_json", installedCount: 0, dependencyCode: "")
+        }
+        var combined = (messages(json["blockers"]) + messages(json["failures"])).joined(separator: "；")
+        if combined.isEmpty {
+            let errorObject = json["error"] as? [String: Any]
+            var code = stringValue(json["errorCode"])
+            if code.isEmpty { code = stringValue(errorObject?["code"]) }
+            let message = stringValue(errorObject?["message"])
+            combined = [code, message].filter { !$0.isEmpty }.joined(separator: "：")
+        }
+        if combined.isEmpty { combined = stringValue(json["reason"]) }
+        return ReinstallRun(
+            launchError: false,
+            exitCode: Int32(clamping: exitCode),
+            timedOut: timedOut,
+            parsed: true,
+            ok: boolValue(json["ok"]),
+            status: stringValue(json["status"]),
+            message: combined,
+            installedCount: (json["installed"] as? [Any])?.count ?? 0,
+            dependencyCode: ""
+        )
+    }
+
+    private static func rootReinstallReady() -> Bool {
+        let fileManager = FileManager.default
+        let assistant = trustedRoot + "/assistant"
+        let helper = assistant + "/factory-reinstall.py"
+        let bundle = trustedRoot + "/offline-bundle"
+        let python = trustedRoot + "/python/bin/python3"
+        guard isRootOwnedNotWritable(URL(fileURLWithPath: assistant)),
+              isRootOwnedNotWritable(URL(fileURLWithPath: helper)),
+              isRootOwnedNotWritable(URL(fileURLWithPath: bundle)),
+              fileManager.isExecutableFile(atPath: bundle + "/install-ai-tools.sh"),
+              isRootOwnedNotWritable(URL(fileURLWithPath: python)),
+              fileManager.isExecutableFile(atPath: python) else { return false }
+        return true
+    }
+
+    /// One native admin grant: if root-owned assistant/bundle/python are missing,
+    /// the installer runs first; then the audited helper executes in root mode
+    /// (euid 0, installers dropped to the tenant uid; no admin-helper needed).
+    static func runReinstallAuthorized(selection: [String], runId: String, sourcePreferred: String) -> AuthorizedReinstallAttempt {
+        let picked = toolIds.filter { selection.contains($0) }
+        guard !picked.isEmpty else {
+            return AuthorizedReinstallAttempt(result: .error("未选择任何工具"), run: nil, setupError: nil)
+        }
+        let helper = trustedRoot + "/assistant/factory-reinstall.py"
+        let bundle = trustedRoot + "/offline-bundle"
+        let python = trustedRoot + "/python/bin/python3"
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let reinstallCommand = PrivilegedAuthorization.shellCommand(executable: python, arguments: [
+            helper, "apply", "--stage", "all", "--home", home, "--bundle", bundle,
+            "--select", picked.joined(separator: ","), "--run-id", runId,
+        ])
+        let command: String
+        if rootReinstallReady() {
+            command = reinstallCommand
+        } else if let source = resolveInstallerSource(preferred: sourcePreferred) {
+            command = installerSetupCommand(source: source) + " && /bin/sleep 1 && " + reinstallCommand
+        } else {
+            let message = "未找到管理员安装源（含 rent-agent/install-factory-assistant.command 的部署包），无法安装 root-owned 重装助手/离线包。请在从零面板点“选择部署包目录…”选择部署包后再试；未执行重装。"
+            return AuthorizedReinstallAttempt(result: .error(message), run: nil, setupError: nil)
+        }
+        let result = PrivilegedAuthorization.run(command: command, timeout: 4200)
+        guard case .authorized(let exitCode, let output) = result else {
+            return AuthorizedReinstallAttempt(result: result, run: nil, setupError: nil)
+        }
+        guard let json = parseLastJSONObject(Data(output.utf8)) else {
+            let tail = output.trimmingCharacters(in: .whitespacesAndNewlines)
+            let snippet = String(tail.suffix(400))
+            let message = "管理员授权命令未返回 JSON（退出码 \(exitCode)）" + (snippet.isEmpty ? "" : "：\(snippet)")
+            return AuthorizedReinstallAttempt(result: result, run: nil, setupError: message)
+        }
+        if isInstallerJSON(json) {
+            if boolValue(json["ok"]) && boolValue(json["passed"]) {
+                return AuthorizedReinstallAttempt(result: result, run: nil, setupError: "管理员组件已安装/启动，但同一次命令未完成重装；请重新点击执行本机动作。")
+            }
+            return AuthorizedReinstallAttempt(result: result, run: nil, setupError: installerErrorText(json))
+        }
+        return AuthorizedReinstallAttempt(result: result, run: parseReinstallOutput(output, exitCode: exitCode, timedOut: exitCode == 124), setupError: nil)
     }
 }
