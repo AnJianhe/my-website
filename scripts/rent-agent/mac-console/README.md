@@ -19,7 +19,7 @@ SwiftUI 原生窗口，替代终端黑窗；**锁定态只给租客看上报状�
 
 - **锁定态**：只显示上报运行中/异常、最近成功上报时间、“进入配置”、“立即检查一次”；解锁后的一切管理内容不渲染。锁定/关窗/会话到期/401 都清空管理状态、凭据输入、动作草稿与工具列表；关窗不停止上报。
 - **定时上报**：启动即调 `~/.rent-agent/rent-agent.sh`，按间隔循环（服务端间隔会应用到本机）；子进程输出全 `/dev/null`；PATH 补 `/opt/homebrew/bin:/usr/local/bin`；`flock` 单实例；`KeepAlive=true` 崩溃拉起，管理员 `launchctl bootout` 正常停用。
-- **工具管理**：只读列出 DSH/Codex/Claude/Antigravity 的 CLI/桌面状态与版本；可勾选工具并点“重新安装所选工具…”→ 服务端口令 `REINSTALL_TOOLS` → 本机警告框 → 调用 `factory-reinstall.py apply --stage all ... --select ...`（离线包校验/管理员授权由助手完成）。缺 python/助手/可信离线包会停在真实错误，不假成功；不把 console 自身纳入重装。
+- **工具管理**：只读列出 DSH/Codex/Claude/Antigravity 的 CLI/桌面状态与版本；可勾选工具并点“重新安装所选工具…”→ 服务端口令 `REINSTALL_TOOLS` → 本机警告框 → 调用审计加固后的 `factory-reinstall.py apply --stage all ... --select ... --admin-helper ...`。它要求 **root-owned 可信助手 + root-owned 可信离线包 + root-owned 管理员 helper + root-owned install record（签名/Team ID）**；当前这些 root 组件尚未安装，流程会停在 `helper_untrusted/helper_missing/trusted_admin_helper_required/untrusted_payload` 等真实 blocker，不假成功、不用 `~/.rent-agent` 用户级脚本自提权；不把 console 自身纳入重装。
 - **重新配置/重新分配本机凭据**：`SecureField` 输入设备编号/64 位 token/当前配置密码 → 服务端 `/config/session` 二次验证 → 凭据助手经 **stdin** 接收 token → 原子写 0600 `~/.rent-agent/rent-agent.env`、保留安全的非敏感配置、立即 `rent-agent.sh` 验证上报；失败/被拒由助手回滚或清空新 env。token/密码不写日志、UserDefaults、审计或 Worker。GUI 只做本机接入；**服务端改设备归属/换发 token 仍需管理员在后台 `/rent/admin/` 操作**（提供打开后台链接，不伪造分配）。
 - **从零开始（独立动作 `factory_reset`）**：分步界面（检测 → 服务端 `FACTORY_RESET_FROM_ZERO` 确认 → 配置密码复核 + 本机确认词 `从零开始` + 高影响警告 → 清理/卸载/重装/验证/基线 → 新凭据 stdin 写入 → `finalize` 通过才算完成）。**当前因无 root 可信执行器/安装包而 fail-closed**：检测直接显示 `root_executor_required` blocker，`canApply=false`，不请求服务端批准、不执行；未来接入 root helper/认证 IPC 后按同一契约消费只读摘要。失败/阻塞会显示阶段 `errorCode`/blockers，不把 `awaitingConfiguration` 当成功。
 - **旧清理动作退役**：GUI 不再调用旧 `reset-macos.sh` 白名单，也不再解析旧的 `passed/count` 并报“完成”；`cleanup_preview` 自动回 `cleanup_not_wired`，`cleanup_user_data` 仅显示“旧版常规清理（未接入）”并可取消。常规交付前清理新助手/正式策略接入前不提供假清理入口。
@@ -29,11 +29,11 @@ SwiftUI 原生窗口，替代终端黑窗；**锁定态只给租客看上报状�
 
 | 功能 | 助手/路径 | 当前状态 |
 |---|---|---|
-| 重装工具 | `~/.rent-agent/factory-reinstall.py` 或 `/Library/Application Support/RentAgent/assistant/factory-reinstall.py`；离线包含 `install-ai-tools.sh`、`payload/manifest.env`、`payload/SHA256SUMS`（+ Antigravity DMG） | 助手源文件在部署包，需安装到 Mac；Python 运行环境由系统/部署包提供 |
+| 重装工具 | 仅 root-owned `/Library/Application Support/RentAgent/assistant/factory-reinstall.py`；root-owned 离线包含 `install-ai-tools.sh`、`payload/manifest.env`、`payload/SHA256SUMS`（+ Antigravity DMG）；root-owned `--admin-helper`（如 `/Library/Application Support/RentAgent/bin/rent-admin-helper`，可选 `RENT_ADMIN_HELPER_SHA256`）；install record | 助手源文件在部署包，root 安装包/管理员 helper/可信离线包/install record 尚未交付；当前重装 blocked |
 | 重配凭据 | `~/.rent-agent/factory-credentials.py` 或可信 assistant 目录；Python 3 | 助手已交付（隔离测试 36 通过/6 POSIX-only skip），未真机验收 |
 | 从零 | root-owned `/Library/Application Support/RentAgent/assistant/factory-reset.py` + `factory-state` root 0700 + `offline-bundle` + `layout/policy` + root executor/IPC | **root executor/安装包尚未交付，生产阻塞** |
 
-`factory-reinstall.py` / `factory-credentials.py` 在不含 root helper 时走用户级助手路径并各自用管理员授权弹窗完成系统操作；`factory-reset.py` 必须 admin/root 可信上下文，GUI 不会把租客可写副本当可信助手。
+`factory-reinstall.py` 与 `factory-reset.py` 都要求 root-owned 助手/可信上下文；`factory-reinstall.py` 不再走 `~/.rent-agent` 用户级脚本自提权，`factory-credentials.py` 仍可由 `~/.rent-agent/factory-credentials.py` 运行（只写租客自己的 env，不需要 root）。当前缺 root helper/安装包时重装与从零都会如实阻塞。
 
 ## Mac 上重新编译
 

@@ -112,7 +112,7 @@ private struct LocalConfirmRow: View {
             return "旧版 cleanup_user_data 动作不再由 GUI 执行旧 reset-macos.sh 白名单；新的常规清理助手与正式策略尚未接入、安装路径未定。请取消该动作，不要把它当作完整清理。需要真正的完整清理/重建请使用“从零开始”。"
         case "reinstall_tools":
             let picked = (action.selection ?? ConsoleRuntime.toolIds).joined(separator: "、")
-            return "将调用受管重装助手卸载并重装所选工具（\(picked)），可能弹出 macOS 管理员授权窗口；正在运行的工具会被中断。缺助手/离线包会在执行前失败，不假成功。"
+            return "将调用审计加固后的受管重装助手卸载并重装所选工具（\(picked)），正在运行的工具会被中断。它要求 root-owned 可信助手/离线包/管理员 helper，且只删有 root-owned install record + 签名/Team ID 的工具；缺这些 root 组件会在执行前/由助手如实失败，不用 ~/.rent-agent 用户级脚本自提权，也不假成功。"
         default:
             return ""
         }
@@ -147,13 +147,16 @@ struct ToolsPanel: View {
     @ObservedObject var model: ConsoleModel
 
     private var helperFound: Bool {
-        let home = FileManager.default.homeDirectoryForCurrentUser
-        let trusted = ConsoleRuntime.trustedRoot + "/assistant/factory-reinstall.py"
-        let user = home.appendingPathComponent(".rent-agent/factory-reinstall.py").path
-        return FileManager.default.isReadableFile(atPath: trusted) || FileManager.default.isReadableFile(atPath: user)
+        let trusted = ConsoleRuntime.resolveTrustedAssistantDir().0?.appendingPathComponent("factory-reinstall.py")
+        guard let trusted else { return false }
+        return FileManager.default.isReadableFile(atPath: trusted.path) && ConsoleRuntime.isRootOwnedNotWritable(trusted)
     }
 
     private var pythonFound: Bool { ConsoleRuntime.pythonPath() != nil }
+
+    private var trustedBundleFound: Bool { ConsoleRuntime.resolveTrustedBundleDir(preferred: model.bundleDirSaved) != nil }
+
+    private var adminHelperFound: Bool { ConsoleRuntime.resolveAdminHelper() != nil }
 
     private var bundleLabel: String {
         model.bundleDirSaved.isEmpty ? "自动检测（未设置自定义）" : model.bundleDirSaved
@@ -174,9 +177,9 @@ struct ToolsPanel: View {
                 Button("刷新状态") { Task { await model.refreshTools() } }
                     .disabled(model.toolsLoading)
             }
-            Text("状态来自本机只读探测；勾选要安装/重装的工具后点“重新安装所选工具…”。真正执行由受管助手 factory-reinstall.py 包装离线安装器完成（Antigravity 走独立安装器），会请求 macOS 管理员授权；需要可信离线包与受管助手，缺任何一项都会停在真实错误，不会假成功。")
+            Text("状态来自本机只读探测（标准受管路径）；勾选要安装/重装的工具后点“重新安装所选工具…”。审计加固后的 factory-reinstall.py 只接受 root-owned 可信助手、root-owned 可信离线包与 root-owned 管理员 helper（--admin-helper，安装器内部仍各自弹 macOS 管理员授权），并只卸载有 root-owned install record + 签名/Team ID 的受管工具；没有 record 的 App 不会删。缺这些 root 组件时会停在真实 blocker，不会用租客可写脚本自提权，也不会假成功。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("重装助手：\(helperFound ? "已找到" : "未找到（可信助手目录或 ~/.rent-agent/factory-reinstall.py）") · Python：\(pythonFound ? "已找到" : "未找到 python3") · 离线包：\(bundleLabel)")
+            Text("root 可信助手：\(helperFound ? "已找到" : "未找到") · root 管理员 helper：\(adminHelperFound ? "已找到" : "未找到") · root 可信离线包：\(trustedBundleFound ? "已找到" : "未找到") · Python：\(pythonFound ? "已找到" : "未找到") · 界面填写的候选目录：\(bundleLabel)")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 TextField("离线安装包目录（含 install-ai-tools.sh、payload/、antigravity/）", text: $model.bundleDirDraft)

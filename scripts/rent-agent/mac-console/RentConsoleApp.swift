@@ -327,7 +327,7 @@ final class ConsoleModel: ObservableObject {
         case "cleanup_user_data":
             return "旧版常规交付前清理动作：新的完整清理助手与正式策略尚未接入，不会执行旧的 reset-macos.sh 白名单；请取消该动作。真正的完整清理/重建请使用“从零开始”。"
         case "reinstall_tools":
-            return "将调用受管重装助手卸载并重装所选工具（离线包校验通过后才安装），可能弹出 macOS 管理员授权窗口。需要现场管理员批准；未装助手/缺离线包时会在执行前失败，不会假成功。正在运行的工具会被中断。"
+            return "将调用审计加固后的受管重装助手卸载并重装所选工具。它要求：root-owned 可信助手目录、root-owned 可信离线包、root-owned 管理员 helper（安装器内部仍各自弹 macOS 管理员授权），且只认 root-owned install record + 签名/Team ID。当前这些 root 组件尚未安装时会在执行前/由助手如实失败；不会假成功，也不会用租客可写脚本自提权。正在运行的工具会被中断。"
         case "factory_reset":
             return "将真正删除当前租客 HOME 中除运行助手、可信离线包、受保护状态与安装基线之外的全部用户数据——包括 Safari Cookies、DSH 用户文件/配置、浏览器登录态、Keychain 条目等；会卸载并重装受管 AI 工具、重建基线；UU 远程配置也会被删除，可能中断远程控制，建议现场执行。不会全盘抹除，不绕过 TCC；删不掉项会列为 blocker。完成后旧凭据删除，需输入新的设备编号/token 并验证。"
         default:
@@ -857,8 +857,12 @@ final class ConsoleModel: ObservableObject {
     private func reinstallDependencyText(_ code: String) -> String {
         switch code {
         case "python_missing": return "未找到受信任的 Python 3，未执行重装"
-        case "helper_missing": return "本机缺少受管重装助手（可信助手目录未装，且 ~/.rent-agent/factory-reinstall.py 不存在），未执行重装"
-        case "bundle_missing": return "未找到可信离线包（需要 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS）；请在工具管理中填写离线包目录"
+        case "helper_missing": return "未找到 root-owned 可信受管重装助手（/Library/Application Support/RentAgent/assistant/factory-reinstall.py 等，尚未安装）；未执行重装"
+        case "helper_untrusted": return "只在 ~/.rent-agent 或非 root 目录找到重装助手；审计加固后的助手不再由租客可写脚本自提权，未执行重装。需要管理员安装 root-owned assistant。"
+        case "bundle_missing": return "未找到可信离线包（需要 root-owned 目录且含 install-ai-tools.sh、payload/manifest.env、payload/SHA256SUMS；例如 /Library/Application Support/RentAgent/offline-bundle）"
+        case "untrusted_payload": return "离线包不是 root 拥有/不在 HOME 外/不可信（untrusted_payload）；未执行重装。需要管理员把可信离线包装到 root-owned 路径。"
+        case "trusted_admin_helper_required": return "重装需要 root-owned 管理员 helper（--admin-helper，例如 /Library/Application Support/RentAgent/bin/rent-admin-helper，可选 RENT_ADMIN_HELPER_SHA256 固定哈希）；当前尚未安装，未执行重装。"
+        case "admin_helper_untrusted": return "管理员 helper 不是 root 拥有/可被租客改写，未执行重装。"
         case "selection_empty": return "未勾选任何工具，未执行重装"
         case "launch_failed": return "无法启动受管重装助手，未执行重装"
         default: return "重装未执行（\(code)）"
@@ -1501,6 +1505,9 @@ enum ActionText {
             switch code {
             case "not_implemented": return "未执行（旧版占位结果）"
             case "helper_missing": return "未执行：缺少本地脚本"
+            case "helper_untrusted": return "未执行：缺少 root-owned 可信助手"
+            case "trusted_admin_helper_required": return "未执行：缺少 root-owned 管理员 helper"
+            case "untrusted_payload": return "未执行：离线包不可信（须 root-owned）"
             case "bundle_missing": return "未执行：未找到可信离线包"
             case "python_missing": return "未执行：缺少 python3"
             case "cleanup_store_missing": return "未执行：缺少 root 拥有的清理策略/基线存储"

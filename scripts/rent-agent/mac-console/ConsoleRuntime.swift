@@ -229,6 +229,68 @@ enum ConsoleRuntime {
         return nil
     }
 
+    static func isTrustedDir(_ url: URL) -> Bool {
+        let homePath = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        if resolved.path == homePath || resolved.path.hasPrefix(homePath + "/") { return false }
+        return isRootOwnedNotWritable(resolved)
+    }
+
+    /// Audit-hardened factory-reinstall.py only accepts a root-owned bundle outside
+    /// the tenant HOME with trusted marker files; user Downloads copies are rejected.
+    static func resolveTrustedBundleDir(preferred: String) -> URL? {
+        var candidates: [String] = []
+        let trimmed = preferred.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { candidates.append(trimmed) }
+        if let env = ProcessInfo.processInfo.environment["RENT_AGENT_BUNDLE_DIR"], !env.isEmpty { candidates.append(env) }
+        candidates.append(contentsOf: [
+            trustedRoot + "/offline-bundle",
+            trustedRoot + "/bundle",
+            "/usr/local/lib/rent-agent-offline-bundle",
+        ])
+        for raw in candidates where !raw.isEmpty {
+            let expanded = (raw as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded, isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
+            guard hasBundleMarkers(url), isTrustedDir(url) else { continue }
+            if isRootOwnedNotWritable(url.appendingPathComponent("install-ai-tools.sh")),
+               isRootOwnedNotWritable(url.appendingPathComponent("payload/manifest.env")),
+               isRootOwnedNotWritable(url.appendingPathComponent("payload/SHA256SUMS")) {
+                return url
+            }
+        }
+        return nil
+    }
+
+    /// Root-owned admin helper required by the audited factory-reinstall.py.
+    /// `RENT_ADMIN_HELPER` / optional `RENT_ADMIN_HELPER_SHA256` can pin an installed helper.
+    static func resolveAdminHelper() -> (path: String, sha256: String?)? {
+        let fileManager = FileManager.default
+        let homePath = fileManager.homeDirectoryForCurrentUser.standardizedFileURL.path
+        var candidates: [String] = []
+        if let env = ProcessInfo.processInfo.environment["RENT_ADMIN_HELPER"], !env.isEmpty { candidates.append(env) }
+        candidates.append(contentsOf: [
+            trustedRoot + "/bin/rent-admin-helper",
+            trustedRoot + "/bin/factory-admin-helper",
+            trustedRoot + "/rent-admin-helper",
+            "/usr/local/libexec/rent-agent-admin-helper",
+        ])
+        for raw in candidates {
+            let expanded = (raw as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded).resolvingSymlinksInPath().standardizedFileURL
+            if url.path == homePath || url.path.hasPrefix(homePath + "/") { continue }
+            var isDirectory: ObjCBool = false
+            guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue,
+                  fileManager.isExecutableFile(atPath: url.path), isRootOwnedNotWritable(url) else { continue }
+            var sha: String?
+            if let expected = ProcessInfo.processInfo.environment["RENT_ADMIN_HELPER_SHA256"],
+               expected.range(of: "^[A-Fa-f0-9]{64}$", options: .regularExpression) != nil {
+                sha = expected.lowercased()
+            }
+            return (url.path, sha)
+        }
+        return nil
+    }
+
     static func hasBundleMarkers(_ url: URL) -> Bool {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
@@ -281,7 +343,8 @@ enum ConsoleRuntime {
             assistantDir: trusted.0,
             assistantProblem: trusted.1,
             factoryReset: trusted.0?.appendingPathComponent("factory-reset.py"),
-            factoryReinstall: resolveNonPrivilegedHelper("factory-reinstall.py", assistantDir: trusted.0),
+            // 审计后的 factory-reinstall.py 只接受可信 root helper + root-owned bundle，不再走用户级 ~/.rent-agent 自提权。
+            factoryReinstall: trusted.0?.appendingPathComponent("factory-reinstall.py"),
             factoryCredentials: resolveNonPrivilegedHelper("factory-credentials.py", assistantDir: trusted.0)
         )
     }
@@ -488,16 +551,24 @@ enum ConsoleRuntime {
         func dependency(_ code: String) -> ReinstallRun {
             ReinstallRun(launchError: false, exitCode: 127, timedOut: false, parsed: false, ok: false, status: "failed", message: code, installedCount: 0, dependencyCode: code)
         }
-        guard let python = ctx.python else { return dependency("python_missing") }
-        guard let helper = ctx.factoryReinstall, FileManager.default.isReadableFile(atPath: helper.path) else { return dependency("helper_missing") }
-        guard let bundle = ctx.bundleDir else { return dependency("bundle_missing") }
+        guard let python = trustedPythonPath() ?? ctx.python else { return dependency("python_missing") }
+        guard let helper = ctx.factoryReinstall, FileManager.default.isReadableFile(atPath: helper.path), isRootOwnedNotWritable(helper) else {
+            let userCopyExists = FileManager.default.isReadableFile(atPath: ctx.agentDir.appendingPathComponent("factory-reinstall.py").path)
+            return dependency(userCopyExists ? "helper_untrusted" : "helper_missing")
+        }
+        guard let bundle = resolveTrustedBundleDir(preferred: bundlePreferred) else {
+            return dependency(ctx.bundleDir != nil ? "untrusted_payload" : "bundle_missing")
+        }
+        guard let admin = resolveAdminHelper() else { return dependency("trusted_admin_helper_required") }
         let picked = toolIds.filter { selection.contains($0) }
         guard !picked.isEmpty else { return dependency("selection_empty") }
-        let arguments = [
+        var arguments = [
             helper.path, "apply", "--stage", "all",
             "--home", ctx.home.path, "--bundle", bundle.path,
             "--select", picked.joined(separator: ","), "--run-id", runId,
+            "--admin-helper", admin.path,
         ]
+        if let sha = admin.sha256 { arguments += ["--admin-helper-sha256", sha] }
         let run = runHelper(executable: python, arguments: arguments, cwd: ctx.home, timeout: 3600)
         guard run.launched else {
             return ReinstallRun(launchError: true, exitCode: run.exitCode, timedOut: false, parsed: false, ok: false, status: "launch_failed", message: "launch_failed", installedCount: 0, dependencyCode: "launch_failed")

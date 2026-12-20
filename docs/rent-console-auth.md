@@ -1,7 +1,7 @@
 # 租赁 Mac 原生控制台：配置鉴权、工具管理、凭据重配与从零重置
 
 > 状态（2026-12-20 晚）：**开发中，尚未合并/部署本轮改动；Swift 尚未编译（本机 Windows 无 swiftc，未使用 GitHub Actions）；未做 macOS 真机验收。**
-> 本轮把“完整运维配置”从只有状态/设置推进到：工具状态与真实重装入口、凭据重新配置、独立“从零开始”流程与动作/审计。**从零生产流程当前被真实阻塞**：`factory-reset.py` 要求 root/管理员可信执行器（root-owned 代码/策略/状态 + 认证 IPC），该执行器/安装包尚未交付；GUI 不会自提权，会在检测阶段显示 `root_executor_required` blocker，不删除任何数据、不假称完成。常规交付前清理的新助手/正式策略也尚未接入，旧 `reset-macos.sh` 不再由 GUI 调用。
+> 本轮把“完整运维配置”从只有状态/设置推进到：工具状态与真实重装入口、凭据重新配置、独立“从零开始”流程与动作/审计。**从零生产流程当前被真实阻塞**：`factory-reset.py` 要求 root/管理员可信执行器（root-owned 代码/策略/状态 + 认证 IPC），该执行器/安装包尚未交付；GUI 不会自提权，会在检测阶段显示 `root_executor_required` blocker，不删除任何数据、不假称完成。**工具重装当前也被真实阻塞**：审计加固后的 `factory-reinstall.py` 要求 root-owned 可信助手、root-owned 可信离线包与 root-owned 管理员 helper（且只认 root-owned install record + 签名/Team ID），这些 root 组件尚未安装；GUI 会停在 `helper_untrusted/helper_missing/trusted_admin_helper_required/untrusted_payload` 等真实 blocker，不用 `~/.rent-agent` 用户级脚本自提权、不假成功。常规交付前清理的新助手/正式策略也尚未接入，旧 `reset-macos.sh` 不再由 GUI 调用。
 
 ## 1. 边界与租客可见性
 
@@ -33,7 +33,7 @@
 | `refresh_report` | 否 | 无 | 5 分钟 | 自动执行一次 `rent-agent.sh`，回传成功/失败 |
 | `cleanup_preview` | 否 | 无 | 5 分钟 | **旧版，仅兼容**：不执行旧 `reset-macos.sh`，自动回 `failed / cleanup_not_wired` |
 | `cleanup_user_data` | 是 | `CLEANUP_USER_DATA` | 10 分钟 | **旧版，仅兼容**：不执行；显示为“旧版常规清理（未接入）”，只提供取消按钮 |
-| `reinstall_tools` | 是 | `REINSTALL_TOOLS` | 60 分钟 | `pending → 确认 → queued`，本机警告框确认后调用 `factory-reinstall.py apply`（所选工具） |
+| `reinstall_tools` | 是 | `REINSTALL_TOOLS` | 60 分钟 | `pending → 确认 → queued`，本机警告框确认后调用 `factory-reinstall.py apply`（所选工具）；缺 root-owned 助手/离线包/管理员 helper 时在运行前/由助手如实失败 |
 | `factory_reset` | 是 | `FACTORY_RESET_FROM_ZERO` | 90 分钟 | `pending → 确认 → queued`；本机配置密码复核 + 确认词 `从零开始` + 警告框；当前因无 root executor 停在 `root_executor_required`（见 §4.3） |
 
 - `POST /config/actions`：`{deviceId,type}`；`reinstall_tools` 可带 `selection`：`["dsh"|"codex"|"claude"|"antigravity"]` 的非空子集（去重并按固定顺序返回）；缺省（含旧客户端/旧动作）回显全部 4 个 AI 工具；空/非法/其它类型带 selection → 400；同类活跃动作 409；最多 20 条存储/5 条活跃。`factory_reset` 不接受 selection。
@@ -52,9 +52,9 @@
 
 - 解锁后“工具管理”列出 DSH / Codex / Claude / Antigravity 的只读状态/版本：本机检查 `/usr/local/bin|~/.local/bin` 的 `dsh/codex/claude`（读首段判断 `rent-agent-managed-cli`，运行 `--version` 取版本，5 秒超时）、`/Applications/{DeepSeek Harness,ChatGPT,Codex,Claude,Antigravity IDE,Antigravity}.app` 是否存在并用 `Bundle` 读取 `CFBundleShortVersionString`。
 - 勾选要安装/重装的工具，点 **“重新安装所选工具…”**（不再只是 disabled/说明文字）。流程：GUI 创建 `reinstall_tools` 动作（携带 selection）→ 管理员在动作队列输入 `REINSTALL_TOOLS` 批准 → 本机出现“执行本机动作…”→ 警告框 → 执行前再次 GET 确认仍为 queued → 调 `factory-reinstall.py apply --stage all --home "$HOME" --bundle "<可信离线包>" --select <...> --run-id <uuid>`（超时 3600 秒）→ 只解析最后一行 JSON 的 `ok/status/blockers/failures/installed`。
-- 助手查找：优先 root-owned 可信助手目录（`/Library/Application Support/RentAgent/assistant`、`bin`、`scripts` 或 `RENT_FACTORY_ASSISTANT_DIR`，须 root 拥有且组/其他不可写），否则 `~/.rent-agent/factory-reinstall.py`（现有用户级安装方式，安装器由 runner 弹 macOS 管理员授权；不把配置/token 交给它）。
-- 离线包目录：管理员可在界面填写并保存（`UserDefaults` 非敏感路径），或自动探测 `~/.rent-agent/bundle`、`~/Downloads`/`~/Desktop` 下带标记的部署包、`/Library/Application Support/RentAgent/{offline-bundle,bundle}` 等。必须含 `install-ai-tools.sh`、`payload/manifest.env`、`payload/SHA256SUMS`。
-- 成功条件：`exitCode == 0 && ok == true && status ∉ {blocked, failed}` 且无 dependency code；缺 python/助手/离线包/选择为空/超时/被阻塞均回 `failed` 动作结果，并把真实 blocker 文本（截断/只显示本机解锁管理员视图）展示在工具面板；Worker 只收到短 `code`。不把“未执行/缺离线包”当成功。
+- **审计后的信任前提（必须如实展示）**：`factory-reinstall.py` 只使用 root-owned、组/其他不可写且在 HOME 之外的可信助手目录（`/Library/Application Support/RentAgent/assistant` 等或 `RENT_FACTORY_ASSISTANT_DIR`）；只在 `~/.rent-agent` 的用户级副本不再用于重装提权（`helper_untrusted`）。离线包必须是 root-owned、租客不可写、不在 HOME 内且哈希校验通过（`untrusted_payload`）；否则停用。`apply` 还需 root-owned `--admin-helper`（`PATH <argv...>`，rc=0；可选 `RENT_ADMIN_HELPER_SHA256` 固定哈希）；缺失 → `trusted_admin_helper_required`。安装包内部的安装器仍各自弹 macOS 管理员授权；helper 只执行受管路径删除与 install record 写入。GUI 默认不传 `--select console`。
+- 离线包目录：管理员可在界面填写并保存（`UserDefaults` 非敏感路径），或自动探测 `/Library/Application Support/RentAgent/{offline-bundle,bundle}`、`RENT_AGENT_BUNDLE_DIR` 等可信 root-owned 路径；**用户 Downloads 副本只作为候选展示，不能通过可信检查**。必须含 `install-ai-tools.sh`、`payload/manifest.env`、`payload/SHA256SUMS`。
+- 成功条件：`exitCode == 0 && ok == true && status ∉ {blocked, failed}` 且无 dependency code；缺 python/可信助手/root 管理员 helper/可信离线包/选择为空/超时/被阻塞均回 `failed` 动作结果，并把真实 blocker 文本（截断/只显示本机解锁管理员视图）展示在工具面板；Worker 只收到短 `code`。不把“未执行/缺离线包/缺 root helper”当成功。当前 root 组件未安装，正常路径会停在 `helper_untrusted`/`helper_missing`/`trusted_admin_helper_required`，不会真正卸载/重装。
 - 不包含 console 自身（见 §4.5）；Antigravity 由 `factory-reinstall.py` 包装独立安装器处理，不直接传给 `install-ai-tools.sh`。
 
 ### 4.2 重新配置 / 重新分配（本机凭据）
@@ -107,7 +107,7 @@
 1. **从零生产不可用**：缺 root 可信执行器/安装包；`plan/apply/finalize` 都要求 root 上下文；GUI 直接调用会得到 `root_executor_required`。这是当前设计下的真实阻塞，不是已完成功能。
 2. **常规交付前清理未接入**：新 `tenant-cleanup.py` 原型缺 root-owned policy/manifest/backup，旧 `reset-macos.sh` 仍是白名单；GUI 不提供常规清理入口，旧动作仅可取消。
 3. **实现代码未在 macOS 编译或真机运行**：本机 Windows 无 swiftc；按 lead 要求不使用 GitHub Actions（账户受限）；`factory-reinstall.py`/`factory-credentials.py`/`factory-reset.py` 只有隔离 fixture 测试（由各助手作者执行），未在真实 Mac/真实服务端验收；`osascript` 管理员授权、codesign/Team ID/hdiutil、启动真实重装、真实凭据回滚、TCC/FDA、Safari/DSH 清理结果均未测。
-4. **`factory-reinstall.py` 的离线重装 / `factory-credentials.py` 的真实上报**都依赖真实安装包/真实设备 token；本 GUI 侧只做了契约/静态检查。助手缺失、离线包缺失、token 被拒等会失败关闭。
+4. **`factory-reinstall.py` 的离线重装 / `factory-credentials.py` 的真实上报**都依赖真实安装包/真实设备 token；本 GUI 侧只做了契约/静态检查。`factory-reinstall.py` 还需要 root-owned 可信助手/离线包/管理员 helper 与 install record（当前均未安装，正常会 blocked；Windows 自测仅 fixture，Mac 真机未测）。助手缺失、离线包/可信包缺失、token 被拒等会失败关闭。凭据助手自身仍会启动一次 `rent-agent.sh`（可能触发服务端待办），重配前需知道这一点。
 5. **Worker 未部署/未线上探测**；合并前需在测试 Worker 配 secrets 验证。KV 非强一致、无服务端会话即时吊销、确认口令不是密码、本地 UI 不是租客安全边界等局限仍成立。
 6. **旧动作兼容**：`cleanup_*` 保留在 Worker allowlist 只为旧队列可读/可取消；新 GUI 不再暴露；请勿理解为“完整清理已可用”。
 7. **不触碰** `xianyu/`、清理/基线脚本、旧交付 zip；清理脚本由 cleanup-baseline-dev 等负责，本轮只在调用契约层对接、缺失即阻塞。
