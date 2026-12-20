@@ -182,7 +182,7 @@ const rateText = RATE.toFixed(2);
             <div class="card-base pad">
                 <header class="sec-head">
                     <h2 class="sec-title">已经下过单？</h2>
-                    <p class="sec-lead">验证订单号和邮箱后，可选择支付定金或全款；付款需人工核对，不保证锁位。</p>
+                    <p class="sec-lead">验证订单号和邮箱后，可支付定金、尾款或全款；付款需人工核对，不保证锁位。</p>
                 </header>
 
                 <div class="row-inline">
@@ -234,7 +234,7 @@ const rateText = RATE.toFixed(2);
                         <!-- 客户自助退租：数据是客户的，不能悄悄删，必须由他点一下确认 -->
                         <button id="finishRent" type="button" class="btn btn-outline">我用完了（退租）</button>
                     </div>
-                    <p class="hint">定金金额以订单核验结果为准；是否抵扣以人工核对为准，不代表已经锁位。</p>
+                    <p class="hint">定金金额以订单核验结果为准；已人工确认的定金会从订单金额中抵扣并显示「待补尾款」，待核对的截图尚未抵扣，请勿重复付款；不代表已经锁位。</p>
 
                     <div id="lkQr" class="qr-slot"></div>
 
@@ -2605,27 +2605,83 @@ const rateText = RATE.toFixed(2);
                             document.getElementById("lkNo").textContent = d.orderNo;
                             var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : d.finishedAt ? "已退租" : "";
                             var stateText = closed || (d.paid ? "已到账" : d.reserved ? "预定中" : "待付款");
-                            document.getElementById("lkInfo").textContent =
-                                d.planName + "　应付 ¥" + Number(d.amount).toLocaleString("zh-CN")
-                                + (d.discount ? "（已优惠 ¥" + d.discount + "）" : "")
-                                + "　状态：" + stateText
-                                + (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
-                            var dep = d.depositRecord;
-                            if (dep) document.getElementById("lkInfo").textContent += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : dep.status === "applied" ? "已在整单里抵扣" : dep.status === "refunded" ? "已退还" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
-                            // 尾款 = 订单金额 − 已确认定金（只认人工核对过的定金；未到账才显示）
-                            if (!d.paid && !closed && Number(d.depositConfirmed) > 0) {
-                                document.getElementById("lkInfo").textContent += "　尾款：¥" + Number(d.balanceDue).toLocaleString("zh-CN")
-                                    + "（应付 ¥" + Number(d.amount).toLocaleString("zh-CN") + " − 已确认定金 ¥" + Number(d.depositConfirmed).toLocaleString("zh-CN") + "）";
+                            var amount = Number(d.amount) || 0;
+                            var dep = d.depositRecord || null;
+                            // 兼容旧缓存：服务端没回 depositConfirmed/balanceDue 时，只用「已人工确认」的定金兜底估算；
+                            // 有服务端字段时以服务端为准，前端不重新定义后端金额口径。
+                            var confirmedDeposit = Number(d.depositConfirmed) || 0;
+                            if (!confirmedDeposit && dep && (dep.status === "confirmed" || dep.status === "applied")) confirmedDeposit = Number(dep.amount) || 0;
+                            var tailDue = (d.balanceDue === undefined || d.balanceDue === null || !Number.isFinite(Number(d.balanceDue)))
+                                ? Math.max(0, amount - confirmedDeposit) : Math.max(0, Number(d.balanceDue));
+                            var depPending = !!(dep && dep.status === "pending_review");
+                            // 已确认定金覆盖全额（极少数改价场景）也不该再让客户付钱
+                            var fullyCovered = !closed && !d.paid && confirmedDeposit > 0 && tailDue <= 0;
+                            var noMorePay = !!closed || !!d.paid || fullyCovered;
+                            var tailMode = !noMorePay && confirmedDeposit > 0;
+                            lkOrder._tailMode = tailMode;
+                            lkOrder._tailDue = tailDue;
+                            lkOrder._confirmedDeposit = confirmedDeposit;
+                            lkOrder._fullAmount = amount;
+                            lkOrder._depositPending = depPending;
+                            var info = d.planName;
+                            var discountNote = d.discount ? "（已优惠 ¥" + Number(d.discount).toLocaleString("zh-CN") + "）" : "";
+                            if (noMorePay) {
+                                // 已到账/已退款/已取消/已退租：只回顾订单金额，不能再写成「应付」。
+                                info += "　订单金额 ¥" + amount.toLocaleString("zh-CN") + discountNote + "　状态：" + stateText + "　无需再付";
+                            } else if (tailMode) {
+                                // 只有已人工确认的定金才抵扣；尾款 = 订单金额（已含优惠）− 已确认定金。
+                                info += "　待补尾款：¥" + tailDue.toLocaleString("zh-CN")
+                                    + "（订单金额 ¥" + amount.toLocaleString("zh-CN") + " − 已确认定金 ¥" + confirmedDeposit.toLocaleString("zh-CN") + "）";
+                                if (d.discount) info += "　已优惠 ¥" + Number(d.discount).toLocaleString("zh-CN") + "（已计入订单金额，不再重复扣减）";
+                                info += "　状态：" + stateText;
+                            } else if (depPending) {
+                                // 截图只是提交了，还没人工确认；主金额保持全额但改叫「订单金额」，并明确尚未抵扣。
+                                info += "　订单金额 ¥" + amount.toLocaleString("zh-CN") + discountNote + "　状态：" + stateText;
+                            } else {
+                                // 无定金或定金已退还：没有可抵扣的确认定金，保留原「应付」全额口径。
+                                info += "　应付 ¥" + amount.toLocaleString("zh-CN") + discountNote + "　状态：" + stateText;
+                            }
+                            info += (d.reserved && !d.stockUnverified && d.nextFreeAt ? "　使用中机器预计 " + fmtBeijing(d.nextFreeAt) + "（北京时间）到期" : "");
+                            if (dep) info += "　定金：" + (dep.status === "confirmed" ? "已人工确认" : dep.status === "applied" ? "已在整单里抵扣" : dep.status === "refunded" ? "已退还" : "待人工核对") + " ¥" + dep.amount + "　预计交付：" + (dep.estimatedDelivery || "待人工确认") + "（仅供参考）";
+                            if (depPending) {
+                                info += "　定金截图已提交，待人工核对，尚未抵扣，请勿重复付款；核对确认后会按「订单金额 − 已确认定金」更新待补尾款。";
+                            } else if (!noMorePay && d.fullReceiptSubmitted) {
+                                info += "　" + (tailMode ? "尾款" : "全款") + "截图已提交，待人工核对，请勿重复付款。";
+                            }
+                            document.getElementById("lkInfo").textContent = info;
+                            // 定金上传成功后用它把同一结果区切成 pending_review 文案，避免仍显示「应付」旧金额。
+                            if (!noMorePay) {
+                                var pendingInfo = d.planName + "　订单金额 ¥" + amount.toLocaleString("zh-CN") + discountNote
+                                    + "　状态：" + stateText
+                                    + "　定金：待人工核对 ¥" + (Number.isSafeInteger(d.deposit) && d.deposit > 0 ? d.deposit : 0)
+                                    + "　定金截图已提交，待人工核对，尚未抵扣，请勿重复付款；核对确认后会按「订单金额 − 已确认定金」更新待补尾款。";
+                                lkOrder._pendingInfo = pendingInfo;
+                            } else {
+                                lkOrder._pendingInfo = "";
                             }
                             document.getElementById("payDeposit").style.display = d.paid || closed || dep || d.fullReceiptSubmitted || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             if (Number.isSafeInteger(d.deposit) && d.deposit > 0) document.getElementById("payDeposit").textContent = "付定金 ¥" + d.deposit;
-                            document.getElementById("uploadFull").style.display = d.paid || closed || d.fullReceiptSubmitted ? "none" : "";
+                            // 已确认定金未到账：按钮改叫「上传尾款截图 ¥balanceDue」，上传/二维码都引导到 balanceDue；
+                            // pending_review 时保留上传入口（客户若已改付全款仍可上传），但文案明确提醒尚未抵扣、勿重复付款。
+                            document.getElementById("uploadFull").style.display = d.paid || closed || noMorePay || d.fullReceiptSubmitted ? "none" : "";
+                            document.getElementById("uploadFull").textContent = tailMode
+                                ? "上传尾款截图" + (tailDue > 0 ? " ¥" + tailDue.toLocaleString("zh-CN") : "")
+                                : "上传全款截图";
                             document.getElementById("uploadDeposit").style.display = d.paid || closed || dep || !Number.isSafeInteger(d.deposit) || d.deposit <= 0 ? "none" : "";
                             // 「我用完了（退租）」只对已到账的订单有意义：未付款的单点了也只会被服务端拒绝
                             document.getElementById("finishRent").style.display = d.paid && !closed && !d.finishedAt ? "" : "none";
                             document.getElementById("lkQr").innerHTML = "";
                             document.getElementById("lkUpload").classList.add("hidden");
-                            lkMsg(closed ? "这笔订单" + closed + "。" : d.paid ? "这笔订单已经到账了。" : d.fullReceiptSubmitted ? "全款截图已提交，等待人工核对；请勿重复付款。" : "查到订单了；已付款可上传截图，未付款请先联系客服确认。", d.paid ? "text-(--primary)" : "text-75");
+                            lkMsg(
+                                closed ? "这笔订单" + closed + "，无需再付。"
+                                    : d.paid ? "这笔订单已经到账了，无需再付。"
+                                    : fullyCovered ? "已确认定金已覆盖订单金额，无需再付；请联系客服确认到账。"
+                                    : depPending ? "定金截图已提交，待人工核对，尚未抵扣，请勿重复付款；核对确认后会更新待补尾款。"
+                                    : d.fullReceiptSubmitted ? (tailMode ? "尾款" : "全款") + "截图已提交，等待人工核对；请勿重复付款。"
+                                    : tailMode ? "已确认定金 ¥" + confirmedDeposit.toLocaleString("zh-CN") + " 已抵扣，待补尾款 ¥" + tailDue.toLocaleString("zh-CN") + "；请按尾款金额付款并上传尾款截图，勿按全款重复付款。"
+                                    : "查到订单了；已付款可上传截图，未付款请先联系客服确认。",
+                                d.paid || closed || tailMode || depPending ? "text-(--primary)" : "text-75"
+                            );
                             renderProgress(d);
                             renderCredential(d);
                             renderService();
@@ -2693,9 +2749,30 @@ const rateText = RATE.toFixed(2);
                 document.getElementById("uploadFull").addEventListener("click", function () {
                     if (!lkOrder) return;
                     lkStage = "full";
+                    if (lkOrder._tailMode) {
+                        var tailAmt = Number(lkOrder._tailDue) || 0;
+                        var orderAmt = Number(lkOrder._fullAmount !== undefined ? lkOrder._fullAmount : lkOrder.amount) || 0;
+                        var paidDeposit = Number(lkOrder._confirmedDeposit) || 0;
+                        if (tailAmt > 0) {
+                            // 尾款金额不是固定的预设档位，renderQrInto 会退回通用收款码并提示「手动输入金额 ¥balanceDue」
+                            renderQrInto(document.getElementById("lkQr"), tailAmt);
+                            document.getElementById("lkUpload").classList.remove("hidden");
+                            lkMsg("请扫码付尾款 ¥" + tailAmt.toLocaleString("zh-CN") + "（订单金额 ¥" + orderAmt.toLocaleString("zh-CN") + " − 已确认定金 ¥" + paidDeposit.toLocaleString("zh-CN") + "），付完把这张截图传上来；请勿按全款 ¥" + orderAmt.toLocaleString("zh-CN") + " 重复付款。", "text-(--primary)");
+                        } else {
+                            document.getElementById("lkQr").innerHTML = "";
+                            lkMsg("已确认定金已覆盖订单金额，无需再付；请联系客服确认到账。", "text-75");
+                        }
+                        return;
+                    }
+                    if (lkOrder._depositPending) {
+                        document.getElementById("lkQr").innerHTML = "";
+                        document.getElementById("lkUpload").classList.remove("hidden");
+                        lkMsg("定金截图已提交，待人工核对，尚未抵扣，请勿重复付款；如只付了定金请等待核对，如已支付全款可在此上传全款截图。", "text-75");
+                        return;
+                    }
                     document.getElementById("lkQr").innerHTML = "";
                     document.getElementById("lkUpload").classList.remove("hidden");
-                    lkMsg("这是全款/尾款截图入口；只付了定金请点「上传定金截图」，勿重复付款。", "text-75");
+                    lkMsg("这是全款截图入口；只付了定金请点「上传定金截图」，勿重复付款。", "text-75");
                 });
 
                 document.getElementById("lkReceiptFile").addEventListener("change", function () {
@@ -2731,11 +2808,17 @@ const rateText = RATE.toFixed(2);
                             if (d && d.ok) {
                                 say("已收到截图，等待人工核对；交付时间及顺序待确认，请勿重复付款。", "text-(--primary)");
                                 if (uploadStage === "deposit") {
-                                    lkOrder.depositRecord = { status: "pending_review" };
+                                    lkOrder.depositRecord = { status: "pending_review", amount: lkOrder.deposit };
+                                    lkOrder._tailMode = false;
+                                    lkOrder._depositPending = true;
                                     document.getElementById("payDeposit").style.display = "none";
                                     document.getElementById("uploadDeposit").style.display = "none";
+                                    document.getElementById("uploadFull").textContent = "上传全款截图";
+                                    if (lkOrder._pendingInfo) document.getElementById("lkInfo").textContent = lkOrder._pendingInfo;
+                                    lkMsg("定金截图已提交，待人工核对，尚未抵扣，请勿重复付款；核对确认后会更新待补尾款。", "text-(--primary)");
                                 } else {
                                     document.getElementById("uploadFull").style.display = "none";
+                                    lkMsg(lkOrder._tailMode ? "尾款截图已提交，等待人工核对；请勿重复付款。" : "全款截图已提交，等待人工核对；请勿重复付款。", "text-(--primary)");
                                 }
                                 document.getElementById("lkQr").innerHTML = "";
                                 document.getElementById("lkReceiptFile").value = "";
@@ -2838,6 +2921,7 @@ const rateText = RATE.toFixed(2);
                                 + '<b class="text-90">订单已提交，具体安排待确认。</b><br>'
                                 + '库存仅供参考，实际可用情况和交付须经人工核验。' + whenText
                                 + (depositAmt ? '<br><span class="text-amber-700 font-semibold">付 ¥' + escape(depositAmt) + ' 定金后需人工核实，不保证锁位</span>；交付时间及顺序待确认，尾款在交付前付清即可。' : '<br>定金金额待人工确认；交付时间及顺序待确认，请联系客服。')
+                                + (depositAmt ? '<br>已付过定金？请用上方「已经下过单？」查订单核对「待补尾款」，勿按全款重复付款。' : '')
                                 + (d.stockUnverified ? '<br><span class="text-xs text-75">（库存数据未经核验，请联系客服确认）</span>' : '')
                                 + '</div>'
                                 + '<div class="mt-4 flex flex-wrap gap-3">'
