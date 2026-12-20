@@ -19,8 +19,8 @@ if [ -d "$OUT" ]; then
 	printf '目标已存在：%s（不会覆盖；请先自行移走旧 App）\n' "$OUT" >&2
 	exit 1
 fi
-if [ ! -f "$HERE/RentConsoleApp.swift" ] || [ ! -f "$HERE/ConsoleRuntime.swift" ] || [ ! -f "$HERE/ManagementViews.swift" ] || [ ! -f "$HERE/Info.plist" ]; then
-	printf '%s\n' '缺少 Swift 源文件（RentConsoleApp.swift / ConsoleRuntime.swift / ManagementViews.swift）或 Info.plist。' >&2
+if [ ! -f "$HERE/RentConsoleApp.swift" ] || [ ! -f "$HERE/ConsoleRuntime.swift" ] || [ ! -f "$HERE/ManagementViews.swift" ] || [ ! -f "$HERE/PrivilegedAuthorization.swift" ] || [ ! -f "$HERE/Info.plist" ]; then
+  printf '%s\n' '缺少 Swift 源文件（RentConsoleApp.swift / ConsoleRuntime.swift / ManagementViews.swift / PrivilegedAuthorization.swift）或 Info.plist。' >&2
 	exit 1
 fi
 SWIFT_SOURCES=("$HERE"/*.swift)

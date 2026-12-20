@@ -327,7 +327,7 @@ final class ConsoleModel: ObservableObject {
         case "cleanup_user_data":
             return "旧版常规交付前清理动作：新的完整清理助手与正式策略尚未接入，不会执行旧的 reset-macos.sh 白名单；请取消该动作。真正的完整清理/重建请使用“从零开始”。"
         case "reinstall_tools":
-            return "将调用审计加固后的受管重装助手卸载并重装所选工具。它要求：root-owned 可信助手目录、root-owned 可信离线包、root-owned 管理员 helper（安装器内部仍各自弹 macOS 管理员授权），且只认 root-owned install record + 签名/Team ID。当前这些 root 组件尚未安装时会在执行前/由助手如实失败；不会假成功，也不会用租客可写脚本自提权。正在运行的工具会被中断。"
+            return "将请求管理员授权并把所选工具交给审计加固后的受管重装助手以 root 模式卸载/重装。点击后先弹 macOS 原生授权框；授权成功才继续（如缺 root-owned 助手/离线包会在同一授权内先安装再执行）；只认 root-owned install record + 签名/Team ID。取消/拒绝才停止；真实错误会如实显示，不会假成功。正在运行的工具会被中断。"
         case "factory_reset":
             return "将真正删除当前租客 HOME 中除运行助手、可信离线包、受保护状态与安装基线之外的全部用户数据——包括 Safari Cookies、DSH 用户文件/配置、浏览器登录态、Keychain 条目等；会卸载并重装受管 AI 工具、重建基线；UU 远程配置也会被删除，可能中断远程控制，建议现场执行。不会全盘抹除，不绕过 TCC；删不掉项会列为 blocker。完成后旧凭据删除，需输入新的设备编号/token 并验证。"
         default:
@@ -872,7 +872,7 @@ final class ConsoleModel: ObservableObject {
     private func executeReinstallAction(_ action: RemoteAction, token: String) async {
         guard !isExecutingLocalAction, !handledActionIDs.contains(action.id) else { return }
         isExecutingLocalAction = true
-        actionMessage = "正在调用受管重装助手（可能弹出管理员授权、耗时较长）…"
+        actionMessage = "正在请求管理员授权并重装所选工具（macOS 系统弹窗；耗时较长）…"
         toolsMessage = actionMessage
         defer { isExecutingLocalAction = false }
         guard await ensureActionStillQueued(action, token: token) else {
@@ -882,7 +882,27 @@ final class ConsoleModel: ObservableObject {
         let selection = action.selection ?? ConsoleRuntime.toolIds
         let runId = UUID().uuidString.lowercased()
         let bundle = bundleDirSaved
-        let outcome = await Task.detached(priority: .utility) { ConsoleRuntime.runReinstallTools(selection: selection, runId: runId, bundlePreferred: bundle) }.value
+        let attempt = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runReinstallAuthorized(selection: selection, runId: runId, sourcePreferred: bundle)
+        }.value
+        if let failure = privilegeFailureMessage(attempt.result, running: "重装") {
+            actionMessage = failure
+            toolsMessage = failure
+            return
+        }
+        if let setupError = attempt.setupError {
+            actionMessage = setupError
+            toolsMessage = setupError
+            await recordOutcome(actionId: action.id, status: "failed", code: "admin_setup_failed", exitCode: 1, count: nil, using: token)
+            if unlocked, self.token == token { await refreshActions() }
+            return
+        }
+        guard let outcome = attempt.run else {
+            let message = "管理员授权命令未返回有效结果，未完成重装；可再次点击执行重试"
+            actionMessage = message
+            toolsMessage = message
+            return
+        }
         let ok = outcome.dependencyCode.isEmpty && !outcome.timedOut && outcome.exitCode == 0 && outcome.parsed && outcome.ok && outcome.status != "blocked" && outcome.status != "failed"
         let code: String
         if !outcome.dependencyCode.isEmpty { code = outcome.dependencyCode }
@@ -1053,15 +1073,69 @@ final class ConsoleModel: ObservableObject {
         toolsMessage = "已保存可信离线包目录：\(url.path)"
     }
 
+    /// Admin installer source chosen by the user (deployment package root).
+    func adoptDeploymentPackage(_ url: URL) -> Bool {
+        let normalized = url.standardizedFileURL
+        guard ConsoleRuntime.isInstallerSource(normalized) else {
+            toolsMessage = "该目录不是完整部署包：需要 rent-agent/install-factory-assistant.command、rent-agent/factory-install.py、payload/…、install-ai-tools.sh"
+            factoryMessage = toolsMessage
+            return false
+        }
+        UserDefaults.standard.set(normalized.path, forKey: "consoleBundleDir")
+        bundleDirSaved = normalized.path
+        bundleDirDraft = normalized.path
+        toolsMessage = "已保存部署包目录（管理员授权安装源）：\(normalized.path)"
+        factoryMessage = "已选择部署包：\(normalized.path)"
+        return true
+    }
+
     func requestReinstallTools() {
-        guard unlocked, !isActing else { return }
+        guard unlocked, !isActing, !isExecutingLocalAction else { return }
         guard !toolSelection.isEmpty else {
             toolsMessage = "请先勾选要安装/重装的工具"
             return
         }
-        toolsMessage = nil
+        // Root is needed for the reinstall: ask macOS for administrator approval
+        // up front (and install/start the root-owned assistant if missing) before
+        // creating the server-confirmed action.
+        isExecutingLocalAction = true
+        toolsMessage = "正在请求管理员授权以准备 root 重装环境（macOS 系统弹窗）…"
+        actionMessage = toolsMessage
         let selection = ConsoleRuntime.toolIds.filter { toolSelection.contains($0) }
-        Task { [weak self] in await self?.createAction(type: "reinstall_tools", selection: selection) }
+        let bundle = bundleDirSaved
+        Task { [weak self] in
+            guard let self else { return }
+            let attempt = await Task.detached(priority: .utility) {
+                ConsoleRuntime.runAuthorizedRootSetup(sourcePreferred: bundle)
+            }.value
+            if let failure = self.privilegeFailureMessage(attempt.result, running: "准备重装环境") {
+                self.toolsMessage = failure
+                self.actionMessage = failure
+                self.isExecutingLocalAction = false
+                return
+            }
+            if let setupError = attempt.setupError {
+                self.toolsMessage = setupError
+                self.actionMessage = setupError
+                self.isExecutingLocalAction = false
+                return
+            }
+            guard let ping = attempt.run, ping.ok else {
+                let reason = (attempt.run?.blockers.prefix(2).joined(separator: "；")) ?? ""
+                let message = "管理员组件未就绪，未创建重装请求" + (reason.isEmpty ? "" : "：\(reason)")
+                self.toolsMessage = message
+                self.actionMessage = message
+                self.isExecutingLocalAction = false
+                return
+            }
+            self.isExecutingLocalAction = false
+            await self.createAction(type: "reinstall_tools", selection: selection)
+            if self.hasActiveAction("reinstall_tools") {
+                self.toolsMessage = "已完成管理员授权并确认 root 环境；重装请求已创建。请在上方动作队列输入 REINSTALL_TOOLS 并批准，随后在本机警告框确认执行（执行时会再次请求管理员授权）。"
+            } else {
+                self.toolsMessage = self.actionMessage ?? "管理员授权已完成，但重装请求未创建；请查看动作队列提示后重试"
+            }
+        }
     }
 
     func setToolSelected(_ id: String, selected: Bool) {
@@ -1211,6 +1285,19 @@ final class ConsoleModel: ObservableObject {
         run.reason.range(of: "^[A-Z][A-Z0-9_]+$", options: .regularExpression) != nil && run.reason != "OK"
     }
 
+    private func privilegeFailureMessage(_ result: PrivilegedAuthorizationResult, running what: String) -> String? {
+        switch result {
+        case .cancelled:
+            return "已取消管理员授权，未执行\(what)。"
+        case .denied(let message):
+            return "系统拒绝管理员授权：\(message)；未执行\(what)。"
+        case .error(let message):
+            return "无法完成管理员授权：\(message)"
+        case .authorized:
+            return nil
+        }
+    }
+
     private func applyFactoryPlanResult(_ run: FactoryRun) {
         let daemonError = isFactoryDaemonError(run)
         factoryPlanReady = run.dependencyCode.isEmpty && run.parsed && !daemonError
@@ -1234,26 +1321,67 @@ final class ConsoleModel: ObservableObject {
     func runFactoryPlanOnly() {
         guard unlocked, !factoryPlanBusy, !isFactoryWorking else { return }
         factoryPlanBusy = true
-        factoryMessage = "正在只读检测并生成计划（不改动任何文件）…"
-        let bundle = bundleDirSaved
+        factoryMessage = "正在请求管理员授权并只读检测（macOS 系统弹窗；不改动用户数据）…"
         Task { [weak self] in
             guard let self else { return }
-            let run = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryPlan(bundlePreferred: bundle) }.value
-            self.applyFactoryPlanResult(run)
-            if !run.dependencyCode.isEmpty {
-                self.factoryMessage = self.factoryDependencyText(run.dependencyCode)
-            } else if !run.parsed {
-                let reason = run.blockers.prefix(2).joined(separator: "；")
-                self.factoryMessage = "从零检测未得到有效结果，未执行任何清理" + (reason.isEmpty ? "（\(run.timedOut ? "超时" : "不可解析")）" : "：\(reason)")
-            } else if self.isFactoryDaemonError(run) {
-                let reason = self.factoryPlanBlockers.prefix(2).joined(separator: "；")
-                self.factoryMessage = "从零检测调用失败，未执行任何清理" + (reason.isEmpty ? "（\(run.reason)）" : "：\(reason)")
-            } else if run.canApply {
-                self.factoryMessage = "检测完成：计划可执行。仍需服务端批准、配置密码复核、本机确认词与警告框确认，才会真正清理。"
-            } else {
-                self.factoryMessage = "检测完成：存在 \(self.factoryPlanBlockers.count) 个阻塞项，不能执行；未删除任何文件。"
+            await self.performFactoryPlanAuthorized(forceInstall: false)
+        }
+    }
+
+    /// Explicit "install/start admin components and continue" button: always asks
+    /// macOS for administrator authorization, installs/upgrades the root assistant
+    /// (or bootstraps the daemon), then runs the read-only plan in the same grant.
+    func authorizeRootComponentsAndPlan() {
+        guard unlocked, !factoryPlanBusy, !isFactoryWorking else { return }
+        factoryPlanBusy = true
+        factoryMessage = "正在请求管理员授权以安装/启动 root 管理组件并只读检测（macOS 系统弹窗）…"
+        Task { [weak self] in
+            guard let self else { return }
+            await self.performFactoryPlanAuthorized(forceInstall: true)
+        }
+    }
+
+    private func performFactoryPlanAuthorized(forceInstall: Bool) async {
+        defer { factoryPlanBusy = false }
+        let bundle = bundleDirSaved
+        let attempt = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runFactoryPlanAuthorized(sourcePreferred: bundle, forceInstall: forceInstall)
+        }.value
+        guard unlocked else { return }
+        if let failure = privilegeFailureMessage(attempt.result, running: "任何操作") {
+            factoryMessage = failure
+            if forceInstall {
+                factoryPlanReady = false
+                factoryCanApply = false
+                factoryPlanBlockers = [failure]
             }
-            self.factoryPlanBusy = false
+            return
+        }
+        if let setupError = attempt.setupError {
+            factoryPlanReady = false
+            factoryPlanId = ""
+            factoryCanApply = false
+            factoryPlanBlockers = [setupError]
+            factoryMessage = setupError
+            return
+        }
+        guard let run = attempt.run else {
+            factoryMessage = "管理员授权命令未返回有效结果，未执行任何清理"
+            return
+        }
+        applyFactoryPlanResult(run)
+        if !run.dependencyCode.isEmpty {
+            factoryMessage = factoryDependencyText(run.dependencyCode)
+        } else if !run.parsed {
+            let reason = run.blockers.prefix(2).joined(separator: "；")
+            factoryMessage = "从零检测未得到有效结果，未执行任何清理" + (reason.isEmpty ? "（\(run.timedOut ? "超时" : "不可解析")）" : "：\(reason)")
+        } else if isFactoryDaemonError(run) {
+            let reason = factoryPlanBlockers.prefix(2).joined(separator: "；")
+            factoryMessage = "从零检测调用失败，未执行任何清理" + (reason.isEmpty ? "（\(run.reason)）" : "：\(reason)")
+        } else if run.canApply {
+            factoryMessage = "检测完成：计划可执行。仍需服务端批准、配置密码复核、本机确认词与警告框确认（每步执行会再次请求管理员授权），才会真正清理。"
+        } else {
+            factoryMessage = "检测完成：存在 \(factoryPlanBlockers.count) 个阻塞项，不能执行；未删除任何文件。"
         }
     }
 
@@ -1289,8 +1417,26 @@ final class ConsoleModel: ObservableObject {
             return
         }
         let bundle = bundleDirSaved
-        factoryMessage = "① 正在只读检测并生成计划…"
-        let plan = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryPlan(bundlePreferred: bundle) }.value
+        factoryMessage = "① 正在请求管理员授权并只读检测（macOS 系统弹窗）…"
+        let planAttempt = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runFactoryPlanAuthorized(sourcePreferred: bundle, forceInstall: false)
+        }.value
+        if let failure = privilegeFailureMessage(planAttempt.result, running: "任何操作") {
+            factoryMessage = failure
+            return
+        }
+        if let setupError = planAttempt.setupError {
+            factoryPlanReady = false
+            factoryPlanId = ""
+            factoryCanApply = false
+            factoryPlanBlockers = [setupError]
+            factoryMessage = setupError
+            return
+        }
+        guard let plan = planAttempt.run else {
+            factoryMessage = "管理员授权命令未返回有效结果，未执行任何清理"
+            return
+        }
         applyFactoryPlanResult(plan)
         if !plan.dependencyCode.isEmpty {
             factoryMessage = factoryDependencyText(plan.dependencyCode)
@@ -1319,8 +1465,22 @@ final class ConsoleModel: ObservableObject {
             if unlocked, self.token == liveToken { await refreshActions() }
             return
         }
-        factoryMessage = "②③④ 正在执行从零重置：清理 → 卸载/重装 → 验证 → 重建基线（可能需要较长时间，请勿关闭窗口；如会话过期将自动锁定并需要重新验证）…"
-        let applied = await Task.detached(priority: .utility) { ConsoleRuntime.runFactoryApply(planId: plan.planId, bundlePreferred: bundle) }.value
+        factoryMessage = "②③④ 正在请求管理员授权并执行从零重置：清理 → 卸载/重装 → 验证 → 重建基线（macOS 系统弹窗；耗时较长，请勿关闭窗口；如会话过期将自动锁定并需要重新验证）…"
+        let applyAttempt = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runFactoryApplyAuthorized(planId: plan.planId, sourcePreferred: bundle)
+        }.value
+        if let failure = privilegeFailureMessage(applyAttempt.result, running: "从零重置") {
+            factoryMessage = failure
+            return
+        }
+        if let setupError = applyAttempt.setupError {
+            factoryMessage = setupError
+            return
+        }
+        guard let applied = applyAttempt.run else {
+            factoryMessage = "管理员授权命令未返回有效结果，未执行任何清理"
+            return
+        }
         factoryStages = applied.stages
         factoryStageDetails = applied.stageDetails
         if applied.parsed && applied.awaitingConfiguration && !applied.runId.isEmpty {
@@ -1409,10 +1569,23 @@ final class ConsoleModel: ObservableObject {
 
     private func finalizeFactoryRun(runId: String, stateDir: String, statusFile: String, actionId: String, token: String) async {
         defer { isFactoryWorking = false }
-        factoryMessage = "凭据已接受，正在执行最终验证（finalize）…"
-        let run = await Task.detached(priority: .utility) {
-            ConsoleRuntime.runFactoryFinalize(runId: runId, stateDir: stateDir, credentialStatus: statusFile)
+        factoryMessage = "凭据已接受，正在请求管理员授权并执行最终验证（finalize；macOS 系统弹窗）…"
+        let bundle = bundleDirSaved
+        let attempt = await Task.detached(priority: .utility) {
+            ConsoleRuntime.runFactoryFinalizeAuthorized(runId: runId, sourcePreferred: bundle)
         }.value
+        if let failure = privilegeFailureMessage(attempt.result, running: "最终验证") {
+            factoryMessage = failure + " 新凭据已写入，可点“重试最终验证”。"
+            return
+        }
+        if let setupError = attempt.setupError {
+            factoryMessage = setupError + " 新凭据已写入但未完成最终验证；可点“重试最终验证”。"
+            return
+        }
+        guard let run = attempt.run else {
+            factoryMessage = "管理员授权命令未返回有效结果；新凭据已写入但未完成最终验证，可点“重试最终验证”。"
+            return
+        }
         factoryStages = run.stages
         factoryStageDetails = run.stageDetails
         let ok = run.parsed && run.passed && !run.timedOut

@@ -112,7 +112,7 @@ private struct LocalConfirmRow: View {
             return "旧版 cleanup_user_data 动作不再由 GUI 执行旧 reset-macos.sh 白名单；新的常规清理助手与正式策略尚未接入、安装路径未定。请取消该动作，不要把它当作完整清理。需要真正的完整清理/重建请使用“从零开始”。"
         case "reinstall_tools":
             let picked = (action.selection ?? ConsoleRuntime.toolIds).joined(separator: "、")
-            return "将调用审计加固后的受管重装助手卸载并重装所选工具（\(picked)），正在运行的工具会被中断。它要求 root-owned 可信助手/离线包/管理员 helper，且只删有 root-owned install record + 签名/Team ID 的工具；缺这些 root 组件会在执行前/由助手如实失败，不用 ~/.rent-agent 用户级脚本自提权，也不假成功。"
+            return "将请求管理员授权并把所选工具（\(picked)）交给审计加固后的受管重装助手以 root 模式卸载/重装，正在运行的工具会被中断。点击后先弹 macOS 系统授权框；授权成功才继续（如缺 root-owned 助手/离线包会在同一授权内先安装再执行）。只卸载有 root-owned install record + 签名/Team ID 的工具；真实错误会如实显示，不会假成功。"
         default:
             return ""
         }
@@ -154,9 +154,20 @@ struct ToolsPanel: View {
 
     private var pythonFound: Bool { ConsoleRuntime.pythonPath() != nil }
 
+    private var installerSourceLabel: String {
+        let saved = model.bundleDirSaved
+        if !saved.isEmpty, ConsoleRuntime.isInstallerSource(URL(fileURLWithPath: saved)) {
+            return saved
+        }
+        return "自动探测（~/Downloads / ~/Desktop / App Resources）；未找到请点右侧选择部署包"
+    }
+
     private var trustedBundleFound: Bool { ConsoleRuntime.resolveTrustedBundleDir(preferred: model.bundleDirSaved) != nil }
 
-    private var adminHelperFound: Bool { ConsoleRuntime.resolveAdminHelper() != nil }
+    private var rootPythonFound: Bool {
+        let path = ConsoleRuntime.trustedRoot + "/python/bin/python3"
+        return FileManager.default.isExecutableFile(atPath: path) && ConsoleRuntime.isRootOwnedNotWritable(URL(fileURLWithPath: path))
+    }
 
     private var bundleLabel: String {
         model.bundleDirSaved.isEmpty ? "自动检测（未设置自定义）" : model.bundleDirSaved
@@ -177,9 +188,9 @@ struct ToolsPanel: View {
                 Button("刷新状态") { Task { await model.refreshTools() } }
                     .disabled(model.toolsLoading)
             }
-            Text("状态来自本机只读探测（标准受管路径）；勾选要安装/重装的工具后点“重新安装所选工具…”。审计加固后的 factory-reinstall.py 只接受 root-owned 可信助手、root-owned 可信离线包与 root-owned 管理员 helper（--admin-helper，安装器内部仍各自弹 macOS 管理员授权），并只卸载有 root-owned install record + 签名/Team ID 的受管工具；没有 record 的 App 不会删。缺这些 root 组件时会停在真实 blocker，不会用租客可写脚本自提权，也不会假成功。")
+            Text("状态来自本机只读探测（标准受管路径）。勾选工具后点“重新安装所选工具…”会先弹 **macOS 原生管理员授权框**：授权成功则用同一授权安装/启动 root-owned assistant、可信离线包与 root 重装环境（部署包里的 `rent-agent/install-factory-assistant.command --apply`），再创建重装请求；然后仍需在动作队列输入 REINSTALL_TOOLS 并完成本机警告框确认，执行时再次弹系统授权，以 root 模式运行审计加固后的 `factory-reinstall.py`（安装器降权租客；只卸载有 root-owned install record + 签名/Team ID 的受管工具，无 record 的 App 不删）。取消/系统拒绝会显示未执行；缺部署包/可信 Python 等真实错误会如实显示，不假成功。")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("root 可信助手：\(helperFound ? "已找到" : "未找到") · root 管理员 helper：\(adminHelperFound ? "已找到" : "未找到") · root 可信离线包：\(trustedBundleFound ? "已找到" : "未找到") · Python：\(pythonFound ? "已找到" : "未找到") · 界面填写的候选目录：\(bundleLabel)")
+            Text("root 可信助手：\(helperFound ? "已找到" : "未找到（点击重装会先弹管理员授权自动安装）") · root Python：\(rootPythonFound ? "已找到" : "未找到（安装器会校验/报告）") · root 可信离线包：\(trustedBundleFound ? "已找到" : "未找到（授权安装时一并部署）") · 界面填写的候选目录：\(bundleLabel)")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 TextField("离线安装包目录（含 install-ai-tools.sh、payload/、antigravity/）", text: $model.bundleDirDraft)
@@ -211,7 +222,7 @@ struct ToolsPanel: View {
                     .disabled(model.isActing || model.isExecutingLocalAction || model.isFactoryWorking || model.hasActiveAction("reinstall_tools") || model.toolSelection.isEmpty)
                 if model.isExecutingLocalAction { ProgressView().controlSize(.small) }
                 Spacer()
-                Text("需先在受控动作队列确认服务端口令，再在本机确认执行").font(.caption2).foregroundStyle(.secondary)
+                Text("点击会先弹管理员授权→再在动作队列确认服务端口令→本机确认执行（执行时再弹授权）").font(.caption2).foregroundStyle(.secondary)
             }
             if let message = model.toolsMessage {
                 Text(message).font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
@@ -314,8 +325,19 @@ struct FactoryResetPanel: View {
                 .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             Text("root 管理调用层（固定路径 /Library/Application Support/RentAgent/bin/factory-adminctl）：\(helperFound ? "已找到" : "未找到 / 不可执行 / 不可信（DAEMON_UNAVAILABLE）") · 凭据助手：\(credentialsFound ? "已找到" : "未找到") · 凭据助手 Python：\(pythonFound ? "已找到" : "未找到")")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Text("当前调用方式：GUI 只调用固定路径 factory-adminctl 的固定动作（plan/apply/finalize/resume），不传 --home/--bundle/--layout/路径/命令/token，不再用租客 Python 直接跑 factory-reset.py，也不会用 osascript 自提权。root daemon（PR #226 原型，未真机验收）负责以 root 运行；安装器/可信 Python 3.9+ 需管理员准备，缺装或 daemon 未启动会显示 DAEMON_UNAVAILABLE。当前 plan 仍会返回真实审计 blockers（停进程/FDA/Keychain/shared/tmp/账户重建/credential root trust/layout 未 mac-verified 等），所以 canApply 仍为 false；不会删除或假成功。")
+            Text("当前调用方式（已改为系统授权流程）：每次点“只读检测 / 执行从零重建 / 重试最终验证”都会先弹出 **macOS 原生管理员授权框**（`osascript … with administrator privileges`），密码只在系统弹窗输入、绝不经过本 App 字段/日志/argv。授权成功后，在同一授权内按需安装/启动 root-owned assistant 与 LaunchDaemon（安装器为部署包里的 `rent-agent/install-factory-assistant.command --apply`），再经固定 `factory-adminctl` 动作继续；若已装且 daemon 正常，则直接执行该动作。取消/系统拒绝才中止并显示“未执行”。root daemon（PR #226 原型，未真机验收）负责以 root 运行；缺可信 Python 3.9+ 时安装器会返回真实错误（如 PYTHON_RUNTIME_MISSING）。当前 plan 仍会返回真实审计 blockers（停进程/FDA/Keychain/shared/tmp/账户重建/credential root trust/layout 未 mac-verified 等），所以 canApply 仍为 false；不会删除或假成功。")
                 .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Button("安装/启动管理员组件并继续（系统授权）") { model.authorizeRootComponentsAndPlan() }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.factoryPlanBusy || model.isFactoryWorking)
+                Button("选择部署包目录…") { chooseDeploymentPackage() }
+                    .disabled(model.factoryPlanBusy || model.isFactoryWorking)
+                if model.factoryPlanBusy { ProgressView().controlSize(.small) }
+                Spacer()
+            }
+            Text("管理员安装源（部署包根）：\(installerSourceLabel)")
+                .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text("流程：① 只读检测 → ② 服务端确认口令批准（FACTORY_RESET_FROM_ZERO） → ③ 配置密码服务端复核 + 本机确认词 + 不可撤销警告 → ④ 清理 → 卸载/重装 → 验证/基线 → ⑤ 输入新凭据并验证 → finalize 通过后才算完成。")
                 .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             stageSection
@@ -350,7 +372,7 @@ struct FactoryResetPanel: View {
     private var planSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Button("① 只读检测并生成计划") { model.runFactoryPlanOnly() }
+                Button("① 只读检测并生成计划（弹系统授权）") { model.runFactoryPlanOnly() }
                     .disabled(model.factoryPlanBusy || model.isFactoryWorking)
                 Button("② 请求服务端批准从零重置") { model.requestFactoryReset() }
                     .disabled(model.isActing || model.isFactoryWorking || model.hasActiveAction("factory_reset") || !model.factoryPlanReady || !model.factoryCanApply)
@@ -376,7 +398,7 @@ struct FactoryResetPanel: View {
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if !model.factoryPlanReady || !model.factoryCanApply {
-                Text("仅当只读检测通过且 canApply=true 时才允许请求服务端批准与执行；当前不允许。root 可信执行器/可信助手/root Python/可信离线包/layout/基线存储任一未就绪都会停在 blocker，不会清理。")
+                Text("仅当只读检测通过且 canApply=true 时才允许请求服务端批准与执行；当前不允许。每次检测/执行都会先弹 macOS 管理员授权；未找到部署包时请点上方“选择部署包目录…”。真实审计 blockers 未解决前保持 canApply=false，不会清理。")
                     .font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -386,7 +408,7 @@ struct FactoryResetPanel: View {
     private var executeSection: some View {
         if let action = model.factoryQueuedAction {
             VStack(alignment: .leading, spacing: 8) {
-                Text("服务端已批准（动作 \(action.id.prefix(8))…）。执行前还需：当前配置密码由服务端复核 + 本机确认词 + 警告框确认；任何一步失败都不会清理。")
+                Text("服务端已批准（动作 \(action.id.prefix(8))…）。执行前还需：当前配置密码由服务端复核 + 本机确认词 + 警告框确认；随后点击执行会先弹 macOS 管理员授权框，授权成功才继续，取消/拒绝则不执行。任何一步失败都不会清理。")
                     .font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 SecureField("当前配置密码（服务端二次验证；只存内存）", text: $model.factoryPassword)
                     .textFieldStyle(.roundedBorder)
@@ -395,7 +417,7 @@ struct FactoryResetPanel: View {
                     .textFieldStyle(.roundedBorder)
                     .disabled(model.isFactoryWorking)
                 HStack {
-                    Button("③ 执行从零重建…") { model.beginLocalConfirm(action) }
+                    Button("③ 授权并执行从零重建…") { model.beginLocalConfirm(action) }
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
                         .disabled(model.isFactoryWorking || model.isRefreshingActions || model.isExecutingLocalAction || model.factoryPassword.isEmpty || model.factoryLocalPhrase != ConsoleRuntime.factoryPhrase || !model.factoryPlanReady || !model.factoryCanApply)
@@ -436,6 +458,19 @@ struct FactoryResetPanel: View {
             }
             Text("若上次凭据已写入但 finalize 未通过，可点“重试最终验证”而不重复输入 token。运行编号：\(model.factoryRunId.isEmpty ? "未知" : String(model.factoryRunId.prefix(12)) + "…")")
                 .font(.caption2).foregroundStyle(.secondary)
+        }
+    }
+
+    private func chooseDeploymentPackage() {
+        let panel = NSOpenPanel()
+        panel.title = "选择解压后的部署包根目录"
+        panel.message = "需包含 rent-agent/install-factory-assistant.command、rent-agent/factory-install.py、payload/、install-ai-tools.sh"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.canCreateDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            _ = model.adoptDeploymentPackage(url)
         }
     }
 }
