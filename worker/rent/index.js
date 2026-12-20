@@ -24,6 +24,7 @@ import { allPrices, planLabel, priceFor } from "./pricing.js";
 import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from "./promo.js";
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
+import { handleRentConfig } from "./config-api.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -284,6 +285,8 @@ function publicOrder(order) {
 async function handle(request, env) {
 	const url = new URL(request.url), path = innerPath(url.pathname), kv = env.KV;
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
+	// 专用配置密码会话：与设备 token / 管理员口令分离；未配置时由模块 fail closed。
+	if (path.startsWith("/config/")) return handleRentConfig(request, env, path);
 	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
 	if (path === "/track" && request.method === "POST") return track(request, kv);
 	// 设备端上报 UU 远程凭据（Mac mini 上的定时脚本调用，用设备 token 认证）
