@@ -47,3 +47,16 @@ test("设备侧租约接口 /rent/api/lease 放行（客户页不 fetch 它，�
 	// 白名单只控制「入口是否 404」，不代表接口不需要鉴权 —— 鉴权在 lease 内部做。
 	assert.ok(PUBLIC_RENT_PATHS.includes("/rent/api/lease"), "/rent/api/lease 不在白名单里，设备侧查租约状态会 404");
 });
+
+test("GUI 配置鉴权与受控动作路由经过入口白名单，仍由配置模块自己鉴权", () => {
+	const paths = [
+		"/rent/api/config/session",
+		"/rent/api/config/overview",
+		"/rent/api/config/settings",
+		"/rent/api/config/actions",
+		"/rent/api/config/actions/confirm",
+		"/rent/api/config/actions/result",
+		"/rent/api/config/actions/cancel",
+	];
+	for (const p of paths) assert.ok(PUBLIC_RENT_PATHS.includes(p), p + " 不在入口白名单，线上会在进入配置模块前被挡成 404");
+});

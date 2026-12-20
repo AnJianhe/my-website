@@ -15,7 +15,7 @@ import Darwin
 
 struct LocalConfig: Sendable {
     var deviceId: String = ""
-    var apiBase: String = "https://mycathe.com"
+    var apiBase: String = "https://mycathe.cn"
 }
 
 enum ReportState: Equatable, Sendable {
@@ -54,7 +54,10 @@ enum ConsoleSupport {
             let value = bits[1].trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
                 .trimmingCharacters(in: .whitespaces)
             if key == "RENT_DEVICE_ID" { result.deviceId = value }
-            if key == "RENT_API_BASE" && !value.isEmpty { result.apiBase = value }
+            if key == "RENT_API_BASE" && !value.isEmpty {
+                // 旧安装的 env 可能还是已 clientHold 的 mycathe.com；只迁移这个已知旧域名。
+                result.apiBase = value.replacingOccurrences(of: "https://mycathe.com", with: "https://mycathe.cn")
+            }
         }
         if let override = ProcessInfo.processInfo.environment["RENT_CONSOLE_API_BASE"], !override.isEmpty {
             result.apiBase = override

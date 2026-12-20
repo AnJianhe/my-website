@@ -35,4 +35,13 @@ export const PUBLIC_RENT_PATHS = [
 	// 换新凭据确认（到期 / 退租 / 退款后代理调完 assist reset-code 回来确认），
 	// 只控制入口不 404；设备 token 鉴权在接口内部做。
 	"/rent/api/device/rotate",
+	// GUI 配置中心：入口只负责放行，密码哈希 / 短期会话 / 动作确认都由
+	// config-api.js 内部校验，不依赖 ADMIN_TOKEN。漏加这些会先被外层挡成 404。
+	"/rent/api/config/session",
+	"/rent/api/config/overview",
+	"/rent/api/config/settings",
+	"/rent/api/config/actions",
+	"/rent/api/config/actions/confirm",
+	"/rent/api/config/actions/result",
+	"/rent/api/config/actions/cancel",
 ];
