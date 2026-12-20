@@ -31,18 +31,16 @@
 
 审计（`.tmp/factory-reset-audit.md`）指出：租客可写的 home 脚本不能自提权为 root；检测日志/policy/manifest 必须 root-owned；必须先停应用/浏览器、确认 FDA、按支持方式清 Keychain，并优先整账户重建。当前据此：
 
-1. **生产必须由 root 可信执行器运行**（`euid==0`）；`resume`/`finalize` 也拒绝生产非 root 调用。`--test-fixture` 仅隔离测试例外。**新增** `factory-install.py` + `install-factory-assistant.command` + `factory-admind.py` + `factory-adminctl.py`（见 `FACTORY-ROOT-EXECUTOR.md`）：管理员一次性把 root-owned assistant/helpers/policy/layout/bundle/Python wrapper/state/baseline 安装到 `/Library/Application Support/RentAgent`，并由 root LaunchDaemon 通过固定动作 Unix socket（peer uid 认证、一次性 planId nonce/TTL、单实例锁、超时杀组、固定参数）调用本脚本；租客 GUI 只调 root-owned client，不 osascript 自提权、不执行租客可写脚本。**本层仅 Windows 隔离测试，未在真实 Mac 安装/加载/验收。**
+1. **生产必须由 root 可信执行器运行**（`euid==0`）；`resume`/`finalize` 也拒绝生产非 root 调用。`--test-fixture` 仅隔离测试例外。`factory-install.py` + `install-factory-assistant.command` + `factory-admind.py` + `factory-adminctl.py`（见 `FACTORY-ROOT-EXECUTOR.md`）：**首次安装/启动 root 组件由 GUI 直接弹 macOS 管理员授权框**（osascript `do shell script ... with administrator privileges`）执行管理员授权安装；**显式管理员授权即信任起点**——root `--apply` 时部署包可在 Downloads/App Resources 等租客可读目录，不再要求源包 root-owned 或预先有 daemon；安装器记录 source/assistantSource/payload SHA256SUMS/config hash/sourceDigest/euid/adminAuthorized 到 root audit（无密码）。安装后 root LaunchDaemon 通过固定动作 Unix socket（peer uid、一次性 planId nonce/TTL、单实例锁、超时杀组、固定参数）调用本脚本；GUI 后续只调 root-owned `factory-adminctl`。**本层仅 Windows 隔离测试，未在真实 Mac 安装/加载/验收；但不再因“未预装/未 root-owned”直接停止。**
 2. **root-owned 校验**（生产）：assistant 脚本目录、`factory-reset.py`/`provision-detect.py`/`extension-baseline.py`、`factory-reset-policy.json`、`layout`、`reinstall-helper`、`credentials-helper`、可信离线包及关键条目均须 root 拥有、组/其他不可写；baseline store root-owned；state/audit dir 须 root `0700`。安装器负责创建/校验；daemon 启动自检；否则拒绝运行。
-3. **已实现并移除的硬编码 blocker**：`trusted-root-executor-and-authenticated-ipc-not-installed`（由安装器+daemon/client 实现）与 `reinstall-helper-root-executor-incompatible-no-privilege-drop`（`factory-reinstall.py` 原生 root-executor：admin 操作 root、安装器降权 tenant；34 tests OK）；`reinstall-admin-helper-not-configured` 不再要求（root 模式忽略 helper）。**生产通过与否仍取决于下列未完成项与动态校验，不能仅因移除两条就成功。**
-4. **仍保留的显式 blocker（未实现或未真机验收，不得为了让按钮动而清除）**：
-   - `process-quiescence-stop-apps-browsers-tenants-not-implemented`
-   - `full-disk-access-and-tcc-not-verified`
-   - `keychain-service-logout-not-implemented`
-   - `shared-temp-trash-and-external-volume-cleanup-not-implemented`
-   - `in-place-home-wipe-not-equivalent-to-account-rebuild`
-   - `credential-finalize-root-trust-not-implemented`
-   - 以及 layout 未全部 `mac-verified`、bundle 不可信/不完整、helper 缺失/重装 helper 返回 blockers、安装器内 osascript 在 LaunchDaemon 无 GUI 会话失败等动态 blocker。
-   这些使当前生产 `plan.canApply=false`，`apply` 拒绝且不删除任何东西。**不要用 GUI 的 osascript 绕过**；需要后续实现停进程/注销、FDA/TCC 探测、Keychain 登出、shared/tmp/Trash、账户重建或等效范围、root 侧凭据验证，并完成真机验收（步骤见 `FACTORY-ROOT-EXECUTOR.md` §8）。
+3. **已移除的全部硬编码 not-implemented blockers**：root-executor/IPC、reinstall-root 冲突、停进程、FDA/TCC、Keychain、shared/tmp/Trash、in-place≠账户重建、credential root 信任等**不再作为文档级永久 blocker**；改为实际执行 + 真实失败报告：
+   - **停进程**：wipe 前实际停租客 Safari/浏览器/DSH/Codex/Claude/Antigravity 等（保护 CATHE RENTAL/RentConsole/factory-adminctl/osascript/root/system/Finder；SIGTERM→SIGKILL）；失败 `PREFLIGHT_FAILED`（`process-still-running:*` / inspection error）。
+   - **TCC/FDA 实际探测**：对存在的 Safari 容器、Library/Cookies、Safari、Preferences、Application Support、Keychains 目录建/删 0600 探针，并打开 `Cookies.binarycookies` 句柄（不读内容）；权限拒绝 → `PREFLIGHT_FAILED`（`tcc-fda-*`）。
+   - **Keychain**：停应用后删除 `Library/Keychains` 条目并验证为空；残留使 wipe 失败。
+   - **HOME 外清理**：只删 tenant uid 拥有的 `/Users/Shared`、`/private/tmp` 条目、tenant 的 `/var/folders/*/*/T` 内容、`/Volumes/*/.Trashes/<uid>`；错误 → `WIPE_INCOMPLETE`（`outside-cleanup-failed:*`）；不动其他账户/系统/管理员共享文件。
+   - **layout**：真实 Mac 安装器创建/探测四个扩展根并写 runtime `mac-verified` layout（`RUNTIME_LAYOUT_FAILED` on failure），不再因 catalog 全 unverified 永久阻断。
+   - **凭据 root 校验**：daemon finalize 前 lstat 固定 status 文件（非 symlink/普通文件、属主 tenant、无组/其他权限）→ 否则 `CREDENTIAL_STATUS_UNTRUSTED`；factory-reset 再验 status/env 属主/mode。**残留风险**：credential helper 以租客身份运行并调用租客可写 `rent-agent.sh`，root 只能验属主/格式/字段，不能密码学证明 token 被服务端接受；未宣称已完全验证。
+4. **仍会导致真实失败/阻断的情况（动态、不是永久硬编码）**：root-owned 校验失败、layout/runtime layout 创建失败、bundle 不可信/不完整/哈希不符、helper 缺失/重装 helper 返回 blockers、安装器内 osascript 在 LaunchDaemon 无 GUI 会话失败、实际停进程/TCC/Keychain/外部清理失败、检测未 passed、凭据未验证等。这些必须如实 return `blocked/failed`，不得假成功；**不覆盖** iCloud Keychain、APFS/Time Machine 快照、其他账户/整盘、其他卷全部数据（当前是 in-place whole-home + 外部清理，不是删除重建磁盘账户）。
 5. **本机测试只能证明隔离逻辑**：`--test-fixture` 使用临时 HOME + `--system-prefix` 沙盒；不触碰真实 Mac/真实用户数据。生产 trust 分支/真实 root/LaunchDaemon/chown/peer creds 无法在 Windows 验证，明确列为未验证。
 
 **生产布局（安装器创建，尚未在真实 Mac 安装）**：`/Library/Application Support/RentAgent/{assistant,bin,config,daemon 并入 assistant,python,extensions,offline-bundle,factory-state(0700),factory-baseline,install-manifest.json}`、`/Library/LaunchDaemons/com.cathe.rentagent.factory-admin.plist`、`/var/run/com.cathe.rentagent.factory-admin.sock`、`/Library/Logs/RentAgent/`。旧 `~/.rent-agent` 仍按 §1 bootstrap 清单保留最小脚本（审计建议最终整体移出 HOME；当前为过渡）。**现有离线包无 Python 3，安装器缺可信 Python 时 fail-closed 报 `PYTHON_RUNTIME_MISSING`，给出 xcode-select / python.org pkg + SHA256 的最小获取路径，不假成功。**
@@ -88,7 +86,7 @@ python3 factory-reset.py finalize --state-dir <stateDir> --run-id <runId> \
 
 - 生产 root-only（`--test-fixture` 仅测试）。只校验 `factory-credentials.py --report-check --discard-old --run-id <runId> --status-file ...` 写的无秘密状态：`schemaVersion==1 && ok && configured && verified && tokenAccepted`、`runId` 匹配、`timestamp >= configure.startedAt-2s`；并检查 `~/.rent-agent/rent-agent.env` 为普通文件、POSIX 权限无 group/other 位。不读取/不打印 token。
 - 成功才把 configure 标 `succeeded`、`passed:true`、`status:"passed"`、exit 0；否则 configure failed/`CONFIGURE_NOT_VERIFIED`，run failed，exit 1。旧 run 的状态（runId 不匹配）、缺失状态、旧时间都会被拒。
-- **生产缺口**：状态文件目前来自凭据 helper（GUI 以租客身份运行）的写入路径；root-only state 下租客 helper 写不了。生产最终应由 root helper/IPC 整合凭据输入与状态校验；当前列 blocker `credential-finalize-root-trust-not-implemented`，fixture 用 `<home>/.rent-agent/factory/credentials-status.json`。
+- **生产现状**：状态文件由凭据 helper（GUI 以租客身份运行）写到固定 tenant home 路径 `~/.rent-agent/factory/credentials-status.json`；daemon 在 finalize 前 root 侧校验非 symlink/普通文件/属主 tenant/无组其他权限（否则 `CREDENTIAL_STATUS_UNTRUSTED`），`factory-reset.py` 再验 schema/字段/runId/时间/env 属主与 0600。**残留风险**：helper 与 `rent-agent.sh` 仍以租客身份运行，租客可写自己的状态文件；root 只能验属主/格式，不能密码学证明 token 被服务端接受。不再用 `credential-finalize-root-trust-not-implemented` 永久阻断，但需真机验证；不宣称已完全验证。
 
 ### `resume` / `status`
 

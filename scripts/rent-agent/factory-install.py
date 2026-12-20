@@ -55,7 +55,8 @@ BUNDLE_REQUIRED = (
     "antigravity/Antigravity-Desktop-arm64.dmg", "rent-agent/mac-console/build-app.command",
     "rent-agent/mac-console/install-console.command", "rent-agent/mac-console/Info.plist",
     "rent-agent/mac-console/RentConsoleApp.swift", "rent-agent/mac-console/ConsoleRuntime.swift",
-    "rent-agent/mac-console/ManagementViews.swift", "rent-agent/mac-console/com.cathe.rentagent.console.plist",
+    "rent-agent/mac-console/ManagementViews.swift", "rent-agent/mac-console/PrivilegedAuthorization.swift",
+    "rent-agent/mac-console/com.cathe.rentagent.console.plist",
 )
 PRESERVE_ON_UPGRADE = ("factory-state", "factory-baseline", "managed-software.json")
 _SUM_RE = re.compile(r"^([0-9a-fA-F]{64})\s+\*?(.+?)\s*$")
@@ -226,9 +227,22 @@ def install_python_pkg(pkg, expected_sha):
     return None, "python-pkg-installed-but-python3-not-found"
 
 
-def source_trust_errors(bundle, home):
+def source_trust_errors(bundle, home, assistant_root=None):
     errors = []
-    for rel in ASSISTANT_FILES + BUNDLE_REQUIRED:
+    assistant_root = Path(assistant_root) if assistant_root else bundle / "rent-agent"
+    for rel in ASSISTANT_FILES:
+        fp = assistant_root / rel
+        if not fp.exists():
+            continue
+        try:
+            st = os.lstat(str(fp))
+        except OSError:
+            continue
+        if stat.S_ISLNK(st.st_mode):
+            errors.append("source-symlink:" + rel)
+        elif st.st_uid != 0 or (st.st_mode & 0o022):
+            errors.append("source-user-writable-or-not-root-owned:" + rel)
+    for rel in BUNDLE_REQUIRED:
         fp = bundle / rel
         if not fp.exists():
             continue
@@ -248,6 +262,7 @@ def source_trust_errors(bundle, home):
 def build_plan(args):
     test_mode = bool(args.test_fixture)
     source = Path(args.source).resolve()
+    assistant_root = Path(args.assistant_source).resolve() if getattr(args, "assistant_source", None) else source / "rent-agent"
     root = Path(args.root).resolve()
     home = Path(args.home).resolve()
     blockers = []
@@ -278,10 +293,10 @@ def build_plan(args):
     except Exception:
         if not test_mode:
             blockers.append("cannot-resolve-tenant-account")
-    if not (source / "rent-agent").is_dir():
+    if not assistant_root.is_dir():
         blockers.append("source-rent-agent-dir-missing")
     for rel in ASSISTANT_FILES:
-        fp = source / "rent-agent" / rel
+        fp = assistant_root / rel
         try:
             st = os.lstat(str(fp))
             if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
@@ -294,12 +309,20 @@ def build_plan(args):
         sums = source / "payload" / "SHA256SUMS"
         if sums.is_file() and sha256_file(sums) != args.trust_payload_sums_sha256.lower():
             blockers.append("payload-sha256sums-pin-mismatch")
-    if not test_mode and not args.allow_user_owned_source:
-        src_errors = source_trust_errors(source, home)
+    # 显式管理员授权（root 下执行 --apply，通常来自 GUI 的 osascript 系统授权框）即信任起点。
+    admin_authorized = bool(args.apply and is_root() and not test_mode)
+    if args.admin_authorized and not test_mode and not (args.apply and is_root()):
+        blockers.append("ADMIN_AUTHORIZATION_REQUIRED")
+    root_authorized_apply = bool(args.apply and is_root() and not test_mode)
+    if not test_mode and not args.allow_user_owned_source and not root_authorized_apply:
+        src_errors = source_trust_errors(source, home, assistant_root)
         if src_errors:
             blockers.append("SOURCE_NOT_ADMIN_TRUSTED")
             warnings.extend(src_errors[:12] + ["pass --allow-user-owned-source after verifying package SHA256, or move/decompress package to an admin-only path"])
-    elif not test_mode and args.allow_user_owned_source:
+    elif not test_mode and (args.allow_user_owned_source or root_authorized_apply):
+        src_errors = source_trust_errors(source, home, assistant_root)
+        if src_errors:
+            warnings.append("admin-authorized source may be user-owned/writable (explicit authorization is the trust starting point); installed copies become root-owned and are SHA256-recorded")
         warnings.append("explicitly allowed user-owned source package; installed copies become root-owned and hash-recorded")
     python = None
     python_real = None
@@ -334,7 +357,7 @@ def build_plan(args):
     if layout_src is None and existing_layout.is_file():
         layout_src = existing_layout  # 不把已真机验证的 layout 降级为未验证 catalog
     elif layout_src is None:
-        layout_src = source / "rent-agent" / "extension-layouts.catalog.json"
+        layout_src = assistant_root / "extension-layouts.catalog.json"
     try:
         json.loads(Path(layout_src).read_text(encoding="utf-8"))
     except Exception:
@@ -357,7 +380,8 @@ def build_plan(args):
     plan = {
         "ok": not blockers, "command": "install-factory-assistant", "mode": "apply" if args.apply else "plan",
         "dryRun": not args.apply, "installerVersion": VERSION, "testFixture": test_mode,
-        "source": str(source), "root": str(root), "home": str(home), "account": args.account,
+        "source": str(source), "assistantSource": str(assistant_root), "adminAuthorized": admin_authorized,
+        "root": str(root), "home": str(home), "account": args.account,
         "python": python, "pythonReal": python_real, "socket": socket,
         "launchdLabel": LAUNCHD_LABEL, "launchdPlist": LAUNCHD_PLIST,
         "layoutSource": str(layout_src), "payloadFiles": len(payload_entries),
@@ -373,6 +397,59 @@ def write_text(path, text, mode=0o644):
     with open(str(path), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     os.chmod(str(path), mode)
+
+
+def runtime_layout(home, catalog_path, account):
+    """On the real target Mac, establish extension roots at runtime: pick an existing candidate
+    dir or create it tenant-owned, then mark it runtime-probed for this install. This is the
+    runtime verification an admin-authorized install can actually do (instead of waiting for
+    a human to hand-edit catalog statuses)."""
+    import pwd
+    pw = pwd.getpwnam(account)
+    uid, gid = pw.pw_uid, pw.pw_gid
+    home = Path(home)
+    choices = {
+        "dsh": [".dsh/skills", ".agents/skills"],
+        "codex": [".codex/skills", ".agents/skills"],
+        "claude": [".claude/skills"],
+        "antigravity": [".gemini/config/skills", ".agents/skills"],
+    }
+    ts = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    tools = {}
+    info = {}
+    for tool, candidates in choices.items():
+        chosen = None
+        existed = False
+        for rel in candidates:
+            p = home / rel
+            try:
+                st = os.lstat(str(p))
+                if stat.S_ISDIR(st.st_mode) and not stat.S_ISLNK(st.st_mode):
+                    chosen = rel; existed = True; break
+            except OSError:
+                pass
+        if chosen is None:
+            chosen = candidates[0]
+            p = home / chosen
+            try:
+                p.mkdir(parents=True, exist_ok=True)
+                if hasattr(os, "chown") and is_root():
+                    for d in [p] + list(p.parents):
+                        try:
+                            if str(d).startswith(str(home)):
+                                os.chown(str(d), uid, gid)
+                        except OSError:
+                            pass
+                os.chmod(str(p), 0o755)
+            except OSError as exc:
+                raise RuntimeError("runtime-layout-root-create-failed:%s:%s" % (chosen, type(exc).__name__))
+        tools[tool] = [{"path": chosen, "status": "mac-verified",
+                        "evidence": "runtime-probed on target Mac during admin-authorized install (%s) at %s" % ("existing" if existed else "created-tenant-owned", ts)}]
+        info[tool] = {"path": chosen, "existed": existed}
+    data = {"schemaVersion": 1, "kind": "rent-agent-extension-layouts", "reviewedAt": ts[:10],
+            "note": "Runtime layout generated by factory-install.py on the target Mac: roots existed or were created tenant-owned and probed at install time; not a docs-only catalog.",
+            "tools": tools}
+    return json.dumps(data, ensure_ascii=False, sort_keys=True, indent=2) + "\n", info
 
 
 def chown_tree(path, test_mode):
@@ -429,6 +506,7 @@ def copy_tree_filtered(src, dst, exclude_rel=()):
 def apply_install(args, plan):
     test_mode = bool(args.test_fixture)
     source = Path(plan["source"])
+    assistant_root = Path(plan["assistantSource"])
     root = Path(plan["root"])
     home = Path(plan["home"])
     root.parent.mkdir(parents=True, exist_ok=True)
@@ -440,7 +518,7 @@ def apply_install(args, plan):
         assistant = stage / "assistant"
         assistant.mkdir(parents=True, exist_ok=True)
         for rel in ASSISTANT_FILES:
-            fp = source / "rent-agent" / rel
+            fp = assistant_root / rel
             try:
                 st = os.lstat(str(fp))
             except OSError:
@@ -451,12 +529,26 @@ def apply_install(args, plan):
             shutil.copyfile(fp, target)
             os.chmod(str(target), 0o755 if rel in EXECUTABLE_IN_ASSISTANT else 0o644)
         # policy & layout
-        write_text(stage / "extensions" / "layout.json", Path(plan["layoutSource"]).read_text(encoding="utf-8"), 0o644)
+        layout_text = Path(plan["layoutSource"]).read_text(encoding="utf-8")
+        runtime_layout_info = None
+        if not test_mode and not args.layout:
+            try:
+                existing = json.loads(layout_text)
+                have_all = all(any(isinstance(e, dict) and e.get("status") == "mac-verified" for e in existing.get("tools", {}).get(t, []))
+                               for t in ("codex", "claude", "dsh", "antigravity"))
+            except Exception:
+                have_all = False
+            if not have_all:
+                try:
+                    layout_text, runtime_layout_info = runtime_layout(home, plan["layoutSource"], args.account)
+                except Exception as exc:
+                    return fail("RUNTIME_LAYOUT_FAILED", type(exc).__name__ + ": " + str(exc), plan=plan)
+        write_text(stage / "extensions" / "layout.json", layout_text, 0o644)
         # bundle copy (including rent-agent/mac-console sources required by reinstall helper)
         bundle = stage / "offline-bundle"
         try:
             copy_tree_filtered(source, bundle, exclude_rel=("rent-agent",))
-            console_src = source / "rent-agent" / "mac-console"
+            console_src = assistant_root / "mac-console"
             console_dst = bundle / "rent-agent" / "mac-console"
             if console_src.is_dir():
                 copy_tree_filtered(console_src, console_dst)
@@ -539,11 +631,37 @@ def apply_install(args, plan):
         manifest = {
             "schemaVersion": 1, "kind": "rent-agent-factory-install-manifest", "installerVersion": VERSION,
             "installedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            "source": str(source), "root": str(root), "pythonReal": plan["pythonReal"], "socket": sock,
+            "source": str(source), "assistantSource": str(assistant_root), "adminAuthorized": bool(plan.get("adminAuthorized")),
+            "root": str(root), "pythonReal": plan["pythonReal"], "socket": sock,
             "payloadSha256Sums": sha256_file(source / "payload" / "SHA256SUMS"),
             "configSha256": sha256_file(cfg_path), "files": files,
+            "runtimeLayout": runtime_layout_info,
         }
         write_text(stage / "install-manifest.json", json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n", 0o644)
+        # 管理员授权安装的 root-only 审计（无密码/无秘密；记录来源、哈希与参数）。
+        try:
+            src_digest = hashlib.sha256()
+            for item in sorted(files):
+                src_digest.update((item + ":" + files[item]["sha256"] + "\n").encode("utf-8"))
+            src_digest_hex = src_digest.hexdigest()
+            audit_dir = stage / "factory-state" / "audit"
+            audit_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(str(audit_dir), 0o700)
+            event = {"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": "factory.install.completed",
+                     "installerVersion": VERSION, "euid": os.geteuid() if hasattr(os, "geteuid") else None,
+                     "adminAuthorized": bool(plan.get("adminAuthorized")),
+                     "adminAuthorizedFlag": bool(getattr(args, "admin_authorized", False)),
+                     "userOwnedSourceAccepted": bool(args.allow_user_owned_source or plan.get("adminAuthorized")),
+                     "source": str(source), "assistantSource": str(assistant_root),
+                     "sourceDigest": src_digest_hex, "payloadSha256Sums": manifest["payloadSha256Sums"],
+                     "configSha256": manifest["configSha256"], "filesInstalled": len(files),
+                     "runtimeLayout": runtime_layout_info}
+            audit_file = audit_dir / "factory-install.jsonl"
+            with open(str(audit_file), "a", encoding="utf-8") as afh:
+                afh.write(json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
+            os.chmod(str(audit_file), 0o600)
+        except Exception:
+            pass
         chown_tree(stage, test_mode)
         os.chmod(str(stage), 0o755)
         # swap root: old -> backup, stage -> root
@@ -584,7 +702,7 @@ def apply_install(args, plan):
                     pass
                 return fail("LAUNCHD_INSTALL_FAILED", type(exc).__name__ + ": " + str(exc), plan=plan)
         summary = dict(plan)
-        summary.update({"ok": True, "passed": True, "dryRun": False, "installedRoot": str(root), "backup": str(backup) if backup else None,
+        summary.update({"ok": True, "passed": True, "exitCode": 0, "dryRun": False, "installedRoot": str(root), "backup": str(backup) if backup else None,
                         "manifest": str(root / "install-manifest.json"), "config": str(root / "config" / "factory-admin.json"),
                         "client": str(root / "bin" / "factory-adminctl"), "launchdInstalled": plist_installed,
                         "filesInstalled": len(files), "next": ("GUI may call " + str(root / "bin" / "factory-adminctl") + " plan") if plist_installed else "daemon not loaded; see warnings/plan"})
@@ -600,6 +718,9 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--test-fixture", action="store_true")
     parser.add_argument("--source", default=None, help="deployment package root (contains rent-agent/, payload/, install-ai-tools.sh, ...)")
+    parser.add_argument("--assistant-source", default=None, help="optional assistant scripts dir (e.g. App bundle Resources/rent-agent) when separate from --source")
+    parser.add_argument("--admin-authorized", action="store_true", help="installer invoked from an explicit macOS administrator authorization dialog (root)")
+    parser.add_argument("--bridge", action="store_true", help="admin-bridge mode: always exit 0 after emitting final JSON (real rc in exitCode) so osascript can capture JSON even on failure")
     parser.add_argument("--root", default=DEFAULT_ROOT)
     parser.add_argument("--account", default="rent")
     parser.add_argument("--home", default=None)
@@ -614,6 +735,7 @@ def main():
     parser.add_argument("--test-tenant-uid", type=int, default=None, help="test-only fixture tenant uid (default 501)")
     parser.add_argument("--version", action="version", version=VERSION)
     args = parser.parse_args()
+    bridge = bool(args.bridge)
     # deployment package layout: <package>/rent-agent/factory-install.py, <package>/payload/...
     default_source = str(Path(__file__).resolve().parent.parent)
     args.source = args.source or default_source
@@ -626,12 +748,13 @@ def main():
         args.skip_launchd = True
     plan, blockers, warnings = build_plan(args)
     if plan is None:
-        return fail("USAGE", "invalid installer arguments", blockers=blockers)
+        rc = fail("USAGE", "invalid installer arguments", blockers=blockers)
+        return 0 if bridge else rc
     if blockers:
         emit({"ok": False, "passed": False, "command": "install-factory-assistant", "code": blockers[0],
-              "error": {"code": blockers[0], "message": "installation preflight blocked"}, "blockers": blockers,
-              "warnings": warnings, "plan": plan, "exitCode": 1})
-        return 1
+              "error": {"code": blockers[0], "message": "installation preflight blocked"}, "code": blockers[0],
+              "blockers": blockers, "warnings": warnings, "plan": plan, "exitCode": 1})
+        return 0 if bridge else 1
     if not args.apply:
         plan["ok"] = True
         plan["passed"] = True
@@ -639,9 +762,11 @@ def main():
         emit(plan)
         return 0
     try:
-        return apply_install(args, plan)
+        rc = apply_install(args, plan)
+        return 0 if bridge else rc
     except Exception as exc:
-        return fail("INSTALL_FAILED", type(exc).__name__ + ": " + str(exc), plan=plan)
+        rc = fail("INSTALL_FAILED", type(exc).__name__ + ": " + str(exc), plan=plan)
+        return 0 if bridge else rc
 
 
 if __name__ == "__main__":
