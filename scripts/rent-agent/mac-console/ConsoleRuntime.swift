@@ -685,7 +685,7 @@ enum ConsoleRuntime {
             base = "root 状态中找不到该 run；无法 resume/finalize，请核对后重新检测申请"
         case "WORKER_NO_JSON":
             base = "root worker 未返回有效 JSON；未视为成功，请查看 root 审计/日志"
-        case "INVALID_FIELD", "UNKNOWN_ACTION", "INVALID_REQUEST", "INVALID_PLAN_ID", "USAGE":
+        case "INVALID_FIELD", "UNKNOWN_ACTION", "INVALID_REQUEST", "INVALID_PLAN_ID", "INVALID_PLANID", "USAGE":
             base = "root 调用层拒绝了请求（GUI 不应传路径/命令/token 等参数）；请升级/核对 GUI"
         default:
             base = "从零调用层返回错误"
