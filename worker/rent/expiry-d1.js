@@ -16,6 +16,7 @@
 import { releaseStaleHolds } from "./d1-store.js";
 import { dispatchAlert } from "./alert.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
+import { clearRustdeskCredentials } from "./rustdesk.js";
 
 const DEFAULT_GRACE_MS = 24 * 60 * 60 * 1000;
 const MAX_PER_RUN = 20;
@@ -94,6 +95,8 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 		order.uuAssistId = "";
 		order.uuUpdatedAt = 0;
 		order.credentialsRevokedAt = at;
+		// 到期回收同时作废 RustDesk 远程入口（清 ID / 验证码 / 时间戳，并写 rustdeskRevokedAt）。
+		clearRustdeskCredentials(order, at);
 		order.resetPending = true;
 		order.resetPendingReason = "expired";
 		order.releasedBy = "expiry";
@@ -151,7 +154,7 @@ export async function releaseExpiredRentals(env, { now = Date.now(), graceMs = D
 	if (releasedIds.length) {
 		try {
 			await dispatchAlert(env, "P2", "[到期回收] " + releasedIds.length + " 单已释放", [
-				"已过 24 小时宽限期，设备已回池、远程凭据已作废（uuCode/uuPass 清空）。",
+				"已过 24 小时宽限期，设备已回池、远程凭据已作废（UU 的 uuCode/uuPass 与 RustDesk 凭据均已清空）。",
 				"数据未清：等客户自己点「我用完了」，或下次交付前由交付闸门强制重置。",
 				"订单：" + releasedIds.slice(0, 20).join("、"),
 			]);

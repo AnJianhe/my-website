@@ -1,4 +1,5 @@
 import { listKv } from "../kv-list.js";
+import { clearRustdeskCredentials } from "./rustdesk.js";
 /**
  * 租期生命周期：到期释放设备。
  *
@@ -142,6 +143,8 @@ export async function releaseExpiredDevices(env) {
 		// 订单还在的话，标一个结束时间，后台能看出这台机器已经腾出来了
 		if (order && !order.releasedAt) {
 			order.releasedAt = now;
+			// 旧版到期释放路径也同步作废 RustDesk 凭据（正式 cron 走 expiry-d1.js，已同样清理）。
+			clearRustdeskCredentials(order, now);
 			await kv.put("ord:" + order.id, JSON.stringify(order));
 		}
 		console.log("lifecycle: 已释放设备");

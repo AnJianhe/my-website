@@ -25,6 +25,7 @@ import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from ".
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { handleRentConfig } from "./config-api.js";
+import { clearRustdeskCredentials, customerRustdeskCredential } from "./rustdesk.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -565,7 +566,13 @@ async function handle(request, env) {
 			const depositConfirmed = depositRecord && (depositRecord.status === "confirmed" || depositRecord.status === "applied")
 				? Number(depositRecord.amount) || 0 : 0;
 			const balanceDue = ["paid", "refunded", "cancelled"].includes(o.status) ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
-			return json({ ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 });
+			const payload = { ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 };
+			// RustDesk 远程入口：与 UU 独立判断、独立字段。只有本次 otp-verify 已通过、
+			// 订单 paid 且已实际交付、且未被终结/清理时才附带 remote；其它情况不下发任何 RustDesk 字段。
+			// 公开 GET /order、发码响应、OTP 失败响应都绝不包含这里的数据。
+			const remote = customerRustdeskCredential(o);
+			if (remote) payload.remote = remote;
+			return json(payload);
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
@@ -694,7 +701,7 @@ async function handle(request, env) {
 		const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_CREATE);
 		const reservedByStock = stock.available <= 0;
 		const id = randomHex(8);
-		const order = { id, name, contact, email, stockUnverified: stock.stale === true, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reservedByStock ? "reserved" : "pending", reservedAt: reservedByStock ? Date.now() : 0, deviceId: "", expiresAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
+		const order = { id, name, contact, email, stockUnverified: stock.stale === true, termsVersion: TERMS_VERSION, agreedAt: Date.now(), platform, tier, months, amount, baseAmount, discount, code: promo ? promo.code : "", plan: `${platform}:${tier}:${months}`, planName: planLabel(platform, tier, months), startDate, note, status: reservedByStock ? "reserved" : "pending", reservedAt: reservedByStock ? Date.now() : 0, deviceId: "", expiresAt: 0, rustdeskId: "", rustdeskPassword: "", rustdeskUpdatedAt: 0, rustdeskPasswordUpdatedAt: 0, rustdeskRevokedAt: 0, createdAt: Date.now(), ip: request.headers.get("cf-connecting-ip") || "" };
 		// 经营分析用的来源信息（只用 Cloudflare 的城市级，不要精确定位）
 		const cfProps = request.cf || {};
 		const refHeader = request.headers.get("referer") || "";
@@ -831,6 +838,8 @@ async function handle(request, env) {
 			// 后台和排查时无法判断这单的 UU 凭据是什么时候作废的。
 			credentialsRevokedAt: now,
 		};
+		// 退租同样作废 RustDesk 凭据（ID / 验证码 / 时间戳清零，并写 rustdeskRevokedAt）。
+		clearRustdeskCredentials(next, now);
 		if (deviceId) {
 			// 清空 uuCode/uuPass 只是不再展示，UU 那边的旧验证码还能用：挂一个轮换待办，
 			// 让代理下次心跳调 assist reset-code 把旧码作废、换一个新码。

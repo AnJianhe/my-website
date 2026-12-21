@@ -16,6 +16,7 @@ import { getSnapshot, listSnapshots, makeSnapshot } from "./snapshot.js";
 import { dispatchAlert } from "./alert.js";
 import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
+import { applyRustdeskId, clearRustdeskCredentials, rotateRustdeskPassword, rustdeskConfigured, rustdeskVisibleToCustomer } from "./rustdesk.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -29,7 +30,12 @@ const idOk = (id) => typeof id === "string" && /^[a-f0-9]{16}$/.test(id);
 const deviceOk = (id) => typeof id === "string" && /^[A-Za-z0-9_-]{6,64}$/.test(id);
 const isTerminalOrder = (o) => ["refunded", "cancelled"].includes(o.status) || !!(o.refundedAt || o.finishedAt || o.credentialsRevokedAt) || !!(o.releasedAt && !(o.holdReleasedAt && o.releasedAt === o.holdReleasedAt && !o.holdReleaseClearedAt));
 const noBalanceDue = (o) => ["paid", "refunded", "cancelled"].includes(o.status);
-const safeOrder = (order) => { const { deviceTokenHash, ip, ...rest } = order; return rest; };
+// 订单列表 / 通用响应里不能带 RustDesk 验证码；只给可展示的 ID、状态与时间戳。
+// 管理员需要查看 / 复制当前验证码时，走受认证保护的 GET /api/admin/rent/rustdesk?id=... 专门接口。
+const safeOrder = (order) => {
+	const { deviceTokenHash, ip, rustdeskPassword, ...rest } = order;
+	return { ...rest, rustdeskConfigured: !!(order.rustdeskId && order.rustdeskPassword) };
+};
 // Device reports arrive every five minutes; allow three intervals for delayed KV writes.
 const DEVICE_ONLINE_MS = 15 * 60 * 1000;
 function safeDevice(id, inventory, mapping, now) {
@@ -412,6 +418,27 @@ export async function handleRentAdmin(request, env) {
 			}));
 			return json({ ok: true, orders, notice: NOTICE });
 		}
+		// 管理员专用：读取单条订单当前的 RustDesk ID 与验证码（用于回填编辑表单、复制给客户）。
+		// 密码只在这个需要管理员登录态的只读接口返回；订单列表里只有 rustdeskId / rustdeskConfigured。
+		// 只读，不生成、不轮换验证码（GET 永远不换码）。
+		if (request.method === "GET" && path === "rustdesk") {
+			const id = url.searchParams.get("id") || "";
+			if (!idOk(id)) return fail("订单号格式不对");
+			const order = await read(kv, "ord:" + id);
+			if (!order || order.id !== id) return fail("没有这个订单", 404);
+			return json({
+				ok: true,
+				id,
+				rustdeskId: order.rustdeskId || "",
+				rustdeskPassword: order.rustdeskPassword || "",
+				rustdeskConfigured: rustdeskConfigured(order),
+				rustdeskUpdatedAt: order.rustdeskUpdatedAt || 0,
+				rustdeskPasswordUpdatedAt: order.rustdeskPasswordUpdatedAt || 0,
+				rustdeskRevokedAt: order.rustdeskRevokedAt || 0,
+				customerVisible: rustdeskVisibleToCustomer(order),
+				notice: NOTICE,
+			});
+		}
 		// 排队顺序：只返回顺序，不返回客户信息；前端拿订单列表自己对应。
 		if (request.method === "GET" && path === "queue") {
 			const queue = await readQueue(env);
@@ -568,6 +595,48 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// RustDesk 远程入口配置（管理员 / rent_admin 已在上方鉴权，POST + JSON + 同源校验）。
+		//   save   { id, rustdeskId }       保存 ID；没有验证码时自动生成，已有验证码则保留
+		//   rotate { id }                   显式重新生成验证码（旧码从此不再返回）
+		//   clear  { id }                   清除 ID / 验证码 / 时间戳
+		// 只写订单上的 RustDesk 独立字段，绝不动 uuCode / uuPass 或订单状态。
+		if (path === "rustdesk") {
+			if (!idOk(body.id)) return fail("订单号格式不对");
+			const order = await read(kv, "ord:" + body.id);
+			if (!order || order.id !== body.id) return fail("没有这个订单", 404);
+			const action = typeof body.action === "string" ? body.action : "save";
+			const now = Date.now();
+			const summary = () => ({
+				id: order.id,
+				rustdeskId: order.rustdeskId || "",
+				rustdeskConfigured: rustdeskConfigured(order),
+				rustdeskUpdatedAt: order.rustdeskUpdatedAt || 0,
+				rustdeskPasswordUpdatedAt: order.rustdeskPasswordUpdatedAt || 0,
+				rustdeskRevokedAt: order.rustdeskRevokedAt || 0,
+				customerVisible: rustdeskVisibleToCustomer(order),
+				notice: NOTICE,
+			});
+			if (action === "save") {
+				const result = applyRustdeskId(order, body.rustdeskId, now);
+				if (!result.ok) return fail("请填写有效的 RustDesk ID（1–64 位字母、数字、点、下划线或短横线）");
+				await kv.put("ord:" + order.id, JSON.stringify(order));
+				// 验证码只在这次受认证的 POST 响应里回给管理员，用于弹窗展示/复制与设置为 Mac 固定密码。
+				return json({ ok: true, ...summary(), rustdeskPassword: order.rustdeskPassword, generated: result.generated, preserved: result.preserved });
+			}
+			if (action === "rotate") {
+				const result = rotateRustdeskPassword(order, now);
+				if (!result.ok) return fail("请先保存 RustDesk ID，再重新生成验证码", 409);
+				await kv.put("ord:" + order.id, JSON.stringify(order));
+				return json({ ok: true, ...summary(), rustdeskPassword: order.rustdeskPassword, rotated: true });
+			}
+			if (action === "clear") {
+				// 只清 RustDesk 的独立字段并写 rustdeskRevokedAt；不写 credentialsRevokedAt，避免把进行中的订单误判为终态。
+				clearRustdeskCredentials(order, now);
+				await kv.put("ord:" + order.id, JSON.stringify(order));
+				return json({ ok: true, ...summary(), cleared: true });
+			}
+			return fail("不支持的 RustDesk 操作");
+		}
 		// 只修改订单邮箱，不触发邮件或交付。KV 读改写不是原子操作，须与所有订单写入串行并人工核对。
 		if (path === "order-email") {
 			if (Object.keys(body).some((key) => key !== "id" && key !== "email")) return fail("只允许修改邮箱");
@@ -661,7 +730,10 @@ export async function handleRentAdmin(request, env) {
 			if (!idOk(orderId)) return fail("缺少有效订单号");
 			const target = await read(kv, "ord:" + orderId);
 			if (!target || target.id !== orderId) return fail("没有这个订单", 404);
-			if (target.deliveryState !== "done" || !target.uuCode || !target.uuPass) return fail("这单还没有完成交付，没有可重发的凭据", 409);
+			// RustDesk 已配置的订单即使没有 UU 凭据也应能发送当前连接信息；旧单仍要求 UU 凭据齐全。
+			const hasUuCredential = !!(target.uuCode && target.uuPass);
+			const hasRustdeskCredential = rustdeskConfigured(target);
+			if (target.deliveryState !== "done" || (!hasUuCredential && !hasRustdeskCredential)) return fail("这单还没有完成交付，没有可重发的凭据", 409);
 			if (!target.email) return fail("订单没有邮箱，无法发信", 409);
 			const mail = await sendDeliveryCodeMail(env, target, { assistId: target.uuAssistId || target.uuCode, code: target.uuPass });
 			if (!mail.sent) return fail("邮件发送失败：" + (mail.reason || "未知原因"), 502);
@@ -889,6 +961,8 @@ export async function handleRentAdmin(request, env) {
 			order.uuAssistId = "";
 			order.uuUpdatedAt = 0;
 			order.credentialsRevokedAt = refundAt;
+			// 退款同样作废 RustDesk 远程入口（独立字段 + rustdeskRevokedAt）。
+			clearRustdeskCredentials(order, refundAt);
 			// 清空我们存的凭据只是不再展示，UU 那边的旧验证码还能用：给设备挂轮换待办，
 			// 代理下次心跳调 assist reset-code 让旧码失效、换一个新码；订单上留痕便于后台/导出看到。
 			const rotate = refundDeviceId ? rotateTask(order.id, "refunded", refundAt) : null;
@@ -1014,6 +1088,8 @@ export async function handleRentAdmin(request, env) {
 			order.note = "";
 			order.uuCode = "";
 			order.uuPass = "";
+			// 手动清理个人信息时同步清掉 RustDesk 凭据（与 uuCode / uuPass 一起）。
+			clearRustdeskCredentials(order, Date.now());
 			order.invoiceTitle = "";
 			order.invoiceTaxNo = "";
 			order.anonymizedAt = Date.now();
