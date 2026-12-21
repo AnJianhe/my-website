@@ -2,8 +2,8 @@
 import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "用户服务协议";
-const updated = "2026-12-14";
-const version = "2026-12-14";
+const updated = "2026-12-21";
+const version = "2026-12-21";
 ---
 
 <RentLayout title={title} description="Mac mini 租赁服务条款。">
@@ -120,15 +120,32 @@ const version = "2026-12-14";
 
                 <section id="terms-usage" class="doc-section">
                     <h2 class="doc-h2">五、使用规范（重要）</h2>
-                    <p class="m-0 mb-2">租期内机器归你独享，但以下行为一律禁止：</p>
+                    <p class="m-0 mb-2">租期内机器归你独享。除本条另有规定外，以下行为一律禁止：</p>
                     <ul class="doc-list m-0 pl-5">
                         <li class="doc-key"><span class="text-90">禁止转租、转借、出售、共享</span>机器或远程连接信息；</li>
-                        <li class="doc-key"><span class="text-90">禁止反向代理、号池、批量分发</span>，包括但不限于以 API、中转、共享账号等形式将任何 AI 服务对外提供；</li>
+                        <li class="doc-key"><span class="text-90">未经我方事先明确同意，禁止反向代理、端口转发、链路中转、号池、批量分发</span>，包括但不限于以 API、中转、共享账号、VPN 出口等形式向第三方提供网络或 AI 服务；</li>
                         <li>禁止将账号令牌、会话凭据导出到本机以外使用；</li>
                         <li>禁止用于挖矿、攻击、扫描、发垃圾信息、搭建违法违规站点等用途；</li>
                         <li>禁止安装或运行影响机器与他人网络安全的内容。</li>
                     </ul>
                     <p class="mt-2 mb-0 doc-callout">违反上述任一条，我方有权立即终止服务且不退款；造成损失的，由你承担。</p>
+
+                    <div id="terms-selfhosted-proxy" class="doc-panel mt-5">
+                        <p class="doc-panel-heading m-0 mb-3 font-semibold text-90">关于本人自用服务的反向代理 / 安全隧道（仅限事先审批）</p>
+                        <p class="m-0 mb-2 text-sm">
+                            你可以就<strong>本人合法自用的应用</strong>，事先向我方提出书面申请，说明使用目的、自备 VPS 或安全隧道服务、域名、协议和端口，以及服务是否面向公众开放。经我方明确同意后，方可在批准的用途、范围和期限内使用。双方在微信、邮件等可以留存的文字记录中确认，属于书面同意。
+                        </p>
+                        <p class="m-0 mb-2 text-sm">经同意后仍须遵守：</p>
+                        <ul class="doc-list m-0 mb-3 pl-5 text-sm">
+                            <li>仅限批准的自用应用；不得转租、共享、转售，不得用作 VPN / 代理出口、AI 账号共享、号池或批量分发，不得将账号令牌、会话凭据导出到租用设备之外使用。</li>
+                            <li>只开放必要的业务入口，优先使用 HTTPS；原则上不得向公网暴露 SSH、远程桌面、文件共享等管理端口。你自备的 VPS、域名、证书、应用、访问鉴权、安全补丁和访问日志由你负责。</li>
+                            <li>不得用于挖矿、攻击、扫描、诈骗、垃圾信息、违法违规内容或其他违反本协议及适用法律的用途，不得影响租用设备、其他租客或第三方网络安全。</li>
+                            <li>我方可按本条监测与处置规则检查设备运行状态。发现异常、投诉或可能违反本协议时，可要求你说明、整改或暂停相关服务；紧急或违法情形可立即暂停。</li>
+                        </ul>
+                        <p class="m-0 text-sm">
+                            未取得事先书面同意的反向代理、端口转发、链路中转、号池、批量分发仍属禁止。同意仅对该次申请所列用途、范围和期限有效，不构成对其他订单或用途的许可。
+                        </p>
+                    </div>
 
                     <div id="terms-monitor" class="doc-panel mt-5">
                         <p class="doc-panel-heading m-0 mb-3 font-semibold text-90">关于设备运行状态监测 —— 法律依据与我们承诺的边界</p>
