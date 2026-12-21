@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { handleRentApi } from "./index.js";
 import { handleRentAdmin } from "./admin.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
+import { releaseExpiredDevices } from "./lifecycle.js";
 import { issueCode } from "./otp.js";
 import { sendCustomerMail, sendDeliveryCodeMail } from "./notify.js";
 import {
@@ -549,6 +550,29 @@ test("到期回收：releaseExpiredRentals 同步清空 RustDesk 凭据与时间
 	assert.ok(after.credentialsRevokedAt > 0);
 	assert.equal(after.uuCode, "");
 	assert.equal(after.uuPass, "");
+});
+
+test("旧版到期释放路径（lifecycle.releaseExpiredDevices）同样清空 RustDesk 凭据", async () => {
+	const kv = memKv();
+	kv.data.set("ord:" + ORDER, JSON.stringify(makeOrder({
+		expiresAt: Date.now() - 60_000,
+		deviceId: "mac601",
+		rustdeskId: "RD-ID-12345",
+		rustdeskPassword: "RdPassSecret99",
+		rustdeskUpdatedAt: 111,
+		rustdeskPasswordUpdatedAt: 222,
+	})));
+	kv.data.set("dev:mac601", JSON.stringify({ orderId: ORDER, tokenHash: "h", assignments: [{ orderId: ORDER, at: 1 }] }));
+	const result = await releaseExpiredDevices({ KV: kv });
+	assert.equal(result.released, 1);
+	assert.equal(JSON.parse(kv.data.get("dev:mac601")).orderId, "");
+	const after = stored({ KV: kv });
+	assert.ok(after.releasedAt > 0);
+	assert.equal(after.rustdeskId, "");
+	assert.equal(after.rustdeskPassword, "");
+	assert.equal(after.rustdeskUpdatedAt, 0);
+	assert.equal(after.rustdeskPasswordUpdatedAt, 0);
+	assert.ok(after.rustdeskRevokedAt > 0);
 });
 
 test("客户自助退租：/order/finish 同步清空 RustDesk 凭据并写 rustdeskRevokedAt", async (t) => {
