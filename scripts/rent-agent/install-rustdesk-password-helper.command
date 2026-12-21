@@ -14,7 +14,8 @@ if [[ "$SRC" == */* ]]; then
 else
   REAL="$SRC"
 fi
-if [[ -w "$REAL" && ! -O "$REAL" ]]; then echo "源文件可被非 root 改写，拒绝安装"; exit 2; fi
+# 源文件由当前管理员调用者提供；只拒绝 world-writable 的源，避免被其他本地用户篡改。
+if find "$REAL" -maxdepth 0 -perm -0002 | grep -q .; then echo "源文件对所有人可写，拒绝安装"; exit 2; fi
 install -d -o root -g wheel -m 0755 /usr/local/libexec
 # Copy first, then enforce owner/mode atomically so the final path is never user-writable.
 install -o root -g wheel -m 4755 "$REAL" "${DEST}.new"
