@@ -20,7 +20,7 @@ test("站点托管的代理脚本与 scripts/rent-agent 完全一致", () => {
 test("托管副本带着最新版本标记与交付逻辑", () => {
 	const text = readFileSync(hosted, "utf8");
 	// v3 起交付前必须先做客户隔离重置并上报，所以除了版本号还要确认这两处逻辑都在
-	assert.match(text, /AGENT_VERSION="5\.2"/);
+	assert.match(text, /AGENT_VERSION="5\.3"/);
 	assert.match(text, /\/rent\/api\/device\/delivery/);
 	assert.match(text, /\/rent\/api\/device\/reset/);
 	assert.match(text, /\/rent\/api\/device\/rotate/);

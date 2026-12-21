@@ -65,6 +65,12 @@ if [[ -f "$ENV_FILE" ]]; then
 fi
 RENT_API_BASE="${RENT_API_BASE:-https://mycathe.cn}"
 UUYC_CLI="${UUYC_CLI:-/usr/local/bin/uuyc-cli}"
+RUSTDESK_BIN="${RUSTDESK_BIN:-/Applications/RustDesk.app/Contents/MacOS/rustdesk}"
+OPENSSL_BIN="${OPENSSL_BIN:-/usr/bin/openssl}"
+# 可选：由管理员安装的 root helper，从 stdin 读取新验证码并调用 RustDesk --password。
+RUSTDESK_ADMIN_HELPER="${RUSTDESK_ADMIN_HELPER:-}"
+# 默认使用自有 RustDesk；仅在迁移/回退时显式设 REMOTE_PROVIDER=uu。
+REMOTE_PROVIDER="${REMOTE_PROVIDER:-rustdesk}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
 # 默认连租客文件一起清（用户明确要求）；设 RESET_WIPE_USER_DATA=0 退回「只清登录态/会话」
 RESET_WIPE_USER_DATA="${RESET_WIPE_USER_DATA:-1}"
@@ -75,7 +81,7 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5.0 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
-AGENT_VERSION="5.2"
+AGENT_VERSION="5.3"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
 RESET_SCRIPT_VERSION="reset-2026-12-20-apps"
 
@@ -309,6 +315,40 @@ maybe_run_handover() {
 	return 0
 }
 
+# ---------- 自有 RustDesk ----------
+# 验证码只存在于当前进程内存；不打印、不写文件、不走日志。
+generate_rustdesk_password() {
+	local raw
+	raw="$("$OPENSSL_BIN" rand -hex 8 2>/dev/null)"
+	raw="${raw:0:12}"
+	[[ "$raw" =~ ^[a-f0-9]{12}$ ]] || return 1
+	printf '%s' "$raw"
+}
+
+get_rustdesk_id() {
+	local id
+	[[ -x "$RUSTDESK_BIN" ]] || return 1
+	id="$("$RUSTDESK_BIN" --get-id 2>/dev/null | tr -d '\r' | tail -n 1)"
+	[[ "$id" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || return 1
+	printf '%s' "$id"
+}
+
+# RustDesk 官方要求 installed + root 才能 --password；RUSTDESK_ADMIN_HELPER 是管理员一次性
+# 安装的受限root助手（stdin接收验证码，不接收路径/命令）。未配置时直接调RustDesk（适合代理以root运行）。
+set_rustdesk_password() {
+	local password="$1" out rc
+	if [[ -n "$RUSTDESK_ADMIN_HELPER" ]]; then
+		[[ -x "$RUSTDESK_ADMIN_HELPER" ]] || return 1
+		out="$(printf '%s\n' "$password" | "$RUSTDESK_ADMIN_HELPER" 2>/dev/null)"
+		rc=$?
+	else
+		[[ -x "$RUSTDESK_BIN" ]] || return 1
+		out="$("$RUSTDESK_BIN" --password "$password" 2>/dev/null)"
+		rc=$?
+	fi
+	[[ $rc -eq 0 && "$(printf '%s' "$out" | tr -d '\r\n')" == "Done!" ]]
+}
+
 # ---------- 交付 ----------
 # 一次交付：客户隔离重置 → 上报重置结果 → assist id → reset-code（只调一次）
 #   → 回传凭据（同一份凭据最多再试 2 次）。
@@ -432,34 +472,53 @@ run_delivery() {
 	fi
 	log "交付：客户隔离重置已通过，继续交付"
 
-	if [[ ! -x "$UUYC_CLI" ]]; then
+	if [[ "$REMOTE_PROVIDER" == "rustdesk" ]]; then
+		# 自有远控主路径：读取真实设备 ID，生成新验证码并写入本机 RustDesk，成功后才允许回传。
+		if [[ ! -x "$RUSTDESK_BIN" ]]; then
+			log "交付：找不到 RustDesk，跳过本次交付"
+			return 0
+		fi
+		if ! assist_id="$(get_rustdesk_id)"; then
+			log "交付：读取 RustDesk ID 失败，跳过本次交付"
+			return 0
+		fi
+		if ! code="$(generate_rustdesk_password)"; then
+			log "交付：生成 RustDesk 验证码失败，跳过本次交付"
+			return 0
+		fi
+		if ! set_rustdesk_password "$code"; then
+			log "交付：写入 RustDesk 验证码失败，跳过本次交付"
+			return 0
+		fi
+		DELIVERY_FRESH_CODE=1
+	elif [[ ! -x "$UUYC_CLI" ]]; then
 		log "交付：找不到可用的 uuyc-cli，跳过本次交付"
 		return 0
-	fi
+	else
+		# 1. 协助 ID
+		if ! assist_json="$("$UUYC_CLI" assist id --json 2>/dev/null)"; then
+			log "交付：读取协助 ID 失败，跳过本次交付"
+			return 0
+		fi
+		assist_id="$(json_field "$assist_json" '.data.assistId')"
+		if [[ -z "$assist_id" || ${#assist_id} -gt 64 ]]; then
+			log "交付：协助 ID 无效，跳过本次交付"
+			return 0
+		fi
 
-	# 1. 协助 ID
-	if ! assist_json="$("$UUYC_CLI" assist id --json 2>/dev/null)"; then
-		log "交付：读取协助 ID 失败，跳过本次交付"
-		return 0
+		# 2. 刷新验证码：只调一次，失败不重试（重试会不停刷新凭据）
+		if ! reset_code_json="$("$UUYC_CLI" assist reset-code --json 2>/dev/null)"; then
+			log "交付：刷新验证码失败，跳过本次交付"
+			return 0
+		fi
+		code="$(json_field "$reset_code_json" '.data.code')"
+		if [[ -z "$code" || ${#code} -gt 64 ]]; then
+			log "交付：验证码无效，跳过本次交付"
+			return 0
+		fi
+		# 新验证码已经生成：旧码此时已经失效，和「到期/退租/退款后换新凭据」是同一件事。
+		DELIVERY_FRESH_CODE=1
 	fi
-	assist_id="$(json_field "$assist_json" '.data.assistId')"
-	if [[ -z "$assist_id" || ${#assist_id} -gt 64 ]]; then
-		log "交付：协助 ID 无效，跳过本次交付"
-		return 0
-	fi
-
-	# 2. 刷新验证码：只调一次，失败不重试（重试会不停刷新凭据）
-	if ! reset_code_json="$("$UUYC_CLI" assist reset-code --json 2>/dev/null)"; then
-		log "交付：刷新验证码失败，跳过本次交付"
-		return 0
-	fi
-	code="$(json_field "$reset_code_json" '.data.code')"
-	if [[ -z "$code" || ${#code} -gt 64 ]]; then
-		log "交付：验证码无效，跳过本次交付"
-		return 0
-	fi
-	# 新验证码已经生成：旧码此时已经失效，和「到期/退租/退款后换新凭据」是同一件事。
-	DELIVERY_FRESH_CODE=1
 
 	# 3. 回传凭据。协助 ID / 验证码与请求体只经 stdin 进 jq、进 curl；token 在 0600 -K 配置里。
 	assist_esc="$(printf '%s' "$assist_id" | json_string)"
@@ -468,7 +527,11 @@ run_delivery() {
 		log "交付：凭据编码失败，跳过本次交付"
 		return 0
 	fi
-	payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"assistId\":$assist_esc,\"code\":$code_esc}"
+	if [[ "$REMOTE_PROVIDER" == "rustdesk" ]]; then
+		payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"provider\":\"rustdesk\",\"rustdeskId\":$assist_esc,\"rustdeskPassword\":$code_esc}"
+	else
+		payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"assistId\":$assist_esc,\"code\":$code_esc}"
+	fi
 
 	# 服务端幂等：同一 deliveryId + 同一份凭据重复提交视为成功，所以可以安全重试。
 	attempt=1
@@ -502,6 +565,55 @@ run_delivery() {
 	return 0
 }
 
+# 自有 RustDesk：到期/退租/退款后真的换掉本机验证码，不回传新码，旧客户随即失效。
+run_rotate_rustdesk() {
+	local rotate_reason="$1" fresh="${2:-0}"
+	local device_esc error_esc payload resp rc attempt ready failure_reason code
+	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
+	[[ -n "$device_esc" ]] || { log "换新凭据：设备号编码失败，跳过"; return 0; }
+	ready=0
+	failure_reason=""
+	if [[ "$fresh" == "1" ]]; then
+		ready=1
+		log "换新凭据：本轮交付已换新 RustDesk 验证码，直接上报"
+	else
+		if [[ ! -x "$RUSTDESK_BIN" ]]; then
+			failure_reason="rustdesk not executable"
+		else
+			attempt=1
+			while [[ $attempt -le 3 ]]; do
+				if code="$(generate_rustdesk_password)" && set_rustdesk_password "$code"; then
+					ready=1
+					unset code
+					break
+				fi
+				failure_reason="rustdesk set password failed"
+				[[ $attempt -lt 3 ]] && log "换新凭据：写入 RustDesk 新验证码失败，重试"
+				attempt=$((attempt + 1))
+			done
+			[[ $ready -eq 1 ]] && log "换新凭据：已换新 RustDesk 验证码"
+		fi
+	fi
+	if [[ $ready -ne 1 ]]; then
+		log "换新凭据：刷新 RustDesk 验证码失败，上报失败结果"
+		error_esc="$(printf '%s' "${failure_reason:-rustdesk rotate failed}" | json_string)"
+		payload="{\"deviceId\":$device_esc,\"provider\":\"rustdesk\",\"rotated\":false,\"error\":$error_esc}"
+		printf '%s' "$payload" | curl -sS --max-time 30 -K "$AUTH_CONFIG" -X POST -H "Content-Type: application/json" --data-binary @- "${RENT_API_BASE}/rent/api/device/rotate" >/dev/null 2>&1
+		return 0
+	fi
+	payload="{\"deviceId\":$device_esc,\"provider\":\"rustdesk\",\"rotated\":true}"
+	attempt=1; ready=0
+	while [[ $attempt -le 3 ]]; do
+		resp="$(printf '%s' "$payload" | curl -sS --max-time 30 -K "$AUTH_CONFIG" -X POST -H "Content-Type: application/json" --data-binary @- "${RENT_API_BASE}/rent/api/device/rotate" 2>/dev/null)"
+		rc=$?
+		if [[ $rc -eq 0 && -n "$resp" ]] && printf '%s' "$resp" | grep -q '"ok":true'; then ready=1; break; fi
+		[[ $attempt -lt 3 ]] && log "换新凭据：结果上报失败，重试"
+		attempt=$((attempt + 1))
+	done
+	if [[ $ready -eq 1 ]]; then log "换新凭据：RustDesk 新码已生效并上报"; else log "换新凭据：RustDesk 新码已生效，但结果上报失败，下次心跳重试"; fi
+	return 0
+}
+
 # ---------- 换新凭据（到期 / 退租 / 退款后重置 UU 验证码） ----------
 # 服务端在设备记录上挂 uuRotatePending，心跳响应里带 rotate:{orderId, reason}。
 # 代理调 `assist reset-code` 让旧验证码失效并换出新码，然后 POST /device/rotate 确认：
@@ -513,6 +625,11 @@ run_delivery() {
 run_rotate() {
 	local rotate_order="$1" rotate_reason="$2" fresh="${3:-0}"
 	local device_esc error_esc payload resp rc attempt ready failure_reason code reset_json
+
+	if [[ "$REMOTE_PROVIDER" == "rustdesk" ]]; then
+		run_rotate_rustdesk "$rotate_reason" "$fresh"
+		return 0
+	fi
 
 	device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
 	if [[ -z "$device_esc" ]]; then

@@ -27,6 +27,14 @@ const PASSWORD_ALPHABET = PASSWORD_UPPER + PASSWORD_LOWER + PASSWORD_DIGITS;
 export const RUSTDESK_PASSWORD_LENGTH = 10;
 export const RUSTDESK_ID_MAX_LENGTH = 64;
 
+/** 设备代理实际设置到 RustDesk 的固定密码。只接受我们自己生成字符集内的 8–64 位字母数字。 */
+export function normalizeRustdeskPassword(value) {
+	if (typeof value !== "string") return "";
+	const password = value.trim();
+	if (password.length < 8 || password.length > 64 || !/^[A-Za-z0-9]+$/.test(password)) return "";
+	return password;
+}
+
 /** 无模偏差的密码学随机整数，[0, max)。 */
 function randomIndex(max) {
 	const buf = new Uint32Array(1);

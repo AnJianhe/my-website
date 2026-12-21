@@ -530,3 +530,52 @@ test("设备回传的错误不会把验证码或邮箱写进响应", async () =>
 	assert.ok(!text.includes("654321"));
 	assert.ok(!text.includes("customer@example.com"));
 });
+
+test("自有远控交付：只有代理回传的 RustDesk 真实验证码才落库，不写 UU 字段", async () => {
+	const kv = memKv();
+	seedOrder(kv);
+	const { deliveryId } = await startDelivery(kv, ORDER_ID);
+	await passReset(kv, deliveryId);
+	const credentials = { provider: "rustdesk", rustdeskId: "123456789", rustdeskPassword: "Abcd2345Xy" };
+	const first = await completeDelivery(kv, DEVICE_ID, deliveryId, credentials);
+	assert.equal(first.ok, true);
+	assert.equal(first.duplicate, false);
+	const order = orderOf(kv);
+	assert.equal(order.rustdeskId, "123456789");
+	assert.equal(order.rustdeskPassword, "Abcd2345Xy");
+	assert.equal(order.remoteProvider, "rustdesk");
+	assert.equal(order.deliveryState, "done");
+	assert.equal(order.uuPass, undefined);
+	assert.equal(order.uuAssistId, undefined);
+	assert.ok(Number(order.rustdeskPasswordUpdatedAt) > 0);
+	assert.ok(Number(order.deliveredCodeAt) > 0);
+	assert.ok(!kv.data.get("dly:" + DEVICE_ID).includes("Abcd2345Xy"));
+
+	const again = await completeDelivery(kv, DEVICE_ID, deliveryId, credentials);
+	assert.equal(again.ok, true);
+	assert.equal(again.duplicate, true);
+	const changed = await completeDelivery(kv, DEVICE_ID, deliveryId, { ...credentials, rustdeskPassword: "Other2345Xy" });
+	assert.equal(changed.ok, false);
+	assert.equal(changed.status, 409);
+});
+
+test("自有远控交付：ID/验证码不合法或尚未重置时拒绝，不污染订单", async () => {
+	const kv = memKv();
+	seedOrder(kv);
+	const { deliveryId } = await startDelivery(kv, ORDER_ID);
+	const before = kv.data.get("ord:" + ORDER_ID);
+	const noReset = await completeDelivery(kv, DEVICE_ID, deliveryId, { provider: "rustdesk", rustdeskId: "123456789", rustdeskPassword: "Abcd2345Xy" });
+	assert.equal(noReset.ok, false);
+	assert.equal(noReset.status, 409);
+	assert.equal(kv.data.get("ord:" + ORDER_ID), before);
+	await passReset(kv, deliveryId);
+	for (const bad of [
+		{ provider: "rustdesk", rustdeskId: "../../bad", rustdeskPassword: "Abcd2345Xy" },
+		{ provider: "rustdesk", rustdeskId: "123456789", rustdeskPassword: "short" },
+		{ provider: "rustdesk", rustdeskId: "123456789", rustdeskPassword: "含中文密码12345" },
+	]) {
+		const res = await completeDelivery(kv, DEVICE_ID, deliveryId, bad);
+		assert.equal(res.ok, false);
+	}
+	assert.equal(orderOf(kv).rustdeskPassword, undefined);
+});
