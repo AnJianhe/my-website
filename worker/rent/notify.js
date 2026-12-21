@@ -1,4 +1,5 @@
 import { listKv } from "../kv-list.js";
+import { RUSTDESK_DOWNLOAD_URL, rustdeskConfigured } from "./rustdesk.js";
 /**
  * 租赁邮件通知。
  *
@@ -19,6 +20,31 @@ const FROM = { email: "cathe@mycathe.cn", name: "CatHe" };
 function beijingTime(ts) {
 	if (!Number.isFinite(ts)) return "—";
 	return new Date(ts + 8 * 3600000).toISOString().slice(0, 16).replace("T", " ") + " (北京时间)";
+}
+
+/**
+ * 给已配置 RustDesk 的订单生成「怎么连」段落：RustDesk 为主入口，UU 凭据齐全时仅作备用。
+ * 纯文本，不打印、不记录任何验证码；未配置 RustDesk 的旧单不会走这里（保留原 UU 邮件内容）。
+ */
+function rustdeskConnectionLines(order, { assistId = "", code = "", uuLabel = "协助 ID" } = {}) {
+	const lines = [
+		"RustDesk 远程连接（推荐）",
+		"1. 下载并安装 RustDesk 远程工具：" + RUSTDESK_DOWNLOAD_URL,
+		"2. 安装后打开 RustDesk，输入下面的 ID 和验证码，发起连接。",
+		"",
+		"RustDesk ID：" + order.rustdeskId,
+		"验证码：" + order.rustdeskPassword,
+	];
+	if (assistId && code) {
+		lines.push(
+			"",
+			"备用连接方式（UU 远程）",
+			uuLabel + "：" + assistId,
+			"UU 验证码：" + code,
+			"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填" + uuLabel + " → 再填验证码。",
+		);
+	}
+	return lines;
 }
 
 /** 给运维（老板）自己发一封纯文本邮件；告警/提醒类复用这一个出口。 */
@@ -91,7 +117,7 @@ export async function sendCustomerMail(env, order) {
 		console.log("mail: 未配置 RESEND_API_KEY，跳过客户邮件");
 		return { sent: false, reason: "未配置发信服务" };
 	}
-	const lines = [
+	const header = [
 		(order.name || "") + " 你好，",
 		"",
 		"你的 Mac mini 已经准备好了，按下面的信息就能连上。",
@@ -100,16 +126,27 @@ export async function sendCustomerMail(env, order) {
 		"套餐：" + (order.planName || ""),
 		"到期时间：" + beijingTime(order.expiresAt),
 		"",
-		"UU 远程设备码：" + (order.uuCode || "（稍后单独发你）"),
-		"验证码：" + (order.uuPass || "（稍后单独发你）"),
-		"",
-		"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填设备码 → 再填验证码。",
-		"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
-		"",
-		"有问题直接回复这封邮件，或者微信找我。",
-		"",
-		"— CatHe",
 	];
+	const footer = ["", "有问题直接回复这封邮件，或者微信找我。", "", "— CatHe"];
+	// 已配置 RustDesk：RustDesk 作为主入口；UU 凭据还在时列在备用段。
+	// 未配置 RustDesk 的旧单：完全保留原有 UU 邮件文案（不出现 RustDesk / undefined）。
+	const lines = rustdeskConfigured(order)
+		? [
+				...header,
+				...rustdeskConnectionLines(order, { assistId: order.uuCode || "", code: order.uuPass || "", uuLabel: "UU 设备码" }),
+				"",
+				"也可以打开订单页 https://mycathe.cn/rent/ ，输入订单号并完成邮箱验证后查看当前连接信息。",
+				...footer,
+			]
+		: [
+				...header,
+				"UU 远程设备码：" + (order.uuCode || "（稍后单独发你）"),
+				"验证码：" + (order.uuPass || "（稍后单独发你）"),
+				"",
+				"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填设备码 → 再填验证码。",
+				"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
+				...footer,
+			];
 	try {
 		const res = await fetch("https://api.resend.com/emails", {
 			method: "POST",
@@ -138,7 +175,9 @@ export async function sendCustomerMail(env, order) {
 }
 
 /**
- * 交付完成：把这次刷新的 UU 协助 ID 和验证码发给客户。
+ * 交付完成：把当前连接信息发给客户。
+ *   · 已配置 RustDesk：优先展示 RustDesk 下载地址、ID、验证码与连接步骤；UU 凭据齐全时仅作备用。
+ *   · 未配置 RustDesk：保持原有 UU 交付邮件内容不变。
  *
  * 通过 Resend 发到订单里的下单邮箱；没配 RESEND_API_KEY 时只记日志、返回 sent:false，
  * 交付本身不受影响（凭据已在订单里，后台可以人工补发）。
@@ -152,8 +191,10 @@ export async function sendDeliveryCodeMail(env, order, credentials = {}) {
 	}
 	const assistId = typeof credentials.assistId === "string" ? credentials.assistId : "";
 	const code = typeof credentials.code === "string" ? credentials.code : "";
-	if (!assistId || !code) return { sent: false, reason: "缺少交付凭据" };
-	const lines = [
+	const hasUu = !!(assistId && code);
+	const hasRustdesk = rustdeskConfigured(order);
+	if (!hasUu && !hasRustdesk) return { sent: false, reason: "缺少交付凭据" };
+	const header = [
 		(order.name || "") + " 你好，",
 		"",
 		"你的 Mac mini 已经准备好交付了，按下面的信息就能连上。",
@@ -162,16 +203,25 @@ export async function sendDeliveryCodeMail(env, order, credentials = {}) {
 		"套餐：" + (order.planName || ""),
 		"到期时间：" + beijingTime(order.expiresAt),
 		"",
-		"协助 ID：" + assistId,
-		"验证码：" + code,
-		"",
-		"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填协助 ID → 再填验证码。",
-		"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
-		"",
-		"有问题直接回复这封邮件，或者微信找我。",
-		"",
-		"— CatHe",
 	];
+	const footer = ["", "有问题直接回复这封邮件，或者微信找我。", "", "— CatHe"];
+	const lines = hasRustdesk
+		? [
+				...header,
+				...rustdeskConnectionLines(order, { assistId, code, uuLabel: "协助 ID" }),
+				"",
+				"也可以打开订单页 https://mycathe.cn/rent/ ，输入订单号并完成邮箱验证后，点「打开 RustDesk」唤起客户端。",
+				...footer,
+			]
+		: [
+				...header,
+				"协助 ID：" + assistId,
+				"验证码：" + code,
+				"",
+				"怎么连：打开 UU 远程 → 远程协助 → 开始连接 → 填协助 ID → 再填验证码。",
+				"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
+				...footer,
+			];
 	try {
 		const res = await fetch("https://api.resend.com/emails", {
 			method: "POST",

@@ -1,11 +1,13 @@
 ---
 import RentLayout from "@/layouts/RentLayout.astro";
+// RustDesk 下载工具地址：与交付邮件、客户订单页共用同一常量（换地址只改 worker/rent/rustdesk.js）。
+import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
 ---
 
 <RentLayout title="租赁管理" description="Mac mini 租赁管理后台。" pwa>
     <div class="flex w-full rounded-(--radius-large) overflow-hidden relative min-h-32">
         <div class="card-base z-10 px-4 py-5 md:px-9 md:py-7 relative w-full">
-            <div id="rentRoot" class="rent-admin">
+            <div id="rentRoot" class="rent-admin" data-rustdesk-download={RUSTDESK_DOWNLOAD_URL}>
                 <div id="loading" class="rent-loading">检查权限…</div>
 
                 <div id="panel" class="hidden">
@@ -795,6 +797,44 @@ import RentLayout from "@/layouts/RentLayout.astro";
         background: transparent;
         color: var(--ink-4);
     }
+    /* RustDesk 配置状态：中性底 + 清晰状态，不把验证码放进列表 */
+    :global(.order-card .oc-rd) {
+        padding: var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-inner);
+        background: var(--surface-sunken);
+        font-size: var(--ft-4);
+        line-height: 1.6;
+        color: var(--ink-3);
+    }
+    :global(.order-card .oc-rd .oc-rd-state) {
+        font-weight: 700;
+        color: var(--ink-1);
+    }
+    :global(.order-card .oc-rd .oc-rd-id) {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-weight: 700;
+        color: var(--ink-1);
+        overflow-wrap: anywhere;
+    }
+    :global(.order-card .oc-rd button) {
+        min-height: 2.5rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-4);
+        font-weight: 600;
+        cursor: pointer;
+    }
+    :global(.order-card .oc-rd button:active) { background: rgba(0, 0, 0, 0.03); }
+    :global(.order-card .oc-rd.missing) {
+        border-style: dashed;
+        background: transparent;
+        color: var(--ink-4);
+    }
 
     /* 操作层：细线之上单独一层，不跟信息抢视线 */
     :global(.order-card .oc-actions) {
@@ -1144,6 +1184,87 @@ import RentLayout from "@/layouts/RentLayout.astro";
         :global(.rent-dialog-actions > button) { flex: 0 0 auto; min-width: 6rem; }
     }
 
+    /* ---------- RustDesk 设置对话框（动态创建，全部走 :global） ---------- */
+    :global(.rent-rd-dialog) { width: min(34rem, calc(100vw - 2rem)); }
+    :global(.rent-rd-lead) {
+        margin: 0 0 var(--s-3);
+        font-size: var(--ft-4);
+        line-height: 1.65;
+        color: var(--ink-3);
+    }
+    :global(.rent-rd-row) { margin-bottom: var(--s-3); }
+    :global(.rent-rd-label) {
+        display: block;
+        margin-bottom: 0.35rem;
+        font-size: var(--ft-4);
+        font-weight: 650;
+        line-height: 1.45;
+        color: var(--ink-3);
+    }
+    :global(.rent-rd-input) {
+        width: 100%;
+        min-height: 2.75rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-1);
+        font: inherit;
+        font-size: var(--ft-3);
+    }
+    :global(.rent-rd-input[readonly]) {
+        background: var(--surface-sunken);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        letter-spacing: 0.06em;
+    }
+    :global(.rent-rd-pwdrow) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2);
+    }
+    :global(.rent-rd-pwdrow .rent-rd-input) { flex: 1 1 11rem; }
+    :global(.rent-rd-actions) {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s-2);
+        margin-top: var(--s-3);
+    }
+    :global(.rent-rd-btn) {
+        min-height: 2.5rem;
+        padding: 0 var(--s-3);
+        border: 1px solid var(--hairline);
+        border-radius: var(--r-btn);
+        background: var(--surface-card);
+        color: var(--ink-2);
+        font-family: inherit;
+        font-size: var(--ft-4);
+        font-weight: 650;
+        line-height: 1.2;
+        cursor: pointer;
+    }
+    :global(.rent-rd-btn:disabled) { opacity: 0.55; cursor: progress; }
+    :global(.rent-rd-btn--primary) {
+        background: var(--accent-solid);
+        border-color: transparent;
+        color: #fff;
+        font-weight: 700;
+    }
+    :global(.rent-rd-btn--danger) {
+        border-color: rgba(209, 73, 91, 0.35);
+        background: rgba(209, 73, 91, 0.06);
+        color: #a52f3f;
+    }
+    :global(.rent-rd-msg) {
+        margin: var(--s-2) 0 0;
+        min-height: 1.25rem;
+        font-size: var(--ft-4);
+        line-height: 1.55;
+        color: var(--ink-3);
+        overflow-wrap: anywhere;
+    }
+    :global(.rent-rd-msg.is-error) { color: #d1495b; }
+    :global(.rent-rd-msg.is-ok) { color: var(--ink-1); }
+
     /* ==================================================================
        手机（<768px）：表格重排成卡片，字号最小 12px，按钮最小 40px
        注意：下面的列名与 JS 渲染顺序一一对应（设备 7 列 / 优惠码 5 列 /
@@ -1382,6 +1503,8 @@ import RentLayout from "@/layouts/RentLayout.astro";
         root.dataset.rentReady = '1';
         const status = document.getElementById('rent-status');
         const content = document.getElementById('rent-content');
+        // RustDesk 下载工具地址由服务端模板注入（单一常量来源）；用于设置弹窗提示与复制交付话术。
+        const RUSTDESK_URL = root.dataset.rustdeskDownload || '';
         // rent_admin 看不到「检查漂移」按钮，把「点按钮」的说明换成角色差异，免得找不着入口
         if (root.dataset.adminRole !== 'admin') {
             const driftBox = document.getElementById('rent-drift');
@@ -1485,6 +1608,23 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 uuBlock = '<div class="oc-uu missing">UU 凭据还没上报。在 Mac 上跑一次上报脚本，或手工让客户用设备码连接。</div>';
             }
 
+            // RustDesk 远程入口：列表接口只给 ID / 状态 / 时间戳，绝不带验证码。
+            // 管理员要查看或复制验证码时，点「设置 RustDesk」走受认证的专门接口读取。
+            const rdConfigured = o.rustdeskConfigured === true;
+            const rdBlock = '<div class="oc-rd' + (rdConfigured ? '' : ' missing') + '">'
+                + '<div><span class="oc-rd-state">RustDesk：' + (rdConfigured ? '已配置' : '未配置') + '</span>'
+                + (o.rustdeskId ? '　ID：<span class="oc-rd-id">' + escape(o.rustdeskId) + '</span>' : '')
+                + '</div>'
+                + '<div class="mt-1 text-xs" style="color:var(--text-75)">'
+                + (rdConfigured
+                    ? '验证码自动生成；点「设置 RustDesk」查看 / 复制 / 重新生成。'
+                    : '填好 RustDesk ID 后，会自动生成 10 位随机验证码。')
+                + '</div>'
+                + '<div class="mt-2 flex gap-2">'
+                + '<button type="button" data-action="rustdesk" data-id="' + escape(o.id) + '">设置 RustDesk</button>'
+                + '</div>'
+                + '</div>';
+
             // 只在「要求过重置、但交付还没完成」时提示。交付完成后 resetRequiredAt 会一直留着，
             // 老条件会让已交付的单永远显示「未完成」，和旁边的「凭据已上报」自相矛盾。
             const resetRow = o.resetRequiredAt && o.deliveryState !== 'done' && !o.releasedAt
@@ -1547,6 +1687,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 + waitedRow
                 + '</dl>'
                 + uuBlock
+                + rdBlock
                 + orderTimeline(o)
                 + '<div class="oc-actions">' + actions.join('') + '</div>'
                 + '</article>';
@@ -1564,6 +1705,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
             add(o.paidAt, '确认到账');
             add(o.deliveredAt, '交付设备' + (o.deviceId ? '：' + o.deviceId : ''));
             add(o.uuUpdatedAt, 'UU 凭据已上报');
+            add(o.rustdeskUpdatedAt, 'RustDesk 配置更新');
             add(o.releasedAt, '到期释放设备');
             add(o.conflictResolvedAt, '抢占冲突已让位');
             if (!events.length) return '';
@@ -2701,8 +2843,59 @@ import RentLayout from "@/layouts/RentLayout.astro";
             ].join('\n');
         }
 
-        /** 完整交付话术：凭据 + 使用说明 + 注意事项，直接粘给客户就行 */
-        function buildHandoverText(o) {
+        /**
+         * 完整交付话术：凭据 + 使用说明 + 注意事项，直接粘给客户就行。
+         * 传入 rustdesk 凭据（来自受保护的 GET rustdesk?id=）且订单已配置 RustDesk 时，
+         * 优先给 RustDesk 的下载地址 / ID / 验证码 / 步骤；UU 凭据还在时仅作备用。
+         * 未配置 RustDesk 的旧单保持原来的 UU 话术不变。
+         */
+        function buildHandoverText(o, rustdesk) {
+            const rdId = rustdesk && typeof rustdesk.rustdeskId === 'string' ? rustdesk.rustdeskId : '';
+            const rdPass = rustdesk && typeof rustdesk.rustdeskPassword === 'string' ? rustdesk.rustdeskPassword : '';
+            if (o && o.rustdeskConfigured === true && rdId && rdPass) {
+                const rdLines = [
+                    '你好 ' + (o.name || '') + '，你的 Mac mini 已经准备好了。',
+                    '',
+                    '— 基本信息 —',
+                    '订单号：' + o.id,
+                    '套餐：' + (o.planName || ''),
+                    '到期时间：' + date(o.expiresAt),
+                    '',
+                    '— 怎么连（RustDesk，推荐） —',
+                    '1. 下载并安装 RustDesk 远程工具：' + (RUSTDESK_URL || '（下载地址请向客服索取）'),
+                    '2. 打开 RustDesk，输入下面的 ID 和验证码，发起连接',
+                    '3. RustDesk ID：' + rdId,
+                    '4. 验证码：' + rdPass,
+                    '也可以打开你的订单页，输入订单号并完成邮箱验证后，直接点「打开 RustDesk」唤起客户端。',
+                    '',
+                ];
+                if (o.uuCode) {
+                    rdLines.push(
+                        '— 备用连接方式（UU 远程） —',
+                        '1. 安装并打开 UU 远程 → 远程协助 → 开始连接',
+                        '2. 设备码填：' + o.uuCode,
+                        '3. 验证码填：' + (o.uuPass || '（待补充）'),
+                        '',
+                    );
+                }
+                rdLines.push(
+                    '— 已经装好的东西 —',
+                    'Claude Code、Claude 桌面端、Codex，环境按韩国本地配置。',
+                    '',
+                    '— 几条注意事项 —',
+                    '· 这组 ID 和验证码只给你自己用，不要转发给任何人',
+                    '· 同一时间只在一台设备上登录，多人同时连会互相挤掉',
+                    '· 机器在你租期内归你独享，可以自己装软件、改配置',
+                    '· 你有自己的订单页，输入订单号就能看进度、到期时间和连接凭据',
+                    '',
+                    '— 到期前 —',
+                    '到期前 3 天我会提醒你。想续费的话，在订单页输入订单号点「续费这台机器」就行。',
+                    '不续费的话，记得把需要的文件拷出来，到期后数据会清理。',
+                    '',
+                    '有问题随时找我。',
+                );
+                return rdLines.join('\n');
+            }
             const lines = [
                 '你好 ' + (o.name || '') + '，你的 Mac mini 已经准备好了。',
                 '',
@@ -2734,6 +2927,257 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 '有问题随时找我。',
             ];
             return lines.join('\n');
+        }
+
+        // ---- RustDesk 设置对话框 ----
+        // 列表接口不返回验证码；打开时用受保护的 GET rustdesk?id= 取当前值回填。
+        // 保存 / 重新生成 / 清除全部走受保护的 POST（body 传值），验证码不放 URL、不写 console。
+        async function openRustdeskDialog(order) {
+            if (!order) return;
+            let current = null;
+            try {
+                current = await api('rustdesk?id=' + encodeURIComponent(order.id));
+            } catch (error) {
+                const message = '读取 RustDesk 设置失败：' + (error && error.message ? error.message : '未知错误');
+                status.textContent = message;
+                toast(message, 'error');
+                return;
+            }
+            let savedId = typeof current.rustdeskId === 'string' ? current.rustdeskId : '';
+            let savedPassword = typeof current.rustdeskPassword === 'string' ? current.rustdeskPassword : '';
+
+            const dialog = document.createElement('dialog');
+            dialog.className = 'rent-dialog rent-rd-dialog';
+            const title = document.createElement('h3');
+            title.className = 'rent-dialog-title';
+            title.textContent = 'RustDesk 远程入口 · 订单 ' + order.id;
+            const lead = document.createElement('p');
+            lead.className = 'rent-rd-lead';
+            lead.textContent = '只需填写 RustDesk ID：没有验证码时后端会自动生成 10 位随机验证码，已有验证码则保留。保存后请把这组验证码设置为 Mac 上 RustDesk 的永久密码。客户需完成订单邮箱 OTP 验证，且订单已到账、已交付，才会在订单页看到 ID 和验证码。';
+
+            const idLabel = document.createElement('label');
+            idLabel.className = 'rent-rd-label';
+            idLabel.setAttribute('for', 'rent-rd-id');
+            idLabel.textContent = 'RustDesk ID（必填）';
+            const idInput = document.createElement('input');
+            idInput.id = 'rent-rd-id';
+            idInput.className = 'rent-rd-input';
+            idInput.type = 'text';
+            idInput.maxLength = 64;
+            idInput.autocomplete = 'off';
+            idInput.spellcheck = false;
+            idInput.placeholder = '例如 123456789';
+            idInput.value = savedId;
+            const idRow = document.createElement('div');
+            idRow.className = 'rent-rd-row';
+            idRow.appendChild(idLabel);
+            idRow.appendChild(idInput);
+
+            const pwdLabel = document.createElement('label');
+            pwdLabel.className = 'rent-rd-label';
+            pwdLabel.setAttribute('for', 'rent-rd-password');
+            pwdLabel.textContent = '验证码（自动生成，可复制；也请设置为 Mac RustDesk 的永久密码）';
+            const pwdRow = document.createElement('div');
+            pwdRow.className = 'rent-rd-pwdrow';
+            const pwdInput = document.createElement('input');
+            pwdInput.id = 'rent-rd-password';
+            pwdInput.className = 'rent-rd-input';
+            pwdInput.type = 'text';
+            pwdInput.readOnly = true;
+            pwdInput.autocomplete = 'off';
+            pwdInput.spellcheck = false;
+            pwdInput.placeholder = '保存 ID 后自动生成';
+            pwdInput.value = savedPassword;
+            const copyPwdBtn = document.createElement('button');
+            copyPwdBtn.type = 'button';
+            copyPwdBtn.className = 'rent-rd-btn';
+            copyPwdBtn.textContent = '复制验证码';
+            pwdRow.appendChild(pwdInput);
+            pwdRow.appendChild(copyPwdBtn);
+            const pwdWrap = document.createElement('div');
+            pwdWrap.className = 'rent-rd-row';
+            pwdWrap.appendChild(pwdLabel);
+            pwdWrap.appendChild(pwdRow);
+
+            const msg = document.createElement('p');
+            msg.className = 'rent-rd-msg';
+            msg.setAttribute('role', 'status');
+            msg.setAttribute('aria-live', 'polite');
+            function showMsg(text, kind) {
+                msg.textContent = text || '';
+                msg.className = 'rent-rd-msg' + (kind ? ' is-' + kind : '');
+            }
+
+            const actions = document.createElement('div');
+            actions.className = 'rent-rd-actions';
+            const saveBtn = document.createElement('button');
+            saveBtn.type = 'button';
+            saveBtn.className = 'rent-rd-btn rent-rd-btn--primary';
+            saveBtn.textContent = '保存 ID';
+            const rotateBtn = document.createElement('button');
+            rotateBtn.type = 'button';
+            rotateBtn.className = 'rent-rd-btn';
+            rotateBtn.textContent = '重新生成验证码';
+            const copyIdBtn = document.createElement('button');
+            copyIdBtn.type = 'button';
+            copyIdBtn.className = 'rent-rd-btn';
+            copyIdBtn.textContent = '复制 ID';
+            const copyAllBtn = document.createElement('button');
+            copyAllBtn.type = 'button';
+            copyAllBtn.className = 'rent-rd-btn';
+            copyAllBtn.textContent = '复制 ID 和验证码';
+            const clearBtn = document.createElement('button');
+            clearBtn.type = 'button';
+            clearBtn.className = 'rent-rd-btn rent-rd-btn--danger';
+            clearBtn.textContent = '清除 RustDesk';
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'rent-rd-btn';
+            closeBtn.textContent = '关闭';
+            actions.appendChild(saveBtn);
+            actions.appendChild(rotateBtn);
+            actions.appendChild(copyIdBtn);
+            actions.appendChild(copyAllBtn);
+            actions.appendChild(clearBtn);
+            actions.appendChild(closeBtn);
+
+            dialog.appendChild(title);
+            dialog.appendChild(lead);
+            dialog.appendChild(idRow);
+            dialog.appendChild(pwdWrap);
+            dialog.appendChild(actions);
+            dialog.appendChild(msg);
+
+            function setBusy(busy) {
+                for (const btn of [saveBtn, rotateBtn, copyIdBtn, copyAllBtn, clearBtn]) btn.disabled = busy === true;
+            }
+            function copyText(text, done) {
+                function finish(ok) { done(!!ok); }
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+                        navigator.clipboard.writeText(text).then(function () { finish(true); }, function () { finish(false); });
+                        return;
+                    }
+                } catch (e) { /* 继续走兜底 */ }
+                try {
+                    const ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.setAttribute('readonly', '');
+                    ta.style.position = 'fixed';
+                    ta.style.top = '-1000px';
+                    ta.style.left = '-1000px';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    const ok = document.execCommand('copy');
+                    document.body.removeChild(ta);
+                    finish(ok);
+                } catch (e2) { finish(false); }
+            }
+            function syncOrder(data) {
+                const target = orders.find(function (o) { return o.id === order.id; });
+                if (!target) return;
+                target.rustdeskId = data.rustdeskId || '';
+                target.rustdeskConfigured = data.rustdeskConfigured === true;
+                target.rustdeskUpdatedAt = data.rustdeskUpdatedAt || 0;
+                target.rustdeskPasswordUpdatedAt = data.rustdeskPasswordUpdatedAt || 0;
+                target.rustdeskRevokedAt = data.rustdeskRevokedAt || 0;
+                renderOrders();
+            }
+            function applyResult(data) {
+                savedId = typeof data.rustdeskId === 'string' ? data.rustdeskId : savedId;
+                savedPassword = typeof data.rustdeskPassword === 'string' ? data.rustdeskPassword : '';
+                idInput.value = savedId;
+                pwdInput.value = savedPassword;
+                syncOrder(data);
+            }
+
+            saveBtn.addEventListener('click', async function () {
+                const nextId = String(idInput.value || '').trim();
+                if (!nextId) { showMsg('请填写 RustDesk ID。', 'error'); idInput.focus(); return; }
+                setBusy(true);
+                showMsg('正在保存 ID…', '');
+                try {
+                    const data = await api('rustdesk', { id: order.id, action: 'save', rustdeskId: nextId });
+                    applyResult(data);
+                    if (data.generated) {
+                        showMsg('已保存 ID，并自动生成验证码。请把验证码设置到 Mac 上 RustDesk 的永久密码。', 'ok');
+                        toast('已保存并自动生成 RustDesk 验证码', 'ok');
+                    } else {
+                        showMsg('已保存 ID；沿用原验证码（未改动）。', 'ok');
+                        toast('RustDesk ID 已保存，验证码未变', 'ok');
+                    }
+                    status.textContent = 'RustDesk 已保存：' + savedId + '。请把验证码同步设置到 Mac 的 RustDesk 永久密码。';
+                } catch (error) {
+                    showMsg('保存失败：' + (error && error.message ? error.message : '未知错误'), 'error');
+                    toast('RustDesk 保存失败', 'error');
+                } finally { setBusy(false); }
+            });
+
+            rotateBtn.addEventListener('click', async function () {
+                const typedId = String(idInput.value || '').trim();
+                if (!savedId) { showMsg('请先填写 RustDesk ID 并点「保存 ID」，再生成验证码。', 'error'); idInput.focus(); return; }
+                if (typedId !== savedId) { showMsg('ID 有改动：请先点「保存 ID」，再重新生成验证码。', 'error'); return; }
+                if (!confirm('重新生成 RustDesk 验证码？\n旧验证码会立即作废，客户订单页只显示新验证码。\n请记得把新验证码同步设置为 Mac 上 RustDesk 的永久密码。')) return;
+                setBusy(true);
+                showMsg('正在重新生成验证码…', '');
+                try {
+                    const data = await api('rustdesk', { id: order.id, action: 'rotate' });
+                    applyResult(data);
+                    showMsg('已重新生成验证码；旧码不再返回给客户。请把新验证码设置到 Mac 上 RustDesk 的永久密码。', 'ok');
+                    toast('已重新生成 RustDesk 验证码', 'ok');
+                } catch (error) {
+                    showMsg('重新生成失败：' + (error && error.message ? error.message : '未知错误'), 'error');
+                    toast('重新生成 RustDesk 验证码失败', 'error');
+                } finally { setBusy(false); }
+            });
+
+            clearBtn.addEventListener('click', async function () {
+                if (!confirm('清除该订单的 RustDesk ID 和验证码？\n清除后客户订单页会隐藏 RustDesk 入口；不影响 UU 凭据。')) return;
+                setBusy(true);
+                showMsg('正在清除 RustDesk 配置…', '');
+                try {
+                    const data = await api('rustdesk', { id: order.id, action: 'clear' });
+                    applyResult(data);
+                    showMsg('已清除该订单的 RustDesk 配置。', 'ok');
+                    toast('已清除 RustDesk 配置', 'ok');
+                    status.textContent = '已清除订单 ' + order.id + ' 的 RustDesk 配置。';
+                } catch (error) {
+                    showMsg('清除失败：' + (error && error.message ? error.message : '未知错误'), 'error');
+                    toast('清除 RustDesk 配置失败', 'error');
+                } finally { setBusy(false); }
+            });
+
+            copyIdBtn.addEventListener('click', function () {
+                const text = String(idInput.value || '').trim();
+                if (!text) { showMsg('还没有 RustDesk ID 可复制。', 'error'); return; }
+                copyText(text, function (ok) {
+                    showMsg(ok ? '已复制 RustDesk ID。' : '复制失败，请手动选中输入框里的内容复制。', ok ? 'ok' : 'error');
+                });
+            });
+            copyPwdBtn.addEventListener('click', function () {
+                if (!savedPassword) { showMsg('还没有验证码：请先填写 ID 并保存。', 'error'); return; }
+                if (String(idInput.value || '').trim() !== savedId) { showMsg('ID 有改动尚未保存：请先点「保存 ID」。', 'error'); return; }
+                copyText(savedPassword, function (ok) {
+                    showMsg(ok ? '已复制验证码。请把它设置为 Mac 上 RustDesk 的永久密码。' : '复制失败，请手动选中验证码复制。', ok ? 'ok' : 'error');
+                });
+            });
+            copyAllBtn.addEventListener('click', function () {
+                if (!savedId || !savedPassword) { showMsg('请先填写 ID 并保存，生成验证码后再复制。', 'error'); return; }
+                if (String(idInput.value || '').trim() !== savedId) { showMsg('ID 有改动尚未保存：请先点「保存 ID」。', 'error'); return; }
+                copyText('RustDesk ID：' + savedId + '\n验证码：' + savedPassword, function (ok) {
+                    showMsg(ok ? '已复制 RustDesk ID 和验证码。' : '复制失败，请手动选中内容复制。', ok ? 'ok' : 'error');
+                });
+            });
+            closeBtn.addEventListener('click', function () { dialog.close(); });
+            idInput.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); saveBtn.click(); }
+            });
+            dialog.addEventListener('close', function () { dialog.remove(); });
+
+            document.body.appendChild(dialog);
+            dialog.showModal();
+            idInput.focus();
         }
 
         const pad2 = n => String(n).padStart(2, '0');
@@ -2980,15 +3424,37 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 const deployment = await editDeployment(device);
                 if (!deployment) return;
                 path = 'device'; body = {deviceId:id, label, model, serial, note, ...deployment};
+            } else if (button.dataset.action === 'rustdesk') {
+                if (!order) return;
+                await openRustdeskDialog(order);
+                return;
             } else if (button.dataset.action === 'copy-handover') {
                 const o = orders.find((x) => x.id === id);
                 if (!o) return;
-                const text = buildHandoverText(o);
+                // 已配置 RustDesk：先从受保护的只读接口取当前验证码（列表里没有），再生成 RustDesk 优先的话术。
+                // 未配置 RustDesk 的旧单：继续用原来的 UU 交付话术。
+                let text;
+                if (o.rustdeskConfigured === true && o.rustdeskId) {
+                    let creds = null;
+                    try {
+                        creds = await api('rustdesk?id=' + encodeURIComponent(id));
+                    } catch (error) {
+                        status.textContent = '读取 RustDesk 凭据失败：' + (error && error.message ? error.message : '未知错误');
+                        toast('读取 RustDesk 凭据失败', 'error');
+                        return;
+                    }
+                    text = buildHandoverText(o, creds);
+                } else {
+                    text = buildHandoverText(o);
+                }
                 try {
                     await navigator.clipboard.writeText(text);
-                    status.textContent = '已复制完整交付话术，直接粘给客户就行。';
+                    status.textContent = o.rustdeskConfigured === true
+                        ? '已复制 RustDesk 交付话术，直接粘给客户就行。'
+                        : '已复制完整交付话术，直接粘给客户就行。';
                 } catch {
-                    status.textContent = '复制失败（浏览器限制），请手动选中：' + text.slice(0, 80) + '…';
+                    // 不把话术（含验证码）回显到状态栏；失败只提示手动复制。
+                    status.textContent = '复制失败（浏览器限制），请重新点击复制，或在设置弹窗中手动选中内容复制。';
                 }
                 return;
             } else if (button.dataset.action === 'copy-uu') {
@@ -3003,7 +3469,7 @@ import RentLayout from "@/layouts/RentLayout.astro";
                 }
                 return;
             } else if (button.dataset.action === 'mail-uu') {
-                if (!confirm('把这一单的协助 ID 和验证码重新发到客户邮箱？\n发的是同一份凭据，不会刷新验证码。')) return;
+                if (!confirm('把这一单的远程连接凭据（RustDesk / UU）重新发到客户邮箱？\n发的是同一份凭据，不会刷新验证码。')) return;
                 path = 'delivery-mail';
                 body = { orderId: id };
             } else if (button.dataset.action === 'invoice') {

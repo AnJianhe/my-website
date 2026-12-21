@@ -9,6 +9,8 @@ import {
 	planLabel,
 	priceFor,
 } from "../../worker/rent/pricing.js";
+// RustDesk 下载工具地址与邮件 / 后台共用同一常量（换地址只改 worker/rent/rustdesk.js）。
+import { RUSTDESK_DOWNLOAD_URL } from "../../worker/rent/rustdesk.js";
 
 const title = "Mac mini M6 租赁";
 
@@ -93,6 +95,7 @@ const clientData = {
 	combos,
 	qrMap,
 	anyQr,
+	rustdeskDownloadUrl: RUSTDESK_DOWNLOAD_URL,
 };
 
 const rateText = RATE.toFixed(2);
@@ -130,7 +133,7 @@ const rateText = RATE.toFixed(2);
                         <li><b>环境与韩国一致</b><span>时区、语言、系统设置全部对得上</span></li>
                         <li><b>预装三件套</b><span>Claude Code、Claude 桌面端、Codex</span></li>
                         <li><b>本地网络环境</b><span>和韩国本地用户看到的一样</span></li>
-                        <li><b>远程直连</b><span>UU 远程 / ToDesk，不用在本机折腾配置</span></li>
+                        <li><b>远程直连</b><span>RustDesk / UU 远程，不用在本机折腾配置</span></li>
                     </ul>
 
                     <div class="hero-cta">
@@ -221,6 +224,8 @@ const rateText = RATE.toFixed(2);
                     <div id="lkNo" class="result-no num">--</div>
                     <div id="lkInfo" class="result-info"></div>
                     <div id="lkProgress" class="result-progress"></div>
+                    <!-- RustDesk 远程入口（优先展示）：只有 OTP 验证通过、已到账且已交付、且后端返回 remote 时才填充 -->
+                    <div id="lkRustdesk" class="hidden"></div>
                     <div id="lkCredential" class="hidden credential"></div>
                     <div id="lkService" class="hidden mt-3"></div>
 
@@ -1120,6 +1125,121 @@ const rateText = RATE.toFixed(2);
         border: 1.5px solid color-mix(in oklab, var(--amber-line) 62%, transparent);
         border-radius: 0.8rem;
         background: var(--amber-tint);
+    }
+    /* ---------- RustDesk 远程入口卡片（客户查单结果内，移动端优先） ---------- */
+    .store .rustdesk-card {
+        margin-top: var(--sp-3);
+        padding: var(--sp-3);
+        border: 1.5px solid color-mix(in oklab, var(--primary) 52%, transparent);
+        border-radius: 0.8rem;
+        background: var(--card-bg);
+    }
+    .store .rustdesk-card .rd-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .store .rustdesk-card .rd-title {
+        margin: 0;
+        font-size: var(--fs-body);
+        font-weight: 800;
+        line-height: 1.35;
+        color: var(--ink-1);
+    }
+    .store .rustdesk-card .rd-badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.16rem 0.55rem;
+        border-radius: 999px;
+        background: var(--cta-bg);
+        color: #fff;
+        font-size: var(--fs-cap);
+        font-weight: 700;
+        line-height: 1.4;
+    }
+    .store .rustdesk-card .rd-desc {
+        margin: var(--sp-2) 0 0;
+        font-size: var(--fs-cap);
+        line-height: 1.65;
+        color: var(--ink-2);
+    }
+    .store .rustdesk-card .rd-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem 0.75rem;
+        margin-top: var(--sp-3);
+        padding: 0.65rem 0.8rem;
+        border: 1px solid var(--line-color);
+        border-radius: 0.7rem;
+        background: color-mix(in oklab, var(--btn-regular-bg) 55%, transparent);
+    }
+    .store .rustdesk-card .rd-label {
+        flex: 0 0 auto;
+        font-size: var(--fs-cap);
+        font-weight: 650;
+        color: var(--ink-2);
+    }
+    .store .rustdesk-card .rd-value {
+        flex: 1 1 7rem;
+        min-width: 0;
+        padding: 0;
+        background: transparent;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 1.05rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        color: var(--ink-1);
+        overflow-wrap: anywhere;
+        user-select: all;
+        -webkit-user-select: all;
+    }
+    .store .rustdesk-card .rd-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+    }
+    .store .rustdesk-card .rd-download {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-2);
+        margin-top: var(--sp-3);
+        padding-top: var(--sp-3);
+        border-top: 1px solid var(--line-color);
+        font-size: var(--fs-body);
+        color: var(--ink-2);
+    }
+    .store .rustdesk-card .rd-hint {
+        margin: var(--sp-2) 0 0;
+        font-size: var(--fs-cap);
+        line-height: 1.65;
+        color: var(--ink-3);
+    }
+    .store .rustdesk-card .rd-msg {
+        margin: var(--sp-2) 0 0;
+        min-height: 1.25rem;
+        font-size: var(--fs-cap);
+        line-height: 1.55;
+        color: var(--primary);
+    }
+    @media (max-width: 480px) {
+        .store .rustdesk-card .rd-actions .btn,
+        .store .rustdesk-card .rd-download .btn {
+            width: 100%;
+        }
+        .store .rustdesk-card .rd-row {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .store .rustdesk-card .rd-value {
+            flex-basis: auto;
+        }
+        .store .rustdesk-card .rd-copy {
+            align-self: flex-start;
+        }
     }
     .store .upload {
         margin-top: var(--sp-3);
@@ -2326,15 +2446,182 @@ const rateText = RATE.toFixed(2);
                 if (form) form.scrollIntoView({ behavior: "smooth", block: "start" });
             }
 
+            // 复制到剪贴板：优先 navigator.clipboard，不可用时退回临时 textarea + execCommand。
+            // 不打印任何凭据到 console。
+            function copyCredentialText(text, done) {
+                function finish(ok) {
+                    if (typeof done === "function") done(!!ok);
+                }
+                try {
+                    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                        navigator.clipboard.writeText(text).then(function () { finish(true); }, function () { finish(false); });
+                        return;
+                    }
+                } catch (e) { /* 继续走兜底 */ }
+                try {
+                    var ta = document.createElement("textarea");
+                    ta.value = text;
+                    ta.setAttribute("readonly", "");
+                    ta.style.position = "fixed";
+                    ta.style.top = "-1000px";
+                    ta.style.left = "-1000px";
+                    ta.style.opacity = "0";
+                    document.body.appendChild(ta);
+                    ta.focus();
+                    ta.select();
+                    var ok = document.execCommand("copy");
+                    document.body.removeChild(ta);
+                    finish(ok);
+                } catch (e2) {
+                    finish(false);
+                }
+            }
+
+            /**
+             * RustDesk 远程入口卡片。
+             * 只有后端 otp-verify 成功响应里带了 remote（已邮箱验证 + 已到账 + 已实际交付 + 已配置）
+             * 才渲染；未配置 / 未到账 / 未交付时清空并隐藏，绝不显示空卡片，也不影响下面的 UU 凭据。
+             * 所有动态内容用 createElement + textContent，避免把管理员录入的 ID 拼进 innerHTML。
+             */
+            function renderRustdeskCard(d) {
+                var box = document.getElementById("lkRustdesk");
+                if (!box) return false;
+                box.textContent = "";
+                var remote = d && d.remote;
+                var delivered = Number(d.deliveredAt) > 0 && Number(d.deliveredAt) <= Date.now();
+                if (!(d && d.paid && delivered && !d.finishedAt && !d.releasedAt && remote && remote.provider === "rustdesk" && remote.id && remote.password)) {
+                    box.classList.add("hidden");
+                    return false;
+                }
+                var rdId = String(remote.id);
+                var rdPass = String(remote.password);
+                var downloadUrl = (D && D.rustdeskDownloadUrl) ? String(D.rustdeskDownloadUrl) : "";
+                box.classList.remove("hidden");
+
+                var card = document.createElement("div");
+                card.className = "rustdesk-card";
+
+                var head = document.createElement("div");
+                head.className = "rd-head";
+                var badge = document.createElement("span");
+                badge.className = "rd-badge";
+                badge.textContent = "推荐";
+                var title = document.createElement("h3");
+                title.className = "rd-title";
+                title.textContent = "RustDesk 远程连接";
+                head.appendChild(badge);
+                head.appendChild(title);
+                card.appendChild(head);
+
+                var desc = document.createElement("p");
+                desc.className = "rd-desc";
+                desc.textContent = "你的 Mac mini 已开通 RustDesk 远程入口。先安装 RustDesk，再打开客户端输入下面的 ID 和验证码即可连接。";
+                card.appendChild(desc);
+
+                var msg = document.createElement("p");
+                msg.className = "rd-msg";
+                msg.setAttribute("role", "status");
+                msg.setAttribute("aria-live", "polite");
+
+                function appendCredentialRow(labelText, valueText, copyLabel, copiedText) {
+                    var row = document.createElement("div");
+                    row.className = "rd-row";
+                    var label = document.createElement("span");
+                    label.className = "rd-label";
+                    label.textContent = labelText;
+                    var value = document.createElement("code");
+                    value.className = "rd-value";
+                    value.textContent = valueText;
+                    var btn = document.createElement("button");
+                    btn.type = "button";
+                    btn.className = "btn btn-soft rd-copy";
+                    btn.textContent = copyLabel;
+                    btn.addEventListener("click", function () {
+                        copyCredentialText(valueText, function (ok) {
+                            msg.style.color = ok ? "" : "#d1495b";
+                            msg.textContent = ok ? copiedText : "复制失败，请手动选中上面的内容复制。";
+                        });
+                    });
+                    row.appendChild(label);
+                    row.appendChild(value);
+                    row.appendChild(btn);
+                    return row;
+                }
+
+                card.appendChild(appendCredentialRow("RustDesk ID", rdId, "复制 ID", "已复制 RustDesk ID。"));
+                card.appendChild(appendCredentialRow("验证码", rdPass, "复制验证码", "已复制验证码。"));
+
+                var actions = document.createElement("div");
+                actions.className = "rd-actions";
+                // 只唤起本机已安装的 RustDesk 客户端；ID 做 URL 编码后再拼到自定义协议里。
+                var openLink = document.createElement("a");
+                openLink.id = "lkRustdeskOpen";
+                openLink.className = "btn btn-primary";
+                openLink.href = "rustdesk://connection/new/" + encodeURIComponent(rdId);
+                openLink.textContent = "打开 RustDesk";
+                openLink.addEventListener("click", function () {
+                    msg.style.color = "";
+                    msg.textContent = "正在尝试唤起本机 RustDesk… 如果没有反应，请确认已安装并打开 RustDesk，再手动输入上面的 ID 和验证码。";
+                });
+                var copyAll = document.createElement("button");
+                copyAll.type = "button";
+                copyAll.id = "lkRustdeskCopyAll";
+                copyAll.className = "btn btn-outline";
+                copyAll.textContent = "复制 ID 和验证码";
+                copyAll.addEventListener("click", function () {
+                    copyCredentialText("RustDesk ID：" + rdId + "\n验证码：" + rdPass, function (ok) {
+                        msg.style.color = ok ? "" : "#d1495b";
+                        msg.textContent = ok ? "已复制 RustDesk ID 和验证码。" : "复制失败，请手动选中上面的内容复制。";
+                    });
+                });
+                actions.appendChild(openLink);
+                actions.appendChild(copyAll);
+                card.appendChild(actions);
+
+                var openHint = document.createElement("p");
+                openHint.className = "rd-hint";
+                openHint.textContent = "「打开 RustDesk」只会唤起本机已安装的 RustDesk 客户端（不在浏览器里远程）；需要先安装 RustDesk。";
+                card.appendChild(openHint);
+
+                var dl = document.createElement("div");
+                dl.className = "rd-download";
+                var dlText = document.createElement("span");
+                dlText.textContent = "还没有安装 RustDesk？";
+                dl.appendChild(dlText);
+                if (downloadUrl) {
+                    var dlLink = document.createElement("a");
+                    dlLink.id = "lkRustdeskDownload";
+                    dlLink.className = "btn btn-outline";
+                    dlLink.href = downloadUrl;
+                    dlLink.target = "_blank";
+                    dlLink.rel = "noopener noreferrer";
+                    dlLink.textContent = "下载安装 RustDesk";
+                    dl.appendChild(dlLink);
+                }
+                card.appendChild(dl);
+
+                var dlHint = document.createElement("p");
+                dlHint.className = "rd-hint";
+                dlHint.textContent = "安装后打开 RustDesk，输入上面的 ID 和验证码即可连接。这组信息只给你自己用，不要转发。";
+                card.appendChild(dlHint);
+                card.appendChild(msg);
+
+                box.appendChild(card);
+                return true;
+            }
+
             function renderCredential(d) {
                 var box = document.getElementById("lkCredential");
+                // RustDesk 优先展示；未配置 / 未交付时这里会清空并隐藏，不影响下面的 UU 凭据。
+                var hasRustdesk = renderRustdeskCard(d);
                 if (!box) return;
                 // 只有已到账且机器已实际交付（deliveredAt 已生效）才展示连接凭据；
                 // 只付定金、订单仍待交付时绝不展示，避免把还没准备好的设备信息放出去。
                 var delivered = Number(d.deliveredAt) > 0 && Number(d.deliveredAt) <= Date.now();
                 if (d.paid && delivered && d.hasCredential) {
                     if (d.uuCode) {
-                        box.textContent = "UU 设备码：" + d.uuCode + "　验证码：" + (d.uuPass || "") + "（只给你自己用，不要转发）";
+                        // 同时有 RustDesk 时把 UU 标成备用，避免两个主入口抢注意力；只有 UU 时保持原提示。
+                        box.textContent = (hasRustdesk ? "备用 UU 连接：" : "") + "UU 设备码：" + d.uuCode + "　验证码：" + (d.uuPass || "") + "（只给你自己用，不要转发）";
                     } else {
                         box.textContent = "连接凭据已生成。为保护设备安全，请联系客服核验身份后获取。";
                     }
@@ -2584,6 +2871,11 @@ const rateText = RATE.toFixed(2);
                         lkTicket = "";
                         var box = document.getElementById("lookupResult");
                         if (box) box.classList.add("hidden");
+                        // 上一次查到的远程凭据不能留在隐藏 DOM 里：清空 RustDesk 卡片与 UU 凭据文本。
+                        var rdBox = document.getElementById("lkRustdesk");
+                        if (rdBox) { rdBox.classList.add("hidden"); rdBox.textContent = ""; }
+                        var uuBox = document.getElementById("lkCredential");
+                        if (uuBox) { uuBox.classList.add("hidden"); uuBox.textContent = ""; }
                     };
                     rentFetch("/rent/api/order/otp-verify", {
                         method: "POST",
@@ -2737,6 +3029,9 @@ const rateText = RATE.toFixed(2);
                                 document.getElementById("finishRent").style.display = "none";
                                 var cred = document.getElementById("lkCredential");
                                 if (cred) cred.classList.add("hidden");
+                                // 退租后 RustDesk 入口同样立即隐藏并清掉 DOM 里的验证码。
+                                var rdCred = document.getElementById("lkRustdesk");
+                                if (rdCred) { rdCred.classList.add("hidden"); rdCred.textContent = ""; }
                                 // 退租成功后进度条必须跟着变：textContent 会连同「还剩 N 天」的期满提示一起清掉，
                                 // 否则客户会以为还处在使用中。
                                 var progressBox = document.getElementById("lkProgress");
