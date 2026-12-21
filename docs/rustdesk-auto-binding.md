@@ -44,6 +44,9 @@
 
 - 代理脚本测试 38 项通过（含新增自有远控交付成功、写码失败阻断、到期轮换）。
 - 交付 / RustDesk 服务端测试通过。
-- 云端 macOS 构建 `Rust Console Build` 已产出 arm64 App、arm64 helper 和带正确 bundle root 的分发 zip。
-- **未做**：真实 Mac 上的 root 助手安装、实际 RustDesk 连接、旧密码失效验证。完成这些之前，
-  此功能只能算代码与构建就绪，不能宣称全自主上线验收通过。
+- 云端 macOS 构建 `Rent Console Build` 已产出 arm64 App、arm64 helper 和带正确 bundle root 的分发 zip。
+- 已在 GitHub 临时 macOS arm64 runner 上安装官方 RustDesk 1.5.5：普通 runner 用户 `--get-id`
+  得到真实 ID；安装 root:wheel 4755 助手后，以同一普通用户调用助手输出 `Done!`、退出码0。
+  对应成功运行：`50926266580`（提交 `9810d8e`）。这验证了助手权限、调用路径与 RustDesk IPC。
+- **仍未做**：目标租用 Mac 上的一次性安装、实际远程画面连接、到期/退租后旧验证码连接失败的验证。
+  临时 CI runner 成功不等于目标 Mac 已完成验收，也不能据此宣称全自主上线验收通过。
