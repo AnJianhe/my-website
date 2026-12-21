@@ -32,6 +32,7 @@
  */
 
 import { readReset, resetSatisfied } from "./reset.js";
+import { normalizeRustdeskId, normalizeRustdeskPassword } from "./rustdesk.js";
 
 const DELIVERY_PREFIX = "dly:";
 const ORDER_PREFIX = "ord:";
@@ -154,10 +155,21 @@ export async function takeDelivery(kv, deviceId) {
 export async function completeDelivery(kv, deviceId, deliveryId, credentials = {}) {
 	if (typeof deviceId !== "string" || !DEVICE_ID_RE.test(deviceId)) return fail("设备号格式不对");
 	if (typeof deliveryId !== "string" || !DELIVERY_ID_RE.test(deliveryId)) return fail("交付编号格式不对");
-	const assistId = cleanText(credentials.assistId, MAX_ASSIST_ID);
-	const code = cleanText(credentials.code, MAX_CODE);
-	if (assistId === null) return fail("协助 ID 不能为空，且不能超过 " + MAX_ASSIST_ID + " 个字符");
-	if (code === null) return fail("验证码不能为空，且不能超过 " + MAX_CODE + " 个字符");
+	// provider 省略时保持旧版 UU 语义；自有远控使用独立的 rustdesk 字段，避免把真实密码误写进 UU。
+	const ownRemote = credentials.provider === "rustdesk";
+	let assistId = "";
+	let code = "";
+	if (ownRemote) {
+		assistId = normalizeRustdeskId(credentials.rustdeskId);
+		code = normalizeRustdeskPassword(credentials.rustdeskPassword);
+		if (!assistId) return fail("RustDesk ID 不合法");
+		if (!code) return fail("RustDesk 验证码不合法");
+	} else {
+		assistId = cleanText(credentials.assistId, MAX_ASSIST_ID);
+		code = cleanText(credentials.code, MAX_CODE);
+		if (assistId === null) return fail("协助 ID 不能为空，且不能超过 " + MAX_ASSIST_ID + " 个字符");
+		if (code === null) return fail("验证码不能为空，且不能超过 " + MAX_CODE + " 个字符");
+	}
 
 	const record = await readRecord(kv, DELIVERY_PREFIX + deviceId);
 	if (!record) return fail("没有待办交付", 404);
@@ -180,10 +192,9 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 
 	if (record.state === "done") {
 		// 幂等分支：只有内容完全一致才算重复成功
-		const same =
-			order.deliveryId === deliveryId &&
-			order.uuAssistId === assistId &&
-			order.uuPass === code;
+		const same = ownRemote
+			? order.deliveryId === deliveryId && order.rustdeskId === assistId && order.rustdeskPassword === code
+			: order.deliveryId === deliveryId && order.uuAssistId === assistId && order.uuPass === code;
 		if (same) return ok({ deliveryId, orderId: order.id, deviceId, duplicate: true, order });
 		return fail("这单交付已经完成，不能用不同的凭据重复提交", 409);
 	}
@@ -199,11 +210,22 @@ export async function completeDelivery(kv, deviceId, deliveryId, credentials = {
 	}
 
 	const at = Date.now();
-	// uuCode 是客户在「设备码」里填的值，新流程里就是协助 ID；uuPass 是验证码。
-	order.uuCode = assistId;
-	order.uuPass = code;
-	order.uuAssistId = assistId;
-	order.uuUpdatedAt = at;
+	if (ownRemote) {
+		// 这两个值必须由 Mac 上代理实际设置成功后回传；服务端不再凭空生成独立于设备的验证码。
+		order.rustdeskId = assistId;
+		order.rustdeskPassword = code;
+		order.rustdeskUpdatedAt = at;
+		order.rustdeskPasswordUpdatedAt = at;
+		order.rustdeskRevokedAt = 0;
+		order.remoteProvider = "rustdesk";
+	} else {
+		// uuCode 是客户在「设备码」里填的值，旧流程里就是协助 ID；uuPass 是验证码。
+		order.uuCode = assistId;
+		order.uuPass = code;
+		order.uuAssistId = assistId;
+		order.uuUpdatedAt = at;
+		order.remoteProvider = "uu";
+	}
 	order.deliveryState = "done";
 	order.deliveredCodeAt = at;
 	// 交付过了闸门 = 这台机器确实被清过一遍；把「待清理」标记收掉，

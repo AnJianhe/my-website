@@ -124,6 +124,26 @@ case "$1 $2" in
 esac
 `;
 
+// 假 RustDesk：--get-id 返回固定ID；--password 记录收到的验证码并返回 Done!；可注入失败。
+const FAKE_RUSTDESK = String.raw`#!/bin/bash
+printf '%s\n' "$*" >> "$RUSTDESK_LOG"
+printf 'rustdesk %s\n' "$1" >> "$ORDER_LOG"
+if [[ "$1" == "--get-id" ]]; then
+  if [[ -n "$RUSTDESK_GET_FAIL" ]]; then exit 1; fi
+  printf '%s\n' "$RUSTDESK_REAL_ID"
+elif [[ "$1" == "--password" ]]; then
+  if [[ -n "$RUSTDESK_SET_FAIL" ]]; then printf 'Installation and administrative privileges required!\n'; exit 0; fi
+  printf '%s\n' "$2" >> "$RUSTDESK_PASSWORD_LOG"
+  printf 'Done!\n'
+else
+  exit 64
+fi
+`;
+
+const FAKE_OPENSSL = String.raw`#!/bin/bash
+printf 'a1b2c3d4e5f60718\n'
+`;
+
 // 假 reset-macos.sh：记录被执行过一次，并输出可配置的 JSON（最后一行）。
 // 真实脚本会先打人类可读计划、最后一行才是 JSON，这里也保留一行计划，验证脚本取最后一行。
 const FAKE_RESET = String.raw`#!/bin/bash
@@ -270,6 +290,10 @@ function createSandbox(t) {
     rotateCount: path.join(dir, 'rotate.count'),
     jq: path.join(dir, 'jq.cjs'),
     uuyc: path.join(dir, 'uuyc-cli'),
+    rustdesk: path.join(dir, 'rustdesk'),
+    rustdeskLog: path.join(dir, 'rustdesk.log'),
+    rustdeskPasswordLog: path.join(dir, 'rustdesk-password.log'),
+    fakeOpenssl: path.join(dir, 'openssl'),
     bashEnv: path.join(dir, 'bash-env.sh'),
     handover: path.join(dir, 'handover-macos.sh'),
     handoverLog: path.join(dir, 'handover.log'),
@@ -288,6 +312,8 @@ function createSandbox(t) {
   fs.writeFileSync(files.handoverApplyJson, '{"passed":true,"mode":"apply","steps":{"reboot":{"ok":true,"skipped":false,"initiated":true}},"reason":"收尾完成"}\n');
   fs.writeFileSync(files.handoverDryJson, '{"passed":true,"mode":"dry-run","steps":{"reboot":{"ok":true,"skipped":true,"initiated":false}},"reason":"收尾检查完成"}\n');
   writeExecutable(files.uuyc, FAKE_UUYC);
+  writeExecutable(files.rustdesk, FAKE_RUSTDESK);
+  writeExecutable(files.fakeOpenssl, FAKE_OPENSSL);
   writeExecutable(files.resetScript, FAKE_RESET);
   writeExecutable(files.handover, FAKE_HANDOVER);
 
@@ -302,7 +328,13 @@ function baseEnv(ctx, overrides) {
     RENT_DEVICE_ID: DEVICE_ID,
     RENT_DEVICE_TOKEN: TOKEN,
     RENT_API_BASE: BASE,
+    REMOTE_PROVIDER: 'uu',
     UUYC_CLI: toPosix(ctx.files.uuyc),
+    RUSTDESK_BIN: toPosix(ctx.files.rustdesk),
+    RUSTDESK_REAL_ID: '123456789',
+    RUSTDESK_LOG: toPosix(ctx.files.rustdeskLog),
+    RUSTDESK_PASSWORD_LOG: toPosix(ctx.files.rustdeskPasswordLog),
+    OPENSSL_BIN: toPosix(ctx.files.fakeOpenssl),
     RESET_SCRIPT: toPosix(ctx.files.resetScript),
     JQ_JS: toPosix(ctx.files.jq),
     MOCK_REPORT_FILE: toPosix(ctx.files.report),
@@ -547,7 +579,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '5.2');
+  assert.equal(body.agentVersion, '5.3');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -719,7 +751,7 @@ test('设备 token 只经 0600 -K 临时文件交给 curl，不在 argv 中，�
   assert.equal(call.args.includes('@-'), true, '心跳请求体应从 stdin 交给 curl');
   const body = JSON.parse(call.body);
   assert.equal(body.deviceId, DEVICE_ID);
-  assert.equal(body.agentVersion, '5.2');
+  assert.equal(body.agentVersion, '5.3');
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
 });
 
@@ -836,7 +868,7 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '5.2',
+    agentVersion: '5.3',
     scriptVersion: 'reset-2026-12-20-apps',
   });
   assertCurlAuth(resets[0], '重置上报');
@@ -863,7 +895,7 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '5.2');
+  assert.equal(body.agentVersion, '5.3');
   assert.equal(body.scriptVersion, 'reset-2026-12-20-apps');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
@@ -922,7 +954,7 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '5.2',
+    agentVersion: '5.3',
     scriptVersion: 'reset-2026-12-20-apps',
   });
 });
@@ -956,7 +988,7 @@ test('静态检查：设备 token 不经 curl argv、完整响应不进日志、
   assert.equal(/-H\s+"Authorization:/i.test(source), false, '脚本里仍有 Authorization 请求头参数');
   assert.equal(source.includes('Bearer ${RENT_DEVICE_TOKEN}'), false, '仍有 Bearer token 插值');
   const kUses = (source.match(/-K "\$AUTH_CONFIG"/g) || []).length;
-  assert.equal(kUses, 5, '5 处 curl 调用都应使用 -K "$AUTH_CONFIG"');
+  assert.equal(kUses, 7, '7 处 curl 调用都应使用 -K "$AUTH_CONFIG"');
   // 心跳响应原文（$resp）不得出现在 log/echo 输出里。
   assert.equal(source.includes('log "上报结果：$resp"'), false, '仍在把完整心跳响应写日志');
   assert.equal(/log[^\n]*\$\{?resp\}?/.test(source), false, '仍有日志引用响应变量');
@@ -1254,4 +1286,52 @@ test('换新凭据时找不到 uuyc-cli：上报 rotated:false，心跳退出码
   assert.equal(body.deviceId, DEVICE_ID);
   assert.equal(body.rotated, false);
   assert.match(body.error, /uuyc-cli/);
+});
+
+// ---------- 自有 RustDesk 主路径 ----------
+test('自有远控交付：先读取真实ID并在本机设置随机验证码，成功后才回传 Server', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk' });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('交付：凭据已回传，后台会发给客户'), true);
+  assert.equal(output.includes('a1b2c3d4e5f6'), false, '新验证码不能写输出/日志');
+  assert.deepEqual(uuycInvocations(ctx), [], '自有远控主路径不应调用 UU');
+  const log = fs.readFileSync(ctx.files.rustdeskLog, 'utf8');
+  assert.match(log, /--get-id/);
+  assert.match(log, /--password a1b2c3d4e5f6/);
+  assert.equal(fs.readFileSync(ctx.files.rustdeskPasswordLog, 'utf8').trim(), 'a1b2c3d4e5f6');
+  const sent = deliveryCalls(ctx);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0].body), {
+    deviceId: DEVICE_ID,
+    deliveryId: '0123456789abcdef',
+    provider: 'rustdesk',
+    rustdeskId: '123456789',
+    rustdeskPassword: 'a1b2c3d4e5f6',
+  });
+});
+
+test('自有远控交付：RustDesk未确认写入时不回传凭据、不调用UU', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk', RUSTDESK_SET_FAIL: '1' });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('交付：写入 RustDesk 验证码失败，跳过本次交付'), true);
+  assert.equal(deliveryCalls(ctx).length, 0);
+  assert.deepEqual(uuycInvocations(ctx), []);
+});
+
+test('自有远控轮换：到期/退租时改本机RustDesk密码并确认rotated，不泄露新码', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, rotate: { orderId: 'fedcba9876543210', reason: 'expired' } });
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk' });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes('a1b2c3d4e5f6'), false);
+  const log = fs.readFileSync(ctx.files.rustdeskLog, 'utf8');
+  assert.match(log, /--password a1b2c3d4e5f6/);
+  assert.deepEqual(uuycInvocations(ctx), []);
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 1);
+  assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, provider: 'rustdesk', rotated: true });
 });

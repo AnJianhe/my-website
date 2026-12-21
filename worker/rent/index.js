@@ -444,15 +444,18 @@ async function handle(request, env) {
 			return json({ ok: false, error: "设备认证失败" }, 401);
 		}
 		const result = await completeDelivery(kv, deviceId, String(body?.deliveryId || "").trim(), {
+			provider: body?.provider,
 			assistId: body?.assistId,
 			code: body?.code,
+			rustdeskId: body?.rustdeskId,
+			rustdeskPassword: body?.rustdeskPassword,
 		});
 		if (!result.ok) return json({ ok: false, error: result.error }, result.status || 400);
 		// 发信失败不影响交付：凭据已经写进订单，后台能看到并人工补发。
 		// 重复提交同一份凭据不再重复发信，避免给客户刷邮件。
 		let mailed = false;
 		if (!result.duplicate) {
-			const mail = await sendDeliveryCodeMail(env, result.order, {
+			const mail = await sendDeliveryCodeMail(env, result.order, result.order.remoteProvider === "rustdesk" ? {} : {
 				assistId: result.order.uuAssistId,
 				code: result.order.uuPass,
 			});
