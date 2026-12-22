@@ -12,6 +12,8 @@
  *   事务（详见 docs/rent-console-auth.md）。这里只用于低并发单设备管理，不宣称强一致。
  */
 
+import { mergeDeviceHeartbeat, readDeviceHeartbeat } from "./heartbeat-d1.js";
+
 const SESSION_TTL_DEFAULT = 900;
 const SESSION_TTL_MIN = 60;
 const SESSION_TTL_MAX = 3600;
@@ -292,6 +294,9 @@ async function getOverview(request, env, kv, config, now) {
 		stored = readSettings(JSON.parse((await kv.get(CONFIG_PREFIX + deviceId)) || "null"));
 	} catch { return reply({ ok: false, error: "设备配置暂不可读" }, 503); }
 	if (!rec || typeof rec !== "object") return reply({ ok: false, error: "设备未注册" }, 404);
+	// 心跳字段以 D1 为准；只有 D1 没有这台设备的心跳行时才沿用 KV 旧字段。
+	const heartbeat = await readDeviceHeartbeat(env, deviceId);
+	if (heartbeat) rec = mergeDeviceHeartbeat(rec, heartbeat);
 	rec.id = deviceId;
 	return reply(overview(rec, stored, now));
 }

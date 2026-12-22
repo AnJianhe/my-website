@@ -10,6 +10,7 @@
  */
 
 import { dispatchAlert } from "./alert.js";
+import { claimAlertDedupeD1, hasHeartbeatD1, readAllDeviceHeartbeats, readDeviceOwnersD1 } from "./heartbeat-d1.js";
 
 export const DEFAULT_OFFLINE_MS = 30 * 60 * 1000;
 
@@ -30,7 +31,22 @@ export async function watchOfflineDevices(env, { now = Date.now(), offlineMs = D
 	const kv = env.KV || env.STATS;
 	if (!kv) return { ok: false, checked: 0, alerted: 0, reason: "no_kv" };
 
-	const ids = await readDeviceIds(kv);
+	const d1 = hasHeartbeatD1(env);
+	let ids;
+	let heartbeats = null;
+	let owners = null;
+	if (d1) {
+		// 设备集合 = KV 索引 ∪ D1 devices ∪ D1 心跳行：既覆盖只同步到 D1 的设备，
+		// 也不漏迁移前只有 KV 记录的设备。心跳时间与占用关系以 D1 为准。
+		heartbeats = await readAllDeviceHeartbeats(env);
+		owners = await readDeviceOwnersD1(env);
+		const seen = new Set(await readDeviceIds(kv));
+		for (const id of owners?.keys() || []) seen.add(id);
+		for (const id of heartbeats?.keys() || []) seen.add(id);
+		ids = [...seen].filter((id) => /^[A-Za-z0-9_-]{6,64}$/.test(id)).slice(0, 200);
+	} else {
+		ids = await readDeviceIds(kv);
+	}
 	if (!ids.length) return { ok: true, checked: 0, alerted: 0, offline: [] };
 
 	let checked = 0;
@@ -38,14 +54,14 @@ export async function watchOfflineDevices(env, { now = Date.now(), offlineMs = D
 	const offline = [];
 	for (const deviceId of ids.slice(0, 200)) {
 		checked++;
-		let device = null;
+		let kvDevice = null;
 		try {
 			const raw = await kv.get("dev:" + deviceId);
-			device = raw ? JSON.parse(raw) : null;
+			kvDevice = raw ? JSON.parse(raw) : null;
 		} catch {
-			continue;
+			if (!d1) continue;
 		}
-		if (!device || typeof device !== "object") continue;
+		if (!d1 && (!kvDevice || typeof kvDevice !== "object")) continue;
 
 		let hasPendingDelivery = false;
 		try {
@@ -55,20 +71,38 @@ export async function watchOfflineDevices(env, { now = Date.now(), offlineMs = D
 		} catch {
 			// 读不到待办就当没有
 		}
-		const shouldBeOnline = (typeof device.orderId === "string" && device.orderId !== "") || hasPendingDelivery;
+		const heartbeat = d1 ? heartbeats?.get(deviceId) : null;
+		const orderId = d1 && owners?.has(deviceId)
+			? owners.get(deviceId)
+			: (typeof kvDevice?.orderId === "string" ? kvDevice.orderId : "");
+		const shouldBeOnline = orderId !== "" || hasPendingDelivery;
 		if (!shouldBeOnline) continue;
 
-		const lastSeenAt = Number(device.lastSeenAt) || 0;
+		let lastSeenAt = Number(heartbeat?.lastSeenAt) || 0;
+		// D1 还没有这台设备的心跳行（迁移前的老数据）时退回 KV 旧字段。
+		if (!lastSeenAt) lastSeenAt = Number(kvDevice?.lastSeenAt) || 0;
 		const staleMs = lastSeenAt > 0 ? now - lastSeenAt : Number.POSITIVE_INFINITY;
 		if (staleMs < offlineMs) continue;
 
 		const day = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
 		const marker = "offline:" + deviceId + ":" + day;
-		if (await kv.get(marker).catch(() => null)) continue;
-		await kv.put(marker, "1", { expirationTtl: 60 * 60 * 30 }).catch(() => null);
+		if (d1) {
+			let firstToday = true;
+			try {
+				firstToday = await claimAlertDedupeD1(env, marker, 30 * 60 * 60 * 1000, now);
+				// 迁移当天 KV 里已有的「今天已告警」标记仍然生效。
+				if (firstToday && (await kv.get(marker).catch(() => null))) firstToday = false;
+			} catch {
+				firstToday = true; // 去重表不可用：宁可重复提醒，也不能漏报掉线
+			}
+			if (!firstToday) continue;
+		} else {
+			if (await kv.get(marker).catch(() => null)) continue;
+			await kv.put(marker, "1", { expirationTtl: 60 * 60 * 30 }).catch(() => null);
+		}
 		offline.push({
 			deviceId,
-			orderId: device.orderId || "",
+			orderId: orderId || "",
 			pendingDelivery: hasPendingDelivery,
 			minutes: Number.isFinite(staleMs) ? Math.round(staleMs / 60000) : null,
 		});

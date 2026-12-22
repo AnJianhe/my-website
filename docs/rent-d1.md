@@ -3,7 +3,7 @@
 > 给未来的自己：这份文档只写**代码里现在真的有的行为**；计划中的东西会明确标「未实现 / 未验证」，不混在一起。
 >
 > - 基线：`origin/master` @ `5f10fd0`（2026-12-13，含 PR #111「恢复到期自动释放」）
-> - 最后核对：2026-12-13
+> - 最后核对：2026-12-23（§7：心跳/指标/风险/告警记录已迁到 D1）
 > - 本文不含任何 token、密钥、客户姓名、订单号、IP；文中的「订单号」「设备号」都是占位符。
 
 ## 0. 现状（先看这段）
@@ -11,7 +11,7 @@
 租赁现在同时用两份存储：
 
 - **D1**：绑定 `RENT_DB`（见 `wrangler.jsonc` 的 `d1_databases`，库名 `mycathe-rent`）。负责「这台机器现在归谁」的权威判定：下单认领、到账分配、释放、排队、到期候选。
-- **KV**：绑定 `STATS`。订单正文、设备台账、设备占用、交付待办、定金/截图/优惠码/快照/埋点/会话仍然全在这里，绝大多数读写也还在 KV。
+- **KV**：绑定 `STATS`。订单正文、设备台账、设备占用、交付待办、定金/截图/优惠码/快照/埋点/会话仍然全在这里，绝大多数读写也还在 KV。设备心跳的指标/风险/每日摘要/告警记录已改存 D1（§7），不再每次心跳回写 KV。
 
 两边**没有共同事务**。D1 内部用 `batch` 保证原子；跨存储靠「谁先写、失败后怎么补」的代码顺序，所以一定存在短暂不一致（4.1 节列了具体场景）。
 
@@ -32,11 +32,11 @@
 | 键 | 内容 | 为什么留在这 |
 |---|---|---|
 | `ord:<订单号>` | 订单全文（客户信息、状态、金额、租期、交付状态、UU 凭据、续期记录…） | 订单的事实来源，后台/查单/交付/退款/统计都读它 |
-| `dev:<设备号>` | 设备占用（`orderId`、`claimedAt`、`assignments`、`tokenHash`、`metrics`、`lastSeenAt`） | 设备 token 认证和心跳都靠它，单键读写，不需要事务 |
+| `dev:<设备号>` | 设备鉴权与占用（`orderId`、`claimedAt`、`assignments`、`tokenHash`、`uuRotatePending` 等） | 设备 token 认证、归属判断、轮换待办仍靠它；`metrics`/`lastSeenAt`/`risk`/`agentVersion` 已迁 D1（§7） |
 | `rent:inventory:<设备号>` | 设备台账（名称/型号/序列号/成本/`deploymentStatus`/预计可用时间/故障记录） | 人工维护，低频写 |
 | `dly:<设备号>` | 交付待办（`id`/`orderId`/`state`） | 每台设备一条，心跳单次 `get`，不用 list |
 | `deposit:` / `deposit-receipt:` / `rcpt:` | 定金台账、定金截图、全款截图 | 与订单支付状态独立，人工核对 |
-| `promo:` / `fleet:` / `rt:` / `bak:` / `del:` / `alt:` / `met:` / `s:` / `u:` | 优惠码、旧台账、埋点、快照、审计快照、告警、设备每日摘要、会话 | 非权威、可丢、或写入频率低 |
+| `promo:` / `fleet:` / `rt:` / `bak:` / `del:` / `s:` / `u:` | 优惠码、旧台账、埋点、快照、审计快照、会话 | 非权威、可丢、或写入频率低；设备告警/每日摘要已迁 D1（§7） |
 | `dev:index` | 设备号清单（加速表） | 避免为了知道「有哪些设备」而 list |
 
 留 KV 的原因：单键读写便宜快、天然适合「每台设备一条」。但 KV 最终一致、没有事务，而且 `list` 每天只有 1000 次、单页最多 1000 键——所以「抢最后两台机器」「同一台机器不能有两个未释放占用」这类判定不能放 KV。
@@ -46,6 +46,11 @@
 | 表 | 内容 | 现在谁在写 |
 |---|---|---|
 | `devices` | 设备（占用关系 `order_id`、部署状态、成本、`token_hash`、预计可用时间等） | `sync-devices-d1`、下单认领、到账分配、释放、到期释放 |
+| `device_heartbeats` | 每台设备最新心跳（`last_seen_at`、`agent_version`、`metrics_json`、`risk_json`、`cpu_streak`、`last_net_tx`） | `/device/report`（绑定 `RENT_DB` 时；替代 KV `dev:` 里这几项） |
+| `device_metric_days` | 每日运行摘要（`max_cpu`、`total_tx`、`reports`、`rule_hits`、`codes_json`、`procs_json`） | `/device/report`；替代 KV `met:`，200 天留存 |
+| `device_alerts` | 设备风险告警记录（`level`、`codes_json`、`detail_json`、`at`） | `/device/report`；替代 KV `alt:`，后台 `/alerts` 读取并合并迁移前旧 KV 记录 |
+| `alert_dedupe` | 告警去重窗口（`ald:` 6 小时、`offline:` 30 小时） | `/device/report`、离线巡夜；替代 KV `ald:` / `offline:` 写 |
+| `alert_escalations` | P1 告警 30 分钟未处理后的升级待办（3 小时 TTL） | `/device/report` 登记；cron `escalateAlerts` 读取/删除；替代 KV `esc:` |
 | `device_assignments` | 分配历史；`idx_assignments_active` 唯一索引保证「同一设备只有一条未释放记录」 | 同上 |
 | `orders` | 订单镜像（含客户信息、金额、状态、租期、交付状态、IP） | 下单时插入；到账分配改 `status`/`delivered_at`/`expires_at`；释放清 `device_id`；到期脚本改 `expires_at`/`released_at`；清理测试单删行 |
 | `queue` | 排队（`position` 越小越靠前） | 下单入队、到账/退款/清理出队 |
@@ -56,6 +61,7 @@
 ### 1.3 一致性模型
 
 - D1 是「有没有货、能不能认领」的权威；KV 是订单正文和台账的权威。
+- 设备心跳/指标/风险/告警：绑定 `RENT_DB` 时**只写 D1**，不双写 KV（避免两边不一致）；读取时 D1 心跳行优先，只有 D1 还没有这台设备的心跳行（迁移前的老数据）才读 KV `dev:` 旧字段。未绑定 `RENT_DB` 时仍全走 KV。
 - `orders` 是**部分镜像**，不是完整同步：下单一定插一行，但付款状态只有「自动分配成功」时才会同步过去；续期和手工绑定都不写 D1 订单。
 - 没绑定 `RENT_DB` 的环境（本地、预览）里，D1 相关函数返回 `null` / `{ ok:false, reason:"no_d1" }`，调用方退回纯 KV 行为。本地测到的行为和线上不一致时，先想想是不是这个原因。
 
@@ -91,7 +97,7 @@
 
 返回字段：`autoDelivered`、`deliveryStarted`、`manualActionRequired`、`message`。后台 toast 就是按这几个字段提示的，别只看 `ok`。
 
-### 2.3 交付（`delivery.js` + 设备心跳，全部在 KV）
+### 2.3 交付（`delivery.js` 在 KV；设备心跳的指标/风险在 D1）
 
 1. 管理员发起交付 → 写 `dly:<设备号>`（`pending`）+ 订单 `deliveryId`/`deliveryState=pending`；同一设备已有 `pending` 时拒绝重复发起。
 2. Mac 上的 rent-agent 每 5 分钟心跳，`POST /rent/api/device/report` 的响应里带 `delivery: { deliveryId, orderId }`；**心跳不下发验证码**。
@@ -249,7 +255,7 @@ KV 和 D1 之间没有分布式事务，补偿也只在单个函数里做，跨�
 - **手工 `bind` / `delivery-bind` 只写 KV，不写 D1**：绑完必须跑 `sync-devices-d1`。而且这两条路径不会把 D1 订单改成 `paid`、也不会写 `expires_at`，到期释放看不到这类订单。
 - **下单即占机 + 没有取消/释放入口**：未付款订单会一直占着设备，`expiry-d1` 只处理 `paid`；「清理测试单」只对标记 `isTest` 的单有效。未付款单泄漏库存只能人工处理。
 - **D1 里没有订单行的订单，确认到账会「占机后失败」**：`assignDeviceToOrder` 先占设备、写分配历史，再更新 `orders` 行；如果这单在 D1 没有行（历史 KV 订单，或下单时 D1 插入失败的订单），batch 后面两条更新 0 行，函数最终返回失败（`reason` 还会是误导性的 `no_ready_device`），但调用方只对「无 token / KV 写失败」做补偿释放，**不会释放这台设备**——D1 里留下一个没有订单的占用。对账表现为 `orphan_device_order`；恢复时先确认 KV `dev:` 没占用，再 `sync-devices-d1`（以 KV 为准写回空闲）。给旧订单做自动分配前，先在 D1 补订单行，或改走人工绑定。
-- **`devices.agent_version` / `last_seen_at` 没有写入代码**：D1 里这两列一直是默认值，设备版本和心跳时间仍然只在 KV `dev:` 里看。
+- **`devices.agent_version` / `last_seen_at` 仍没有写入代码**：心跳时间/版本改存 `device_heartbeats`，不写 `devices` 这两列；后台设备列表、接单预检、离线巡夜、配置概览直接读 `device_heartbeats`（没有行时退回 KV 旧字段）。
 - **`delete-test` 不删 D1 订单行**：会留孤儿行（不影响设备，但污染对账）。
 - **后台「标为未到账」只改 KV**：D1 里已经分配的设备和分配历史不会回滚，别拿它当取消按钮用。
 - **D1 `orders` 是部分镜像**：历史 KV 订单不在 D1（对账报 `orphan_kv_order`），这类订单的到期释放要人工处理；付款状态只有自动分配成功才同步。
@@ -300,3 +306,15 @@ KV 和 D1 之间没有分布式事务，补偿也只在单个函数里做，跨�
   - 返回新增 `released`、`ordersLinked`、`assignmentsLinked`、`orderConflicts`；`conflicts` 中 `keptD1` / `releasedStale` / `stale` 标明处理结果。
   - 第 3.1 节「冲突时以 KV 为准，直接用 KV 的值覆盖 D1」是 2026-12-13 的旧描述，已不准确；以本节为准。
 - 仍未覆盖：D1 的「一机多单」、订单与设备互相指向不同设备等情况只报冲突，不自动选边；KV 读失败时按「未知」保留 D1 占用；后台同步按钮的提示文案仍写着「已按台账覆盖」，与实际「冲突保留 D1」不一致（仅文案，未改界面）。
+
+## 7. 2026-12-23 补记（设备心跳 / 指标 / 告警迁移到 D1）
+
+背景：Cloudflare 免费 KV 每天只有 1000 次写入。设备每 5 分钟一次心跳，原本每次写 `dev:<设备号>` 和 `met:<设备号>:<日期>` 两条，约 576 次/天，是当时最大的 KV 写源。绑定 `RENT_DB` 的生产路径现在把心跳拥有的字段和记录写到 D1：
+
+- **写**：`/device/report` 的 `recordMetricsD1` 在一个 `batch` 里原子 upsert `device_heartbeats` + `device_metric_days`；风险命中时另写 `device_alerts`、`alert_dedupe`，P1 另写 `alert_escalations`。普通心跳**零 KV 写**；`dev:<设备号>` 只读（tokenHash / orderId / uuRotatePending 等），不再回写心跳字段。
+- **读**：`admin.js` 设备列表、`offline-watch.js`、`preflight.js`、`config-api.js` 的配置概览把 `device_heartbeats` 叠加到 KV 设备记录上：有 D1 心跳行时以 D1 为准，没有行时退回 KV 旧字段（部署当天的过渡兼容）。`alert_dedupe` 同时识别 KV 里迁移前仍在有效期内的 `ald:` / `offline:` 标记，避免重复告警。
+- **告警**：`shouldAlert` / `scheduleEscalation` / `escalateAlerts` 在有 `RENT_DB` 时改走 D1，告警通道（邮件 / Bark / 飞书 / TG / 阿里云）不变。`escalateAlerts` 顺带按 200 天清理摘要与告警记录，并清理过期的去重窗口 / 升级记录；`device_alerts` 是后台 `/alerts` 的新来源，并合并迁移前的 KV `alt:` 旧记录。
+- **本地 / 预览**：未绑定 `RENT_DB` 时仍走 `monitor.js` / `alert.js` 的 KV 路径，行为不变。
+- **Schema**：`schema.sql` 追加了 `device_heartbeats`、`device_metric_days`、`device_alerts`、`alert_dedupe`、`alert_escalations`；运行时 `heartbeat-d1.js` 的 `ensureHeartbeatSchema` 也会幂等 `CREATE TABLE IF NOT EXISTS`，不改旧表，因此不需要先执行迁移脚本。`devices.last_seen_at` / `devices.agent_version` 两列仍不写，心跳快照在 `device_heartbeats`。
+- **兼容 / 限制**：`/device/report` 的设备 token 鉴权仍只信 KV `dev:`（保持原有安全口径，避免 D1 里可能滞后的 `token_hash` 让旧 token 继续有效）；`dev:`、订单、`dly:`、`rst:`、`dev:index`、`cfg:` 等仍会写 KV。非心跳的 KV 写（下单、交付、后台编辑、快照、登录会话等）不在本次范围；`makeSnapshot` 仍只打包 KV，不再包含最新心跳/指标（它们只在 D1，需单独导出备份）。D1 心跳相关代码见 `worker/rent/heartbeat-d1.js` 与其回归测试 `worker/rent/heartbeat-d1.test.mjs`。
+- **回退**：回滚本 PR 对应提交即可；已经写入 D1 的心跳行不会自动回到 KV，回滚后的首个心跳会重新写入 `dev:` / `met:`（之前读 KV 旧字段作为过渡）。回滚前如需保留证据，先备份上述 D1 表，不要直接删表。

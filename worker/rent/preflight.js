@@ -9,6 +9,7 @@
  */
 
 import { listKv } from "../kv-list.js";
+import { readAllDeviceHeartbeats } from "./heartbeat-d1.js";
 
 const HEARTBEAT_FRESH_MS = 15 * 60 * 1000;
 
@@ -44,10 +45,16 @@ export async function preflight(env, { now = Date.now() } = {}) {
 	const offline = [];
 	const never = [];
 	try {
+		// 心跳以 D1 的 device_heartbeats 为准；刚部署还没 D1 心跳行的设备退回 KV 旧字段。
+		const heartbeats = await readAllDeviceHeartbeats(env);
 		for (const deviceId of readyDevices.slice(0, 20)) {
-			const raw = await kv.get("dev:" + deviceId);
-			const rec = raw ? JSON.parse(raw) : null;
-			const lastSeen = Number(rec?.lastSeenAt) || 0;
+			const heartbeat = heartbeats?.get(deviceId);
+			let lastSeen = Number(heartbeat?.lastSeenAt) || 0;
+			if (!lastSeen) {
+				const raw = await kv.get("dev:" + deviceId);
+				const rec = raw ? JSON.parse(raw) : null;
+				lastSeen = Number(rec?.lastSeenAt) || 0;
+			}
 			if (!lastSeen) { never.push(deviceId); continue; }
 			if (now - lastSeen > HEARTBEAT_FRESH_MS) offline.push(deviceId);
 		}

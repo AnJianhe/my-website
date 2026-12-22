@@ -183,3 +183,62 @@ CREATE TABLE IF NOT EXISTS auth_login_attempts (
 	count INTEGER NOT NULL,
 	exp INTEGER NOT NULL
 );
+
+-- 设备心跳 / 指标 / 风险（heartbeat-d1.js）：绑定 RENT_DB 时由 /device/report 写入。
+-- 这些字段以前写在 KV `dev:<设备号>`（每次心跳整条回写，每天约 576 次写）；现在 KV
+-- 只保留 tokenHash / orderId / assignments / uuRotatePending 等鉴权与占用字段。
+-- 运行时 heartbeat-d1.js 也会幂等 CREATE TABLE IF NOT EXISTS，兼容尚未重新执行 schema.sql 的 D1。
+CREATE TABLE IF NOT EXISTS device_heartbeats (
+	device_id TEXT PRIMARY KEY,
+	last_seen_at INTEGER NOT NULL DEFAULT 0,
+	agent_version TEXT NOT NULL DEFAULT '',
+	metrics_json TEXT NOT NULL DEFAULT '{}',
+	risk_json TEXT NOT NULL DEFAULT '{}',
+	cpu_streak INTEGER NOT NULL DEFAULT 0,
+	last_net_tx REAL NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- 设备每日运行摘要（替代 KV `met:<设备号>:<北京日期>`，200 天留存）。
+CREATE TABLE IF NOT EXISTS device_metric_days (
+	device_id TEXT NOT NULL,
+	day TEXT NOT NULL,
+	max_cpu REAL NOT NULL DEFAULT 0,
+	total_tx REAL NOT NULL DEFAULT 0,
+	reports INTEGER NOT NULL DEFAULT 0,
+	rule_hits INTEGER NOT NULL DEFAULT 0,
+	codes_json TEXT NOT NULL DEFAULT '[]',
+	procs_json TEXT NOT NULL DEFAULT '[]',
+	updated_at INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (device_id, day)
+);
+CREATE INDEX IF NOT EXISTS idx_device_metric_days_day ON device_metric_days(day);
+
+-- 设备风险告警记录（替代 KV `alt:<设备号>:<时间>`，200 天留存）。
+CREATE TABLE IF NOT EXISTS device_alerts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	device_id TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	level TEXT NOT NULL,
+	codes_json TEXT NOT NULL DEFAULT '[]',
+	detail_json TEXT NOT NULL DEFAULT '[]',
+	created_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_device_alerts_at ON device_alerts(at);
+
+-- 告警去重窗口（替代 KV `ald:<设备号>:<规则码>` 与 `offline:<设备号>:<日期>`）。
+CREATE TABLE IF NOT EXISTS alert_dedupe (
+	key TEXT PRIMARY KEY,
+	expires_at INTEGER NOT NULL
+);
+
+-- P1 未处理升级待办（替代 KV `esc:*`，3 小时 TTL；送达后删除）。
+CREATE TABLE IF NOT EXISTS alert_escalations (
+	id TEXT PRIMARY KEY,
+	title TEXT NOT NULL,
+	lines_json TEXT NOT NULL DEFAULT '[]',
+	due_at INTEGER NOT NULL,
+	created_at INTEGER NOT NULL,
+	expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_alert_escalations_due ON alert_escalations(due_at);

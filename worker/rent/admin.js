@@ -18,6 +18,7 @@ import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { applyRustdeskId, clearRustdeskCredentials, rotateRustdeskPassword, rustdeskConfigured, rustdeskVisibleToCustomer } from "./rustdesk.js";
 import { issueEnrollCodes, revealDeviceAdminPassword } from "./enroll.js";
+import { hasHeartbeatD1, listDeviceAlertsD1, mergeDeviceHeartbeat, readAllDeviceHeartbeats } from "./heartbeat-d1.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -37,7 +38,7 @@ const safeOrder = (order) => {
 	const { deviceTokenHash, ip, rustdeskPassword, ...rest } = order;
 	return { ...rest, rustdeskConfigured: !!(order.rustdeskId && order.rustdeskPassword) };
 };
-// Device reports arrive every five minutes; allow three intervals for delayed KV writes.
+// Device reports arrive every five minutes; allow three intervals for delayed writes.
 const DEVICE_ONLINE_MS = 15 * 60 * 1000;
 function safeDevice(id, inventory, mapping, now) {
 	const inv = inventory && typeof inventory === "object" && !Array.isArray(inventory) ? inventory : {};
@@ -465,6 +466,8 @@ export async function handleRentAdmin(request, env) {
 		if (request.method === "GET" && path === "devices") {
 			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.inventory");
 			const mappings = await list(kv, "dev:", "http.rent.admin.devices.mappings");
+			// 心跳字段（lastSeenAt/metrics/risk/agentVersion）以 D1 为准；读不到就退回 KV 旧字段。
+			const heartbeats = hasHeartbeatD1(env) ? await readAllDeviceHeartbeats(env) : null;
 			const byId = new Map(inventory.map((r) => [r.key.slice(15), { inventory: r.value }]));
 			for (const r of mappings) {
 				const id = r.key.slice(4);
@@ -475,7 +478,15 @@ export async function handleRentAdmin(request, env) {
 				byId.set(id, entry);
 			}
 			const now = Date.now();
-			return json({ ok: true, devices: [...byId].map(([id, d]) => safeDevice(id, d.inventory, d.mapping, now)), notice: NOTICE });
+			return json({
+				ok: true,
+				devices: [...byId].map(([id, d]) => {
+					const heartbeat = heartbeats?.get(id);
+					const mapping = heartbeat ? mergeDeviceHeartbeat(d.mapping, heartbeat) : d.mapping;
+					return safeDevice(id, d.inventory, mapping, now);
+				}),
+				notice: NOTICE,
+			});
 		}
 		// 回本只用机器租金算，会员月费是我们自己的硬性支出，不计入回本。
 		if (request.method === "GET" && path === "machine-prices") {
@@ -492,11 +503,29 @@ export async function handleRentAdmin(request, env) {
 		}
 		// 设备告警：最近 30 天内的异常记录，按时间倒序
 		if (request.method === "GET" && path === "alerts") {
-			const alerts = (await list(kv, "alt:", "http.rent.admin.alerts"))
-				.map((r) => r.value)
-				.filter((v) => v && typeof v === "object" && v.at)
-				.sort((a, b) => b.at - a.at)
-				.slice(0, 100);
+			const merged = new Map();
+			if (hasHeartbeatD1(env)) {
+				// D1 是新告警的权威存储；KV 里迁移前的 alt: 记录仍合并展示，读不到不影响 D1 结果。
+				for (const alert of (await listDeviceAlertsD1(env, 100)) || []) {
+					merged.set(alert.deviceId + ":" + alert.at + ":" + alert.level, alert);
+				}
+				try {
+					for (const r of await list(kv, "alt:", "http.rent.admin.alerts")) {
+						const value = r.value;
+						if (value && typeof value === "object" && value.at) {
+							merged.set(String(value.deviceId || "") + ":" + value.at + ":" + String(value.level || ""), value);
+						}
+					}
+				} catch { /* 旧 KV 告警读不到时只展示 D1 */ }
+			} else {
+				for (const r of await list(kv, "alt:", "http.rent.admin.alerts")) {
+					const value = r.value;
+					if (value && typeof value === "object" && value.at) {
+						merged.set(String(value.deviceId || "") + ":" + value.at + ":" + String(value.level || ""), value);
+					}
+				}
+			}
+			const alerts = [...merged.values()].sort((a, b) => b.at - a.at).slice(0, 100);
 			return json({ ok: true, alerts, notice: NOTICE });
 		}
 		// 数据快照：列出 / 下载 / 立即生成

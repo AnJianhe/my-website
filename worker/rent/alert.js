@@ -1,5 +1,13 @@
 import { listKv } from "../kv-list.js";
 import { OWNER_EMAIL } from "./notify.js";
+import {
+	claimAlertDedupeD1,
+	deleteAlertEscalationD1,
+	hasHeartbeatD1,
+	listAlertEscalationsD1,
+	pruneHeartbeatHistoryD1,
+	scheduleAlertEscalationD1,
+} from "./heartbeat-d1.js";
 /**
  * 告警通道。
  *
@@ -183,9 +191,23 @@ export async function dispatchAlert(env, level, title, lines) {
 	return results;
 }
 
-/** 6 小时内同一个告警码只发一次 */
-export async function shouldAlert(kv, code) {
+/**
+ * 6 小时内同一个告警码只发一次。
+ * 绑定 RENT_DB 时用 D1 的原子去重窗口（不消耗 KV 写）；同时把迁移前 KV 里还在的
+ * `ald:` 记录视为已发过，避免部署当天重复告警。出错时宁可多报一次也不吞掉告警。
+ */
+export async function shouldAlert(kv, code, env) {
 	const key = "ald:" + code;
+	if (hasHeartbeatD1(env)) {
+		try {
+			const first = await claimAlertDedupeD1(env, key, DEDUPE_TTL * 1000);
+			if (!first) return false;
+			if (await kv.get(key).catch(() => null)) return false;
+			return true;
+		} catch {
+			// D1 去重失败：退回旧 KV 去重；KV 也写不动时放行，宁可重复也不能丢 P0。
+		}
+	}
 	const seen = await kv.get(key);
 	if (seen) return false;
 	await kv.put(key, "1", { expirationTtl: DEDUPE_TTL });
@@ -201,8 +223,12 @@ const ESCALATE_MS = 30 * 60 * 1000; // P1 发出 30 分钟没人确认就升级
  * 没配就是普通 P1，不会因为这条记录产生副作用。
  */
 export async function scheduleEscalation(env, kv, title, lines) {
-	if (!kv) return;
 	const now = Date.now();
+	if (hasHeartbeatD1(env)) {
+		await scheduleAlertEscalationD1(env, { title, lines, dueAt: now + ESCALATE_MS, now });
+		return;
+	}
+	if (!kv) return;
 	const key = "esc:" + now + ":" + Math.random().toString(36).slice(2, 8);
 	await kv.put(
 		key,
@@ -216,10 +242,30 @@ export async function scheduleEscalation(env, kv, title, lines) {
  * 返回 { checked, escalated }。
  */
 export async function escalateAlerts(env, kv) {
-	if (!kv) return { checked: 0, escalated: 0 };
 	const now = Date.now();
 	let checked = 0;
 	let escalated = 0;
+	if (hasHeartbeatD1(env)) {
+		// 顺带清理过期去重窗口 / 升级记录 / 超过 200 天的摘要与告警（对应 KV TTL）。
+		await pruneHeartbeatHistoryD1(env, now).catch(() => null);
+		const records = await listAlertEscalationsD1(env);
+		for (const rec of records) {
+			checked++;
+			if (Number(rec.dueAt) > now) continue;
+			const sms = await sendAliyunSms(env, rec.title || "租机告警");
+			const voice = await sendAliyunVoice(env, rec.title || "租机告警");
+			// 只有至少一个通道真的送达，才把升级记录删掉；全失败保留下个 cron 重试。
+			if (sms === true || voice === true) {
+				await deleteAlertEscalationD1(env, rec.id);
+				escalated++;
+				console.log("alert: 升级为电话", { sms: sms === true, voice: voice === true });
+			} else {
+				console.log({ event: "alert_escalate_unsent", sms: sms === true, voice: voice === true });
+			}
+		}
+		return { checked, escalated };
+	}
+	if (!kv) return { checked: 0, escalated: 0 };
 	const listed = await listKv(kv, "cron.rent.escalate", { prefix: "esc:", limit: 100 });
 	for (const key of listed.keys) {
 		const raw = await kv.get(key.name);
