@@ -81,9 +81,12 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5.0 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
-AGENT_VERSION="5.3"
+AGENT_VERSION="5.4"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
-RESET_SCRIPT_VERSION="reset-2026-12-20-apps"
+RESET_SCRIPT_VERSION="reset-2026-12-22-containers"
+# 自动更新：每次真实心跳前拉取同目录的两个脚本；只接受版本号更高且 bash -n 通过的脚本。
+RENT_AGENT_AUTO_UPDATE="${RENT_AGENT_AUTO_UPDATE:-1}"
+RENT_AGENT_UPDATE_BASE="${RENT_AGENT_UPDATE_BASE:-https://mycathe.cn/rent/agent}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 die() { log "错误：$*"; exit 1; }
@@ -108,6 +111,80 @@ trap cleanup_auth_tmp EXIT
 trap 'cleanup_auth_tmp; exit 130' INT
 trap 'cleanup_auth_tmp; exit 143' TERM
 trap 'cleanup_auth_tmp; exit 129' HUP
+
+# ---------- 自动更新 ----------
+# 仅比较脚本内版本标记，下载到临时目录并通过 bash -n + 必要标记校验后才原子替换。
+# 自更新发生在执行原脚本的进程里：当前一轮继续用旧代码，下次心跳自然运行新版本。
+version_gt() {
+	local IFS=. a b i n x y
+	local -a av bv
+	av=($1); bv=($2); n=${#av[@]}; [[ ${#bv[@]} -gt $n ]] && n=${#bv[@]}
+	for ((i=0;i<n;i++)); do
+		x="${av[i]:-0}"; y="${bv[i]:-0}"
+		[[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]] || return 1
+		((x > y)) && return 0
+		((x < y)) && return 1
+	done
+	return 1
+}
+
+auto_update_scripts() {
+	[[ "$RENT_AGENT_AUTO_UPDATE" == "1" && "$DRY_RUN" -ne 1 ]] || return 0
+	local tmp remote name local_ver remote_ver before after marker
+	tmp="$(mktemp -d "${TMPDIR:-/tmp}/rent-agent-update.XXXXXX" 2>/dev/null)" || { log "自动更新：无法创建临时目录，跳过"; return 0; }
+	for name in rent-agent.sh reset-macos.sh; do
+		remote="$tmp/$name"
+		if ! curl -fsSL --max-time 30 "$RENT_AGENT_UPDATE_BASE/$name" -o "$remote" 2>/dev/null; then
+			log "自动更新：下载 $name 失败，继续使用本地版本"
+			continue
+		fi
+		if ! /bin/bash -n "$remote" 2>/dev/null; then
+			log "自动更新：$name 语法检查失败，保留本地版本"
+			continue
+		fi
+		if [[ "$name" == "rent-agent.sh" ]]; then
+			marker='^AGENT_VERSION="[0-9][0-9.]*"$'
+			remote_ver="$(sed -n 's/^AGENT_VERSION="\([0-9][0-9.]*\)"$/\1/p' "$remote" | head -n 1)"
+			local_ver="$AGENT_VERSION"
+		else
+			marker='^RESET_VERSION="reset-[0-9][0-9-]*-[A-Za-z0-9-]*"$'
+			remote_ver="$(sed -n 's/^RESET_VERSION="\([^"]*\)"$/\1/p' "$remote" | head -n 1)"
+			local_ver="$(sed -n 's/^RESET_VERSION="\([^"]*\)"$/\1/p' "$SCRIPT_DIR/reset-macos.sh" 2>/dev/null | head -n 1)"
+			[[ -n "$local_ver" ]] || local_ver="$RESET_SCRIPT_VERSION"
+		fi
+		if [[ -z "$remote_ver" ]] || ! grep -Eq "$marker" "$remote"; then
+			log "自动更新：$name 缺少版本标记，保留本地版本"
+			continue
+		fi
+		if [[ "$name" == "rent-agent.sh" ]]; then
+			if ! version_gt "$remote_ver" "$local_ver"; then
+				continue
+			fi
+		else
+			# reset 版本是固定格式日期+后缀，同长度字典序就是发布时间顺序。
+			if [[ "$remote_ver" < "$local_ver" || "$remote_ver" == "$local_ver" ]]; then
+				continue
+			fi
+		fi
+		before="$(shasum -a 256 "$SCRIPT_DIR/$name" 2>/dev/null | awk '{print $1}')"
+		if cp "$remote" "$SCRIPT_DIR/.$name.update.$$" 2>/dev/null && chmod 755 "$SCRIPT_DIR/.$name.update.$$" 2>/dev/null && mv -f "$SCRIPT_DIR/.$name.update.$$" "$SCRIPT_DIR/$name" 2>/dev/null; then
+			after="$(shasum -a 256 "$SCRIPT_DIR/$name" 2>/dev/null | awk '{print $1}')"
+			if [[ -n "$before" && "$before" == "$after" ]]; then
+				log "自动更新：$name 版本标记较高但内容未变化"
+			else
+				log "自动更新：$name 已更新到 $remote_ver"
+			fi
+			if [[ "$name" == "reset-macos.sh" ]]; then RESET_SCRIPT_VERSION="$remote_ver"; fi
+		else
+			rm -f -- "$SCRIPT_DIR/.$name.update.$$" 2>/dev/null || true
+			log "自动更新：$name 替换失败，保留本地版本"
+		fi
+	done
+	rm -rf -- "$tmp" 2>/dev/null || true
+	return 0
+}
+
+auto_update_scripts
 
 # ---------- 采集运行指标 ----------
 collect_metrics() {

@@ -257,7 +257,7 @@ test('默认不清租客的文稿/下载/桌面（老板自己用机器时不能
   assertSentinelsExist(ctx);
 });
 
-test('--wipe-user-data 才把文稿/下载/桌面纳入清理计划，且仍然保留代理配置', { skip: skipNoBash }, (t) => {
+test('--wipe-user-data 只清空标准家目录内容，不删除目录本身，且仍然保留代理配置', { skip: skipNoBash }, (t) => {
   const ctx = createHome(t);
   for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
     writeFile(path.join(ctx.home, dir, 'tenant-note.txt'), 'tenant data\n');
@@ -267,8 +267,8 @@ test('--wipe-user-data 才把文稿/下载/桌面纳入清理计划，且仍然�
   const parsed = parseResult(run);
   for (const dir of ['Documents', 'Downloads', 'Desktop', 'Movies', 'Music', 'Pictures']) {
     assert.ok(
-      parsed.items.some((item) => item.endsWith('/' + dir)),
-      `${dir} 应该在清理计划里：\n${parsed.items.join('\n')}`,
+      parsed.items.some((item) => item.endsWith('/' + dir + '/tenant-note.txt')),
+      `${dir} 下的内容应该在清理计划里，目录本身不能作为删除项：\n${parsed.items.join('\n')}`,
     );
   }
   assert.equal(parsed.items.some((item) => item.includes('.rent-agent')), false, '代理配置仍受保护');
@@ -283,5 +283,5 @@ test('RESET_WIPE_USER_DATA=1 等价于 --wipe-user-data（LaunchAgent 传不了�
   const run = runReset(ctx, [], { RESET_WIPE_USER_DATA: '1' });
   assert.equal(run.result.status, 0, run.output);
   const parsed = parseResult(run);
-  assert.ok(parsed.items.some((item) => item.endsWith('/Documents')));
+  assert.ok(parsed.items.some((item) => item.endsWith('/Documents/tenant-note.txt')));
 });

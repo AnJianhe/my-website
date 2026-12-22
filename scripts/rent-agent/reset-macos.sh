@@ -56,7 +56,7 @@ HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
 # 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
-RESET_VERSION="reset-2026-12-20-apps"
+RESET_VERSION="reset-2026-12-22-containers"
 EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
@@ -69,6 +69,7 @@ SHARED_SKIPPED=()
 # 删掉后又被系统自动重建的空壳（securityd 重建 login keychain、containermanagerd 重建 Safari 容器）：
 # 旧数据已清除，重建的是空的新东西，不算残留。
 RECREATED=()
+WIPE_CONTAINERS=()
 ITEMS=()
 CANDIDATES=()
 FAIL_REASON=""
@@ -399,14 +400,25 @@ collect_candidates() {
 	# 只有显式加 --wipe-user-data（或 RESET_WIPE_USER_DATA=1）才纳入清理范围，
 	# 后台能看到这些路径出现在 items 里，知道这轮确实连文件一起清了。
 	if [ "${WIPE_USER_DATA:-0}" = "1" ]; then
-		# 应用目录作为单项删除；现有父目录解析及不跟随符号链接规则仍然生效。
-		add_candidate "$home/Applications"
-		add_candidate "$home/Documents"
-		add_candidate "$home/Downloads"
-		add_candidate "$home/Desktop"
-		add_candidate "$home/Movies"
-		add_candidate "$home/Music"
-		add_candidate "$home/Pictures"
+		# Contents only: macOS gives standard home folders an ACL
+		# "group:everyone deny delete". rm -rf deletes their contents and then
+		# fails removing the now-empty directory itself. Treat real folders as
+		# containers to empty, NOT candidates to delete; otherwise an already
+		# clean home is misreported as TCC-blocked forever. Symlinks/files with
+		# these names remain ordinary candidates (delete the link, never follow).
+		local wipe_dir entry
+		for wipe_dir in "$home/Applications" "$home/Documents" "$home/Downloads" "$home/Desktop" "$home/Movies" "$home/Music" "$home/Pictures"; do
+			if [ -L "$wipe_dir" ] || { [ -e "$wipe_dir" ] && [ ! -d "$wipe_dir" ]; }; then
+				CANDIDATES+=("$wipe_dir")
+			elif [ -d "$wipe_dir" ]; then
+				WIPE_CONTAINERS+=("$wipe_dir")
+				for entry in "$wipe_dir"/* "$wipe_dir"/.[!.]* "$wipe_dir"/..?*; do
+					if [ -e "$entry" ] || [ -L "$entry" ]; then
+						CANDIDATES+=("$entry")
+					fi
+				done
+			fi
+		done
 	fi
 
 	# /Users/Shared 的直接子项（保留目录本身；「SC Info」是 App Store 元数据，跳过）
@@ -695,6 +707,24 @@ run_apply() {
 		residual=$((residual + 1))
 		printf '共享目录异常丢失：/Users/Shared\n'
 	fi
+	# Standard home folders are intentionally kept (ACL deny-delete). Verify
+	# every one that existed before is still a real directory and is empty.
+	local wipe_dir remaining
+	for wipe_dir in "${WIPE_CONTAINERS[@]:-}"; do
+		[ -n "$wipe_dir" ] || continue
+		if [ ! -d "$wipe_dir" ] || [ -L "$wipe_dir" ]; then
+			residual=$((residual + 1))
+			printf '受保护标准目录异常丢失或变为符号链接：%s\n' "$wipe_dir"
+			continue
+		fi
+		if ! remaining="$(find "$wipe_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)"; then
+			residual=$((residual + 1))
+			printf '标准目录无法检查残留：%s\n' "$wipe_dir"
+		elif [ -n "$remaining" ]; then
+			residual=$((residual + 1))
+			printf '标准目录仍有残留：%s\n' "$wipe_dir"
+		fi
+	done
 
 	if [ "$failed" -gt 0 ]; then
 		printf '残留校验失败：失败 %d 项，残留 %d 项。\n' "$failed" "$residual"
