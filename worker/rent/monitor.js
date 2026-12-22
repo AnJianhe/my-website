@@ -15,7 +15,7 @@ const DENY_PROCS = [
 const GB = 1024 * 1024 * 1024;
 
 /** 北京时间的日期字符串 YYYY-MM-DD */
-function beijingDay(ts) {
+export function beijingDay(ts) {
 	return new Date(Number(ts) + 8 * 3600000).toISOString().slice(0, 10);
 }
 
@@ -89,24 +89,9 @@ export function evaluateMetrics(metrics, prev) {
 	return { level, codes, detail, cpuStreak: streak };
 }
 
-/**
- * 把一次上报写入设备记录，并判断要不要告警。
- * 返回 { risk, alert } —— alert 为 null 表示不用报警。
- */
-export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
-	const key = "dev:" + deviceId;
-	const raw = await kv.get(key);
-	let rec = {};
-	try {
-		rec = raw ? JSON.parse(raw) : {};
-	} catch {
-		rec = {};
-	}
-
-	const verdict = evaluateMetrics(metrics, rec);
-	const now = Date.now();
-
-	rec.metrics = {
+/** 生成一次上报要保存的运行指标快照（只保留白名单字段，进程名做远程控制优先裁剪）。 */
+export function snapshotMetrics(metrics, now) {
+	return {
 		at: now,
 		cpu: Number(metrics.cpu) || 0,
 		mem: Number(metrics.mem) || 0,
@@ -130,9 +115,73 @@ export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
 			return out;
 		})(),
 	};
-	rec.cpuStreak = verdict.cpuStreak;
-	rec.risk = { level: verdict.level, codes: verdict.codes, detail: verdict.detail, at: now };
-	rec.lastSeenAt = now;
+}
+
+/**
+ * 纯计算：根据上一次状态评估风险，并得出本次上报拥有的字段（metrics/risk/lastSeenAt/
+ * cpuStreak/lastNetTx/agentVersion）。KV 路径与 D1 路径共用，避免两套口径漂移。
+ * prev 可以是 KV 设备记录，也可以是 D1 心跳行（只需 cpuStreak/lastNetTx/agentVersion）。
+ */
+export function computeHeartbeatUpdate(prev, metrics, agentVersion, now) {
+	const base = prev && typeof prev === "object" ? prev : {};
+	const verdict = evaluateMetrics(metrics, base);
+	const next = {
+		metrics: snapshotMetrics(metrics, now),
+		cpuStreak: verdict.cpuStreak,
+		risk: { level: verdict.level, codes: verdict.codes, detail: verdict.detail, at: now },
+		lastSeenAt: now,
+		lastNetTx: Number(metrics.netTx) || 0,
+	};
+	const version = typeof agentVersion === "string" ? agentVersion : "";
+	if (version) next.agentVersion = version;
+	else if (typeof base.agentVersion === "string" && base.agentVersion) next.agentVersion = base.agentVersion;
+	return { verdict, next, prevTx: Number(base.lastNetTx) || 0, curTx: next.lastNetTx };
+}
+
+/**
+ * 把一次上报合并进每日摘要（字段与 KV 的 met:<设备>:<北京日期> 完全一致）。
+ * 传入 day 为 null 时初始化当天记录；修改并返回该对象。
+ */
+export function updateMetricDay(day, deviceId, metrics, verdict, prevTx, curTx, now) {
+	const out = day && typeof day === "object" && !Array.isArray(day)
+		? day
+		: { deviceId, day: beijingDay(now), maxCpu: 0, totalTx: 0, reports: 0, ruleHits: 0, codes: [], procs: [] };
+	if (!Array.isArray(out.codes)) out.codes = [];
+	if (!Array.isArray(out.procs)) out.procs = [];
+	if (!out.deviceId) out.deviceId = deviceId;
+	if (!out.day) out.day = beijingDay(now);
+	if (curTx > prevTx) out.totalTx = (Number(out.totalTx) || 0) + (curTx - prevTx);
+	out.reports = (Number(out.reports) || 0) + 1;
+	out.maxCpu = Math.max(Number(out.maxCpu) || 0, Number(metrics.cpu) || 0);
+	if (verdict.level !== "ok") {
+		out.ruleHits = (Number(out.ruleHits) || 0) + 1;
+		for (const code of verdict.codes) if (!out.codes.includes(code)) out.codes.push(code);
+		// 只有命中规则时才记进程名快照，平时不记，省空间
+		if (Array.isArray(metrics.procs) && out.procs.length < 80) {
+			out.procs = [...new Set([...out.procs, ...metrics.procs.slice(0, 40)])].slice(0, 80);
+		}
+	}
+	out.updatedAt = now;
+	return out;
+}
+
+/**
+ * 把一次上报写入设备记录，并判断要不要告警（未绑定 RENT_DB 时使用；D1 路径见 heartbeat-d1.js）。
+ * 返回 { risk, alert } —— alert 为 null 表示不用报警。
+ */
+export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
+	const key = "dev:" + deviceId;
+	const raw = await kv.get(key);
+	let rec = {};
+	try {
+		rec = raw ? JSON.parse(raw) : {};
+	} catch {
+		rec = {};
+	}
+	if (!rec || typeof rec !== "object") rec = {};
+	const now = Date.now();
+	const { verdict, next, prevTx, curTx } = computeHeartbeatUpdate(rec, metrics, agentVersion, now);
+	Object.assign(rec, next);
 
 	// —— 每日摘要（留存 200 天，用于事后追溯，满足《网络安全法》6 个月要求）——
 	const dayKey = "met:" + deviceId + ":" + beijingDay(now);
@@ -143,29 +192,8 @@ export async function recordMetrics(kv, deviceId, metrics, agentVersion) {
 	} catch {
 		day = null;
 	}
-	if (!day || typeof day !== "object") {
-		day = { deviceId, day: beijingDay(now), maxCpu: 0, totalTx: 0, reports: 0, ruleHits: 0, codes: [], procs: [] };
-	}
-	const prevTx = Number(rec.lastNetTx) || 0;
-	const curTx = Number(metrics.netTx) || 0;
-	if (curTx > prevTx) day.totalTx = (Number(day.totalTx) || 0) + (curTx - prevTx);
-	rec.lastNetTx = curTx;
-
-	day.reports = (Number(day.reports) || 0) + 1;
-	day.maxCpu = Math.max(Number(day.maxCpu) || 0, Number(metrics.cpu) || 0);
-	if (verdict.level !== "ok") {
-		day.ruleHits = (Number(day.ruleHits) || 0) + 1;
-		for (const code of verdict.codes) if (!day.codes.includes(code)) day.codes.push(code);
-		// 只有命中规则时才记进程名快照，平时不记，省空间
-		if (Array.isArray(metrics.procs) && day.procs.length < 80) {
-			day.procs = [...new Set([...day.procs, ...metrics.procs.slice(0, 40)])].slice(0, 80);
-		}
-	}
-	day.updatedAt = now;
+	day = updateMetricDay(day, deviceId, metrics, verdict, prevTx, curTx, now);
 	await kv.put(dayKey, JSON.stringify(day), { expirationTtl: 60 * 60 * 24 * 200 });
-
-	// 记录代理脚本版本：方便确认 Mac 上是不是已经换成带交付能力的新版（缺省不覆盖旧值）
-	if (typeof agentVersion === "string" && agentVersion) rec.agentVersion = agentVersion;
 	await kv.put(key, JSON.stringify(rec));
 
 	if (verdict.level === "ok") return { risk: rec.risk, alert: null };

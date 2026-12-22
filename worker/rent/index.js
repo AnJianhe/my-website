@@ -27,6 +27,7 @@ import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { handleRentConfig } from "./config-api.js";
 import { clearRustdeskCredentials, customerRustdeskCredential } from "./rustdesk.js";
 import { handleEnroll } from "./enroll.js";
+import { hasHeartbeatD1, recordDeviceAlertD1, recordMetricsD1 } from "./heartbeat-d1.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -335,15 +336,34 @@ async function handle(request, env) {
 			// 代理自报版本（可选）：只接受短的字母数字点号串，用来判断 Mac 是否已升级
 			const agentVersion = String(body?.agentVersion || "").trim();
 			const safeVersion = /^[0-9A-Za-z.]{1,20}$/.test(agentVersion) ? agentVersion : "";
-			const { risk, alert } = await recordMetrics(kv, deviceId, body.metrics, safeVersion);
-			if (alert && (await shouldAlert(kv, deviceId + ":" + alert.codes.join("+")))) {
+			// 绑定 RENT_DB 时心跳只写 D1（不再回写 KV dev:/met:）；rec 只在 D1 还没有
+			// 这台设备的心跳行时，用来延续旧的 cpuStreak/lastNetTx/agentVersion。
+			const { risk, alert } = hasHeartbeatD1(env)
+				? await recordMetricsD1(env, deviceId, body.metrics, safeVersion, rec)
+				: await recordMetrics(kv, deviceId, body.metrics, safeVersion);
+			let firstAlert = true;
+			if (alert) {
+				try { firstAlert = await shouldAlert(kv, deviceId + ":" + alert.codes.join("+"), env); }
+				catch { firstAlert = true; } // 去重失败时宁可重复通知，也不能吞掉 P0
+			}
+			if (alert && firstAlert) {
 				const at = Date.now();
-				await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 200 });
+				try {
+					if (hasHeartbeatD1(env)) await recordDeviceAlertD1(env, { ...alert, at }, at);
+					else await kv.put("alt:" + deviceId + ":" + at, JSON.stringify({ ...alert, at }), { expirationTtl: 60 * 60 * 24 * 200 });
+				} catch {
+					// 告警记录落库失败不能阻断真正的 P0 通知，也不能把失败伪装成已记录。
+					console.log({ event: "alert_record_failed", deviceId, level: alert.level });
+				}
 				alertSent = await dispatchAlert(env, alert.level, "[租机告警] " + deviceId + " · " + alert.level, alert.detail);
 				// P1 发出 30 分钟没人处理，升级成电话
 				if (alert.level === "P1") {
-					const { scheduleEscalation } = await import("./alert.js");
-					await scheduleEscalation(env, kv, "[租机告警] " + deviceId + " 未处理，已升级", alert.detail);
+					try {
+						const { scheduleEscalation } = await import("./alert.js");
+						await scheduleEscalation(env, kv, "[租机告警] " + deviceId + " 未处理，已升级", alert.detail);
+					} catch {
+						console.log({ event: "alert_escalation_schedule_failed", deviceId, level: alert.level });
+					}
 				}
 				console.log("alert: 已触发");
 			}
