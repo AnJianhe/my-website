@@ -169,4 +169,4 @@ python -m py_compile scripts/rent-agent/oneclick-zip.py
 12. **RustDesk 替换**：已有旧版会先退出并整体替换 `/Applications/RustDesk.app`；若旧版正在被远控，连接会短暂中断。`sudo chown` 失败只 warn，不阻断。DMG 安装/启动/权限（屏幕录制/辅助功能）仍需真机确认。
 13. **helper 二进制来源**：取自工作区旧 `CATHE-RENTAL-OneClick-arm64.zip` 的内嵌资源（固定哈希），不是现场从源码重新编译；如需最高保证，可在 Mac 上从 `rustdesk-password-helper.c` 复建并对照/更新 pin。
 14. **单 zip 可在 Windows 结构生成，但完整真机验收未完成**；不得把本 PR 描述成「已上线/已验收」。未合并、未部署、未写生产订单/设备。
-15. **许可清单**：包内只随附项目自有的 `rustdesk-password-helper`（来自 `rustdesk-password-helper.c`）与官方 jq 1.7.1 arm64（MIT，`jq-LICENSE.txt` 随包）；**不内嵌 RustDesk 源码、RustDesk.app 或 DMG**，安装时从官方 release 下载，由设备/用户按 RustDesk 自身许可获取。UU Remote 也不随包分发、不自动安装。不要把 RustDesk 产物合入本仓库或对外发布包，除非先单独核对 GPLv3 义务。
+15. **许可清单**：包内只随附项目自有的 `rustdesk-password-helper`（来自 `rustdesk-password-helper.c`）与官方 jq 1.7.1 arm64（MIT，`jq-LICENSE.txt` 随包）；**不内嵌 RustDesk 源码、RustDesk.app 或 DMG**，安装时从官方 release 下载，由设备/用户按 RustDesk 自身许可获取。UU Remote 也不随包分发、不自动安装。不要把 RustDesk 产物合入本仓库或对外发布包，除非先单独核对 AGPL-3.0 义务。
