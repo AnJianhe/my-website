@@ -17,6 +17,7 @@ import { dispatchAlert } from "./alert.js";
 import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { applyRustdeskId, clearRustdeskCredentials, rotateRustdeskPassword, rustdeskConfigured, rustdeskVisibleToCustomer } from "./rustdesk.js";
+import { issueEnrollCodes, revealDeviceAdminPassword } from "./enroll.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -439,6 +440,22 @@ export async function handleRentAdmin(request, env) {
 				notice: NOTICE,
 			});
 		}
+		// 一键装机：显式受保护的管理员 GET，才允许解密查看设备管理员初始密码。
+		// 每次读取都必须先写 D1 审计；审计写不进去就不返回明文。密码绝不进订单/设备列表/日志。
+		if (request.method === "GET" && path === "device-admin-password") {
+			const deviceId = url.searchParams.get("deviceId") || "";
+			if (!deviceOk(deviceId)) return fail("设备号格式不对");
+			const revealed = await revealDeviceAdminPassword(env, { deviceId, actor: me.name || me.email || "admin" });
+			if (!revealed.ok) return fail(revealed.error, revealed.status || 500);
+			return json({
+				ok: true,
+				deviceId,
+				password: revealed.password,
+				updatedAt: revealed.updatedAt,
+				auditedAt: revealed.auditedAt,
+				notice: "管理员初始密码属于高敏感凭据：仅在本次受保护的管理员请求中显示，已写入审计；请勿转发、截图或写入日志。",
+			});
+		}
 		// 排队顺序：只返回顺序，不返回客户信息；前端拿订单列表自己对应。
 		if (request.method === "GET" && path === "queue") {
 			const queue = await readQueue(env);
@@ -595,6 +612,21 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, promo, notice: NOTICE });
 		}
 		if (!body || typeof body !== "object" || Array.isArray(body)) return fail("请求格式错误");
+		// 一键装机：签发一次性装机码（仅 admin / rent_admin，已在入口鉴权 + 同源校验）。
+		// 明文装机码只在本次响应返回一次；服务端只存 SHA-256 哈希。D1 未绑定 / 写失败 503。
+		if (path === "enroll-code") {
+			const issued = await issueEnrollCodes(env, {
+				limit: body.limit,
+				ttlMinutes: body.ttlMinutes,
+				createdBy: me.name || me.email || "admin",
+			});
+			if (!issued.ok) return fail(issued.error, issued.status || 500);
+			const { ok: _ok, ...payload } = issued;
+			return json({
+				...payload,
+				notice: "装机码只在本次响应显示一次，服务端仅保存哈希；请通过安全渠道交给装机器，过期/已用/重放都会失败。",
+			});
+		}
 		// RustDesk 远程入口配置（管理员 / rent_admin 已在上方鉴权，POST + JSON + 同源校验）。
 		//   save   { id, rustdeskId }       保存 ID；没有验证码时自动生成，已有验证码则保留
 		//   rotate { id }                   显式重新生成验证码（旧码从此不再返回）

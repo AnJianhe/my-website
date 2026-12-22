@@ -145,3 +145,27 @@ CREATE TABLE IF NOT EXISTS audit (
 );
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at);
 CREATE INDEX IF NOT EXISTS idx_audit_order ON audit(order_id);
+
+-- 一键装机：一次性装机码。hash = SHA-256(code)，明文只在管理员签发响应里出现一次。
+-- 核销权威是这里的单条条件 UPDATE（used_at=0 → now）；KV 的 enroll:<hash> 只是镜像。
+CREATE TABLE IF NOT EXISTS enroll_codes (
+	hash TEXT PRIMARY KEY,
+	created_at INTEGER NOT NULL DEFAULT 0,
+	expires_at INTEGER NOT NULL,
+	used_at INTEGER NOT NULL DEFAULT 0,
+	created_by TEXT NOT NULL DEFAULT '',
+	device_id TEXT NOT NULL DEFAULT '',
+	serial_hash TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_enroll_codes_expires ON enroll_codes(expires_at);
+
+-- 一键装机：规范化 SN → deviceId 的永久绑定。
+-- serial_hash 主键保证一个 SN 只绑定一个 deviceId；device_id 唯一防止另一 SN 抢已绑定设备。
+-- 运行时 enroll.js 也会幂等 CREATE TABLE IF NOT EXISTS，兼容尚未重新执行 schema.sql 的 D1。
+CREATE TABLE IF NOT EXISTS enroll_serials (
+	serial_hash TEXT PRIMARY KEY,
+	serial TEXT NOT NULL,
+	device_id TEXT NOT NULL UNIQUE,
+	created_at INTEGER NOT NULL,
+	updated_at INTEGER NOT NULL
+);
