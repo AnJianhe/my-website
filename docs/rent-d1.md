@@ -3,15 +3,15 @@
 > 给未来的自己：这份文档只写**代码里现在真的有的行为**；计划中的东西会明确标「未实现 / 未验证」，不混在一起。
 >
 > - 基线：`origin/master` @ `5f10fd0`（2026-12-13，含 PR #111「恢复到期自动释放」）
-> - 最后核对：2026-12-23（§7：心跳/指标/风险/告警记录已迁到 D1）
+> - 最后核对：2026-12-23（§8：一键装机报名 / 设备 token 鉴权 / 管理员密码信封是否 D1 权威；§7：心跳迁移）
 > - 本文不含任何 token、密钥、客户姓名、订单号、IP；文中的「订单号」「设备号」都是占位符。
 
 ## 0. 现状（先看这段）
 
 租赁现在同时用两份存储：
 
-- **D1**：绑定 `RENT_DB`（见 `wrangler.jsonc` 的 `d1_databases`，库名 `mycathe-rent`）。负责「这台机器现在归谁」的权威判定：下单认领、到账分配、释放、排队、到期候选。
-- **KV**：绑定 `STATS`。订单正文、设备台账、设备占用、交付待办、定金/截图/优惠码/快照/埋点/会话仍然全在这里，绝大多数读写也还在 KV。设备心跳的指标/风险/每日摘要/告警记录已改存 D1（§7），不再每次心跳回写 KV。
+- **D1**：绑定 `RENT_DB`（见 `wrangler.jsonc` 的 `d1_databases`，库名 `mycathe-rent`）。负责「这台机器现在归谁」的权威判定：下单认领、到账分配、释放、排队、到期候选；另外是设备心跳/指标/告警（§7）与一键装机报名 / 设备 token / 管理员初始密码信封的权威（§8）。
+- **KV**：绑定 `STATS`。订单正文、交付待办、定金/截图/优惠码/快照/埋点/会话仍然全在这里；设备心跳已改存 D1（§7）；报名与设备 token 的写入改以 D1 为准，KV 只作旧记录兼容与可选 best-effort 镜像（§8）。
 
 两边**没有共同事务**。D1 内部用 `batch` 保证原子；跨存储靠「谁先写、失败后怎么补」的代码顺序，所以一定存在短暂不一致（4.1 节列了具体场景）。
 
@@ -32,8 +32,9 @@
 | 键 | 内容 | 为什么留在这 |
 |---|---|---|
 | `ord:<订单号>` | 订单全文（客户信息、状态、金额、租期、交付状态、UU 凭据、续期记录…） | 订单的事实来源，后台/查单/交付/退款/统计都读它 |
-| `dev:<设备号>` | 设备鉴权与占用（`orderId`、`claimedAt`、`assignments`、`tokenHash`、`uuRotatePending` 等） | 设备 token 认证、归属判断、轮换待办仍靠它；`metrics`/`lastSeenAt`/`risk`/`agentVersion` 已迁 D1（§7） |
-| `rent:inventory:<设备号>` | 设备台账（名称/型号/序列号/成本/`deploymentStatus`/预计可用时间/故障记录） | 人工维护，低频写 |
+| `dev:<设备号>` | 设备鉴权与占用（`orderId`、`claimedAt`、`assignments`、`tokenHash`、`uuRotatePending` 等） | 迁移后 token/占用以 D1 为准，KV 仅旧记录兼容与可选镜像（§8）；`uuRotatePending`/`assignments` 等仍从 KV 叠加读取；`metrics`/`lastSeenAt`/`risk`/`agentVersion` 已迁 D1（§7） |
+| `rent:inventory:<设备号>` | 设备台账（名称/型号/序列号/成本/`deploymentStatus`/预计可用时间/故障记录） | 人工维护，低频写；已报名设备的台账权威是 D1 `devices`（后台列表合并 D1，§8） |
+| `sn:<sha256(SN)>` / `enroll:<sha256(装机码)>` / `sec:device-admin:<设备号>` | 报名相关旧镜像/旧记录 | §8：D1 `enroll_serials` / `enroll_codes` / `device_admin_credentials` 为权威；这些 KV 键写失败不影响报名，读取只在 D1 无记录时兼容 |
 | `dly:<设备号>` | 交付待办（`id`/`orderId`/`state`） | 每台设备一条，心跳单次 `get`，不用 list |
 | `deposit:` / `deposit-receipt:` / `rcpt:` | 定金台账、定金截图、全款截图 | 与订单支付状态独立，人工核对 |
 | `promo:` / `fleet:` / `rt:` / `bak:` / `del:` / `s:` / `u:` | 优惠码、旧台账、埋点、快照、审计快照、会话 | 非权威、可丢、或写入频率低；设备告警/每日摘要已迁 D1（§7） |
@@ -46,6 +47,9 @@
 | 表 | 内容 | 现在谁在写 |
 |---|---|---|
 | `devices` | 设备（占用关系 `order_id`、部署状态、成本、`token_hash`、预计可用时间等） | `sync-devices-d1`、下单认领、到账分配、释放、到期释放 |
+| `enroll_codes` / `enroll_serials` | 一次性装机码（只存 SHA-256）与 SN→设备号永久绑定 | 管理员 `enroll-code` / 报名 batch；`enroll-serial-bind` 显式登记旧设备（§8） |
+| `device_enroll_meta` | 报名元数据（`hardware_uuid_hash`、`enrolled_at`、`token_updated_at`、`token_reset_at`、`token_issued_at`） | 报名 batch；管理员 `device-token`/`bind` 更新 token 时间戳（§8） |
+| `device_admin_credentials` | 管理员初始密码的 AES-256-GCM 信封（无明文/密钥） | 报名 batch 写入；受保护 GET 审计后解密（§8） |
 | `device_heartbeats` | 每台设备最新心跳（`last_seen_at`、`agent_version`、`metrics_json`、`risk_json`、`cpu_streak`、`last_net_tx`） | `/device/report`（绑定 `RENT_DB` 时；替代 KV `dev:` 里这几项） |
 | `device_metric_days` | 每日运行摘要（`max_cpu`、`total_tx`、`reports`、`rule_hits`、`codes_json`、`procs_json`） | `/device/report`；替代 KV `met:`，200 天留存 |
 | `device_alerts` | 设备风险告警记录（`level`、`codes_json`、`detail_json`、`at`） | `/device/report`；替代 KV `alt:`，后台 `/alerts` 读取并合并迁移前旧 KV 记录 |
@@ -60,8 +64,10 @@
 
 ### 1.3 一致性模型
 
-- D1 是「有没有货、能不能认领」的权威；KV 是订单正文和台账的权威。
+- D1 是「有没有货、能不能认领」的权威，也是一键装机报名 / 设备 token / 管理员密码信封 / 设备心跳的权威（§7、§8）；KV 仍是订单正文和大部分交付/定金流程的权威。
 - 设备心跳/指标/风险/告警：绑定 `RENT_DB` 时**只写 D1**，不双写 KV（避免两边不一致）；读取时 D1 心跳行优先，只有 D1 还没有这台设备的心跳行（迁移前的老数据）才读 KV `dev:` 旧字段。未绑定 `RENT_DB` 时仍全走 KV。
+- 设备 token 鉴权（`/device/report`、`/device/rotate`、`/device/reset`、`/device/delivery`、`/lease`、配置控制台）：D1 `devices.token_hash` 优先；只有 D1 无可用 token、D1 仍是迁移前旧镜像（`token_updated_at=0`）或 KV `tokenUpdatedAt` 严格更新时才用 KV，并把 KV token 自愈进 D1（§8）。D1 已绑定但读失败 → 503 fail closed。
+- 报名（`/rent/api/enroll`）：D1 单事务提交 `enroll_codes` 核销 + `devices` token/台账 + `device_enroll_meta` + `device_admin_credentials`；KV 写（`dev:`/`rent:inventory:`/`sn:`/`enroll:`/`sec:device-admin:`）只是可选、best-effort 镜像，线上 `ctx.waitUntil` 异步，写失败/额度耗尽不影响结果（§8）。
 - `orders` 是**部分镜像**，不是完整同步：下单一定插一行，但付款状态只有「自动分配成功」时才会同步过去；续期和手工绑定都不写 D1 订单。
 - 没绑定 `RENT_DB` 的环境（本地、预览）里，D1 相关函数返回 `null` / `{ ok:false, reason:"no_d1" }`，调用方退回纯 KV 行为。本地测到的行为和线上不一致时，先想想是不是这个原因。
 
@@ -318,3 +324,55 @@ KV 和 D1 之间没有分布式事务，补偿也只在单个函数里做，跨�
 - **Schema**：`schema.sql` 追加了 `device_heartbeats`、`device_metric_days`、`device_alerts`、`alert_dedupe`、`alert_escalations`；运行时 `heartbeat-d1.js` 的 `ensureHeartbeatSchema` 也会幂等 `CREATE TABLE IF NOT EXISTS`，不改旧表，因此不需要先执行迁移脚本。`devices.last_seen_at` / `devices.agent_version` 两列仍不写，心跳快照在 `device_heartbeats`。
 - **兼容 / 限制**：`/device/report` 的设备 token 鉴权仍只信 KV `dev:`（保持原有安全口径，避免 D1 里可能滞后的 `token_hash` 让旧 token 继续有效）；`dev:`、订单、`dly:`、`rst:`、`dev:index`、`cfg:` 等仍会写 KV。非心跳的 KV 写（下单、交付、后台编辑、快照、登录会话等）不在本次范围；`makeSnapshot` 仍只打包 KV，不再包含最新心跳/指标（它们只在 D1，需单独导出备份）。D1 心跳相关代码见 `worker/rent/heartbeat-d1.js` 与其回归测试 `worker/rent/heartbeat-d1.test.mjs`。
 - **回退**：回滚本 PR 对应提交即可；已经写入 D1 的心跳行不会自动回到 KV，回滚后的首个心跳会重新写入 `dev:` / `met:`（之前读 KV 旧字段作为过渡）。回滚前如需保留证据，先备份上述 D1 表，不要直接删表。
+
+## 8. 2026-12-23 补记（一键装机报名 / 设备 token 鉴权 / 管理员密码信封迁移到 D1）
+
+背景：KV 写额度耗尽时，`POST /rent/api/enroll` 在 D1 提交（核销装机码 + upsert devices）之后，
+第一个 KV put（`sec:device-admin:`）就 429 → 返回 503；旧逻辑的 D1 补偿删掉了新 `devices` 行，
+却留下 `enroll_serials` 绑定，同一装机码重试变成 409。本次把报名与设备 token 的权威整体迁到 D1：
+
+- **D1 权威（同一个 batch）**：`enroll_codes` 条件核销 → `devices` upsert（`token_hash` / `serial` /
+  `label` / `model` / 台账字段 / `deployment_status='pending_deployment'`）→ `device_enroll_meta`
+  → `device_admin_credentials`（AES-256-GCM 信封）。四个条件语句都要求本事务刚核销的码与设备新
+  `token_hash`，要么一起提交要么一起回滚。回读校验码、token、meta、信封后才返回 token。
+- **KV 只做镜像**：`sec:device-admin:` → `enroll:` → `sn:` → `rent:inventory:` → `dev:`（最后）按旧顺序
+  尽力写，每步吞错；Worker 路线用 `ctx.waitUntil` 异步，不阻塞响应。KV 写失败（如 429 额度耗尽）、
+  KV 未绑定都**不影响报名结果**；签发装机码同样不再因 KV 镜像写失败而失败。旧的 D1 回滚路径已删除。
+- **鉴权 D1 优先**（`worker/rent/device-auth.js`）：`/device/report`、`/device/rotate`、`/device/reset`、
+  `/device/delivery`、`/lease`、配置控制台都先读 D1 `devices.token_hash`；旧 KV `dev:` 只在
+  (a) D1 无该设备/无 token，(b) D1 还是迁移前旧镜像（`device_enroll_meta.token_updated_at=0`），
+  或 (c) KV `tokenUpdatedAt` 严格更新（滚动发布期间旧实例只写 KV）时生效，并尽力把 KV token
+  自愈进 D1 + 记录时间戳。迁移后 D1 新 token 立即生效，滞后的 KV 旧 token 不再有效。D1 绑定后
+  读失败 → 503 fail closed。
+- **token 写方同步 D1**：后台 `device-token`（含 reset）、管理员/legacy `bind` 都会在 D1 已有该设备时
+  先写 `devices.token_hash` + meta（同一 batch），KV 仅镜像（后台 `device-token` 的 KV 写失败不再
+  影响新 token）；`sync-devices-d1` 不再用滞后的 KV token 覆盖已迁移 D1 token（按 meta 时间戳/
+  迁移状态判断；D1 未迁移时仍按旧 KV 优先）。
+- **管理员初始密码**：D1 `device_admin_credentials` 为权威；旧 KV `sec:device-admin:` 只在 D1 无行时
+  兼容读取。D1 有行但损坏/读失败 → 503，不回退 KV；仍先写 D1 `audit` 再返回明文；响应/审计/日志
+  均无明文/密钥。后台设备列表合并 D1：已报名设备（有 meta）以 D1 字段为准，旧台账设备 KV 优先、
+  D1 补缺；KV list 失败时只要 D1 可读仍返回设备。后台 `device` 编辑/验收先写 D1 `devices`，KV 仅镜像。
+- **旧设备迁移缺口**：`serial` 为空、id 非 `sn-` 派生值的旧设备（如 `mac601`）不能凭 SN/hostname
+  自动认领。新增 `POST /api/admin/rent/enroll-serial-bind`（仅 admin，body `{deviceId, serial}`）：
+  只写 D1 `enroll_serials` + `audit`，不改设备/占用/token/KV。**未登记前**，只要存在“serial 为空 +
+  占用中 + 未绑定 SN”的旧设备，需要新建 sn- 设备的报名一律 409（不消费码、不建行、不轮换）；
+  登记后同 SN 报名解析到旧设备：占用中走活跃订单 409，释放后可正常重装轮换；其他新机器不再被挡。
+  **不能自动推断的情况如实保留**：没有显式绑定就不猜。本次未改真实 mac601 数据、未执行真实迁移。
+- **Schema**：`schema.sql` 追加 `device_enroll_meta`、`device_admin_credentials`（`enroll_codes` /
+  `enroll_serials` 此前已有）；`enroll.js` 的 `ensureEnrollSchema` 运行时幂等建表，旧 D1 只缺新表
+  时首个报名请求自动建表（无需先手工迁移）。
+- **仍依赖 KV 的流程（不在本次范围）**：订单 `ord:`、交付待办 `dly:`/重置 `rst:`、`uuRotatePending`/
+  `assignments`、退款/到期释放写 `dev:`、`sync-devices-d1` 的列表来源、快照、后台编辑 KV 镜像等。
+  KV 写额度耗尽时这些旧流程仍可能失败；自动分配/交付在 KV `dev:` 镜像缺失时会读 D1 token 并
+  尽力回写 KV，但 KV 仍写不进去时按既有失败/回滚逻辑处理。
+- **与 §7 的关系**：§7 里“设备 token 鉴权仍只信 KV `dev:`”已被本节取代（D1 优先 + 旧 KV 兼容）；
+  `heartbeat-d1.test.mjs` 对应的“只有 D1 token、KV 无记录”用例已改为期望鉴权成功（D1-only 报名）。
+  心跳本身的零 KV 写、D1 心跳优先逻辑不变。
+- **验证**：`enroll.test.mjs` 33 项（含 KV 写全部失败时首次报名/重装、D1-only 后台列表/验收/密码读取、
+  旧设备迁移与 `enroll-serial-bind`、核销失败无残留绑定、D1/KV token 新旧兼容、rotate/reset/delivery
+  鉴权、纯 D1 无 KV、旧 D1 缺新表运行时建表）；全量 worker 测试 654 项 / 653 通过，唯一失败是
+  改动前基线就存在的 `secret-scan` 对 `scripts/rent-agent/install-ai-tools.test.cjs:261` 的假阳性。
+  未做真机/线上写操作验证；上线后仍以只读探测为准。
+- **回退**：revert 对应提交即可；D1 新表/行可保留。回滚后旧代码鉴权只读 KV，若新 token 只在 D1
+  而 KV 镜像未写成功，该 token 会失效，需管理员 `device-token(reset:true)` 重发并同步 KV（或先
+  确认镜像已补齐）。

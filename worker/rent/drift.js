@@ -45,8 +45,10 @@ export async function auditDrift(env, { kvLimit = 200 } = {}) {
 		pages++;
 	} while (cursor && pages < 10);
 
-	const deviceRows = (await db.prepare("SELECT id, order_id FROM devices").all())?.results || [];
+	const deviceRows = (await db.prepare("SELECT id, order_id, token_hash FROM devices").all())?.results || [];
 	const d1Devices = new Map(deviceRows.map((row) => [String(row.id), typeof row.order_id === "string" ? row.order_id : ""]));
+	// 迁移后 token 以 D1 devices.token_hash 为准：D1 已有 token 时，KV dev: 镜像缺失不算「缺 token」。
+	const d1HasToken = new Map(deviceRows.map((row) => [String(row.id), typeof row.token_hash === "string" && !!row.token_hash]));
 
 	const occupancy = [];
 	const missingInD1 = [];
@@ -60,7 +62,7 @@ export async function auditDrift(env, { kvLimit = 200 } = {}) {
 		if (d1OrderId !== kvOrderId) occupancy.push({ deviceId: id, kvOrderId, d1OrderId });
 	}
 	for (const id of d1Devices.keys()) {
-		if (!kvDevices.has(id)) missingInKv.push(id);
+		if (!kvDevices.has(id) && !d1HasToken.get(id)) missingInKv.push(id);
 	}
 	for (const [id, orderId] of d1Devices) {
 		if (!orderId) continue;

@@ -7,7 +7,8 @@ import { handleRentApi } from "./index.js";
 import { handleRentAdmin } from "./admin.js";
 import workerEntry from "../index.js";
 import { PUBLIC_RENT_PATHS } from "./public-paths.js";
-import { deriveDeviceId, normalizeSerial } from "./enroll.js";
+import { bindLegacyDeviceSerial, deriveDeviceId, issueEnrollCodes, normalizeSerial, revealDeviceAdminPassword } from "./enroll.js";
+import { authenticateDeviceToken } from "./device-auth.js";
 
 globalThis.crypto ||= webcrypto;
 
@@ -389,6 +390,16 @@ test("首次报名：返回 deviceId/token 一次；KV/D1 只存 tokenHash；部
 	assert.equal(binding.device_id, deviceId);
 	assert.equal(binding.serial, "C07X1234AB");
 	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 1);
+	// 报名专属数据全在 D1：meta 时间戳 + 管理员密码密文信封（KV 只是同一信封的镜像）。
+	const metaRow = sqlite.prepare("SELECT * FROM device_enroll_meta WHERE device_id = ?").get(deviceId);
+	assert.ok(metaRow, "D1 报名 meta 必须写入");
+	assert.equal(metaRow.token_updated_at, metaRow.enrolled_at);
+	assert.equal(metaRow.token_reset_at, 0);
+	assert.equal(metaRow.token_issued_at, metaRow.enrolled_at);
+	assert.ok(metaRow.hardware_uuid_hash, "硬件 UUID 只存哈希到 D1 meta");
+	const credRow = sqlite.prepare("SELECT * FROM device_admin_credentials WHERE device_id = ?").get(deviceId);
+	assert.ok(credRow, "D1 必须有管理员密码信封");
+	assert.equal(credRow.envelope_json, env.STATS.data.get("sec:device-admin:" + deviceId), "KV 只是同一信封的镜像");
 
 	// 设备 token 对现有设备接口生效；普通设备接口/管理设备列表都不返回管理员密码
 	const leaseOk = await lease(env, deviceId, res.body.token);
@@ -721,7 +732,7 @@ test("只有活跃分配记录 / 只有 KV orderId 也按占用拒绝（返回 4
 /* 6. 管理员初始密码：认证加密、访问控制、审计                           */
 /* ------------------------------------------------------------------ */
 
-test("管理员初始密码：仅专用 KV key 存 AEAD 密文；KV/D1/响应/token 均无明文；只有受保护 GET 返回并审计", async () => {
+test("管理员初始密码：D1 存 AEAD 密文信封（KV 仅同信封镜像）；KV/D1/响应/token 均无明文；只有受保护 GET 返回并审计", async () => {
 	const { env, sqlite } = makeEnv();
 	const enrolled = await enroll(env, (await issue(env)).body.codes[0], { serial: "ADMINPASS01" });
 	assert.equal(enrolled.status, 200, enrolled.text);
@@ -729,7 +740,10 @@ test("管理员初始密码：仅专用 KV key 存 AEAD 密文；KV/D1/响应/to
 	const secKey = "sec:device-admin:" + deviceId;
 	const rawEnvelope = env.STATS.data.get(secKey);
 	assert.ok(rawEnvelope, "应存在专用密码记录");
-	const envelope = JSON.parse(rawEnvelope);
+	const d1Cred = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(deviceId);
+	assert.ok(d1Cred, "D1 device_admin_credentials 必须存在权威信封");
+	assert.equal(d1Cred.envelope_json, rawEnvelope, "KV 镜像与 D1 信封一致");
+	const envelope = JSON.parse(d1Cred.envelope_json);
 	assert.equal(envelope.v, 1);
 	assert.equal(envelope.alg, "AES-256-GCM");
 	assert.match(envelope.iv, /^[0-9a-f]{24}$/);
@@ -811,13 +825,14 @@ test("没有/过短 RENT_ADMIN_PASSWORD_KEY：报名 fail closed 503，不写明
 	}
 });
 
-test("密码记录被篡改 / 换了 key 时读取 503；审计写入失败也拒绝显示明文", async () => {
+test("管理员密码信封：D1 权威（KV 镜像篡改被无视）；D1 篡改/换 key/AAD 移用/审计失败 503；旧 KV-only 记录可兼容读取", async () => {
 	const { env, sqlite, hooks } = makeEnv();
 	const enrolled = await enroll(env, (await issue(env)).body.codes[0], { serial: "BADENVELOPE1" });
 	assert.equal(enrolled.status, 200, enrolled.text);
 	const deviceId = enrolled.body.deviceId;
 	const secKey = "sec:device-admin:" + deviceId;
-	const original = env.STATS.data.get(secKey);
+	const original = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(deviceId).envelope_json;
+	assert.equal(env.STATS.data.get(secKey), original, "KV 镜像与 D1 信封一致");
 
 	// 换 key：无法认证解密 → 503，且不写审计、不返回明文
 	env.RENT_ADMIN_PASSWORD_KEY = ALTERNATE_KEY;
@@ -828,20 +843,37 @@ test("密码记录被篡改 / 换了 key 时读取 503；审计写入失败也�
 	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit").get().n, 0);
 	env.RENT_ADMIN_PASSWORD_KEY = TEST_KEY;
 
-	// 篡改密文（AES-GCM 认证失败）→ 503
+	// KV 镜像被篡改：D1 有权威信封，仍用 D1 解密成功；KV 旧值不参与（不是回退来源）
 	const tampered = JSON.parse(original);
 	tampered.ct = (tampered.ct[0] === "0" ? "1" : "0") + tampered.ct.slice(1);
 	env.STATS.data.set(secKey, JSON.stringify(tampered));
 	res = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
+	assert.equal(res.status, 200, "D1 有信封时 KV 镜像损坏不应影响读取");
+	assert.equal((await res.json()).password, "123456");
+	env.STATS.data.set(secKey, original);
+
+	// D1 权威密文被篡改（AES-GCM 认证失败）→ 503（即使 KV 镜像仍正确）
+	sqlite.prepare("UPDATE device_admin_credentials SET envelope_json = ? WHERE device_id = ?").run(JSON.stringify(tampered), deviceId);
+	res = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
 	assert.equal(res.status, 503);
 	assert.ok(!(await res.text()).includes("123456"));
-	// 把密文挪到另一台设备名下：AAD 绑定 deviceId，不能解密
-	env.STATS.data.set(secKey, original);
+	sqlite.prepare("UPDATE device_admin_credentials SET envelope_json = ? WHERE device_id = ?").run(original, deviceId);
+
+	// 把 D1 信封挪到另一台设备名下：AAD 绑定 deviceId，不能解密
 	const otherId = (await deriveDeviceId("OTHERDEVICE1"));
-	env.STATS.data.set("sec:device-admin:" + otherId, original);
+	const now = Date.now();
+	sqlite.prepare("INSERT INTO device_admin_credentials (device_id, envelope_json, created_at, updated_at) VALUES (?, ?, ?, ?)").run(otherId, original, now, now);
 	res = await adminGet(env, "device-admin-password?deviceId=" + otherId);
 	assert.equal(res.status, 503);
-	env.STATS.data.delete("sec:device-admin:" + otherId);
+	sqlite.prepare("DELETE FROM device_admin_credentials WHERE device_id = ?").run(otherId);
+
+	// 旧 KV-only 记录兼容：D1 没有信封行（迁移前的报名）→ 回退读 KV `sec:device-admin:` 并正常审计
+	sqlite.prepare("DELETE FROM device_admin_credentials WHERE device_id = ?").run(deviceId);
+	res = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
+	assert.equal(res.status, 200, "D1 无信封行时旧 KV 记录应兼容读取");
+	assert.equal((await res.json()).password, "123456");
+	// 恢复 D1 信封行（真实报名会写；这里用于验证 D1 路径下审计失败也拒绝）
+	sqlite.prepare("INSERT INTO device_admin_credentials (device_id, envelope_json, created_at, updated_at) VALUES (?, ?, ?, ?)").run(deviceId, original, now, now);
 
 	// 审计 INSERT 失败：即使密文正确也 503，绝不“读了却不留痕”
 	hooks.failRun = (sql) => /INSERT INTO audit/i.test(sql);
@@ -854,7 +886,7 @@ test("密码记录被篡改 / 换了 key 时读取 503；审计写入失败也�
 	res = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
 	assert.equal(res.status, 200);
 	assert.equal((await res.json()).password, "123456");
-	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device_admin_password_reveal'").get().n, 1);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device_admin_password_reveal'").get().n, 3);
 });
 
 /* ------------------------------------------------------------------ */
@@ -893,43 +925,350 @@ test("D1 事务失败 503：不返回 token、不写 KV、旧 token 不受影响
 	assert.equal((await lease(env, deviceId, retried.body.token)).status, 200);
 });
 
-test("D1 已提交但 KV 写 dev 失败：503 不返回新 token；旧 token 仍有效；D1 尽力回滚；新码重试成功", async () => {
-	const { env, sqlite, hooks, kvHooks } = makeEnv();
+test("KV 写全部失败（额度耗尽）时重装仍成功：D1-only 轮换，旧 token 立即失效，KV 只留旧镜像", async () => {
+	const { env, sqlite, kvHooks } = makeEnv();
 	const first = await enroll(env, (await issue(env)).body.codes[0], { serial: "KVFAILTEST1" });
 	assert.equal(first.status, 200, first.text);
 	const deviceId = first.body.deviceId;
-	const oldHash = await sha256Hex(first.body.token);
 	const oldDevRaw = env.STATS.data.get("dev:" + deviceId);
+	const oldCredRaw = env.STATS.data.get("sec:device-admin:" + deviceId);
 
 	const code2 = (await issue(env)).body.codes[0];
 	const code2Hash = await sha256Hex(code2);
-	// 让最后一次 dev:<id> 写入失败
-	kvHooks.failKvPut = (key) => key === "dev:" + deviceId;
-	const failed = await enroll(env, code2, { serial: "KVFAILTEST1" });
+	// 模拟 KV 写额度 429：所有 put 都失败（包括 dev:/sec:/inventory）
+	kvHooks.failKvPut = () => true;
+	const second = await enroll(env, code2, { serial: "KVFAILTEST1", label: "轮换标签" });
 	kvHooks.failKvPut = null;
-	assert.equal(failed.status, 503);
-	assert.equal(failed.body.token, undefined);
-	assert.ok(!failed.text.includes("123456"));
-	// 新 token 从未写进鉴权 KV：旧 token 继续有效
+	assert.equal(second.status, 200, second.text);
+	assert.equal(second.body.deviceId, deviceId);
+	assert.equal(second.body.tokenUpdated, true);
+	assert.notEqual(second.body.token, first.body.token);
+	const newHash = await sha256Hex(second.body.token);
+
+	// KV 镜像完全没变（旧 token/旧密码信封），但 D1 已提交新 token、meta、新信封、码已核销
 	assert.equal(env.STATS.data.get("dev:" + deviceId), oldDevRaw);
-	assert.equal((await lease(env, deviceId, first.body.token)).status, 200);
-	// D1 已提交的 code 保持已消费（fail closed，不允许一码多兑）
-	assert.ok(sqlite.prepare("SELECT used_at FROM enroll_codes WHERE hash = ?").get(code2Hash).used_at > 0);
-	// D1 设备行被尽力回滚到旧 token_hash（旧 token 仍是唯一有效凭据）
-	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(deviceId).token_hash, oldHash);
-	assert.equal(sqlite.prepare("SELECT deployment_status FROM devices WHERE id = ?").get(deviceId).deployment_status, "pending_deployment");
-	// 旧码不可重放
+	assert.equal(env.STATS.data.get("sec:device-admin:" + deviceId), oldCredRaw);
+	assert.equal(sqlite.prepare("SELECT token_hash, label FROM devices WHERE id = ?").get(deviceId).token_hash, newHash);
+	assert.equal(sqlite.prepare("SELECT label FROM devices WHERE id = ?").get(deviceId).label, "轮换标签");
+	const code2Row = sqlite.prepare("SELECT used_at, device_id FROM enroll_codes WHERE hash = ?").get(code2Hash);
+	assert.ok(code2Row.used_at > 0 && code2Row.device_id === deviceId);
+	const meta = sqlite.prepare("SELECT * FROM device_enroll_meta WHERE device_id = ?").get(deviceId);
+	assert.ok(meta.token_updated_at > 0);
+	assert.ok(meta.token_reset_at > 0, "已有 token 的轮换应记录 token_reset_at");
+	assert.ok(meta.token_issued_at > 0, "首次签发时间保留");
+	const cred = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(deviceId);
+	assert.ok(cred && !cred.envelope_json.includes("123456") && !cred.envelope_json.includes(TEST_KEY));
+
+	// 旧 token 立即失效（D1 权威）；新 token 生效（D1 认证不依赖 KV）
+	assert.equal((await deviceReport(env, deviceId, first.body.token)).status, 401);
+	assert.equal((await lease(env, deviceId, first.body.token)).status, 401);
+	assert.equal((await deviceReport(env, deviceId, second.body.token)).status, 200);
+	assert.equal((await lease(env, deviceId, second.body.token)).status, 200);
+	// 旧码重放 409；只有一台设备、一条 SN 绑定；无残留
 	const replay = await enroll(env, code2, { serial: "KVFAILTEST1" });
 	assert.equal(replay.status, 409);
-	// 用一个新的装机码重试 → 成功轮换
-	const code3 = (await issue(env)).body.codes[0];
-	const retried = await enroll(env, code3, { serial: "KVFAILTEST1" });
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 1);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM enroll_serials").get().n, 1);
+	// 管理员密码：D1 有权威新信封；KV 里还是旧信封也仍从 D1 解密
+	const got = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
+	assert.equal(got.status, 200, await got.clone().text());
+	assert.equal((await got.json()).password, "123456");
+});
+
+test("KV 写全部失败时首次报名仍成功（D1-only）：meta/信封/台账在 D1；设备鉴权、后台列表、验收、密码读取均可用", async () => {
+	const { env, sqlite, kvHooks } = makeEnv();
+	const code = (await issue(env)).body.codes[0];
+	const serial = "D1ONLYENROLL1";
+	kvHooks.failKvPut = () => true;
+	const res = await enroll(env, code, { serial, model: "Mac mini D1", label: "D1-only 机", hardwareUuid: "uuid-d1-only-1" });
+	kvHooks.failKvPut = null;
+	assert.equal(res.status, 200, res.text);
+	const deviceId = res.body.deviceId;
+	assert.equal(res.body.tokenUpdated, false);
+	const hash = await sha256Hex(res.body.token);
+
+	// KV 没有任何镜像（清单里的键都是这次报名该写的）
+	for (const key of [
+		"dev:" + deviceId,
+		"rent:inventory:" + deviceId,
+		"sn:" + (await sha256Hex(serial)),
+		"sec:device-admin:" + deviceId,
+	]) {
+		assert.equal(env.STATS.data.has(key), false, "KV 写失败时不应有镜像: " + key);
+	}
+	// 装机码镜像在签发时已写（那时 KV 还可用）；报名时镜像写失败 → 仍停留在未用状态
+	const codeMirror = JSON.parse(env.STATS.data.get("enroll:" + (await sha256Hex(code))));
+	assert.equal(codeMirror.usedAt, 0, "报名未写 KV 镜像 → 装机码镜像仍是未用（权威 used_at 在 D1）");
+	// D1 完整落库
+	const row = sqlite.prepare("SELECT * FROM devices WHERE id = ?").get(deviceId);
+	assert.equal(row.token_hash, hash);
+	assert.equal(row.deployment_status, "pending_deployment");
+	assert.equal(row.model, "Mac mini D1");
+	assert.equal(row.label, "D1-only 机");
+	assert.equal(row.serial, serial);
+	const meta = sqlite.prepare("SELECT * FROM device_enroll_meta WHERE device_id = ?").get(deviceId);
+	assert.ok(meta && meta.hardware_uuid_hash && meta.token_updated_at > 0 && meta.enrolled_at > 0);
+	const cred = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(deviceId);
+	assert.ok(cred && !cred.envelope_json.includes("123456") && !cred.envelope_json.includes(TEST_KEY));
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM enroll_serials").get().n, 1);
+
+	// 设备 token 鉴权：只有 D1 token（KV 无 dev:）也能通过；错 token 401
+	assert.equal((await deviceReport(env, deviceId, res.body.token)).status, 200);
+	assert.equal((await deviceReport(env, deviceId, "f".repeat(64))).status, 401);
+
+	// 后台设备列表合并 D1：KV 镜像缺失也能看到；不泄漏 tokenHash / 密码
+	const listRes = await adminGet(env, "devices");
+	const list = await listRes.json();
+	const device = list.devices.find((d) => d.deviceId === deviceId);
+	assert.ok(device, "后台设备列表必须能读到 D1-only 报名的设备");
+	assert.equal(device.deploymentStatus, "pending_deployment");
+	assert.equal(device.label, "D1-only 机");
+	assert.equal(device.model, "Mac mini D1");
+	assert.ok(!JSON.stringify(list).includes(hash));
+	assert.ok(!JSON.stringify(list).includes("123456"));
+
+	// 管理员验收：KV 写仍然失败，也能在 D1 改 ready；列表读回 ready
+	kvHooks.failKvPut = () => true;
+	const approved = await adminPost(env, "device", { deviceId, deploymentStatus: "ready" });
+	kvHooks.failKvPut = null;
+	assert.equal(approved.status, 200, await approved.text());
+	assert.equal(sqlite.prepare("SELECT deployment_status FROM devices WHERE id = ?").get(deviceId).deployment_status, "ready");
+	const list2 = await (await adminGet(env, "devices")).json();
+	assert.equal(list2.devices.find((d) => d.deviceId === deviceId).deploymentStatus, "ready");
+
+	// 管理员初始密码：D1-only 信封可读 + 审计
+	const got = await adminGet(env, "device-admin-password?deviceId=" + deviceId);
+	assert.equal(got.status, 200, await got.clone().text());
+	assert.equal((await got.json()).password, "123456");
+	// 设备 token 仍可鉴权
+	assert.equal((await deviceReport(env, deviceId, res.body.token)).status, 200);
+});
+
+test("设备鉴权兼容：D1 旧镜像/KV 更新时回退 KV 并自愈 D1；纯 KV 旧记录与无 D1 环境仍可鉴权", async () => {
+	const { env, sqlite } = makeEnv();
+	const legacyId = "legacy-auth01";
+	const oldToken = "a".repeat(64), newToken = "b".repeat(64);
+	const oldHash = await sha256Hex(oldToken), newHash = await sha256Hex(newToken);
+	// D1 还是迁移前镜像（旧 token、无 meta），KV 有旧 device-token 轮换后的新 token
+	sqlite.prepare("INSERT INTO devices (id, token_hash, order_id, deployment_status, updated_at) VALUES (?, ?, '', 'ready', 0)").run(legacyId, oldHash);
+	env.STATS.data.set("dev:" + legacyId, JSON.stringify({ tokenHash: newHash, orderId: "", tokenUpdatedAt: Date.now(), uuRotatePending: { orderId: "x".repeat(16), reason: "refunded" } }));
+	assert.equal((await deviceReport(env, legacyId, oldToken)).status, 401, "D1 旧镜像里的旧 token 不能继续用");
+	const healedRes = await deviceReport(env, legacyId, newToken);
+	assert.equal(healedRes.status, 200);
+	assert.equal(healedRes.body.rotate?.orderId, "x".repeat(16), "KV 里的 uuRotatePending 仍保留");
+	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(legacyId).token_hash, newHash, "KV 更新应自愈 D1 token_hash");
+	const meta = sqlite.prepare("SELECT token_updated_at FROM device_enroll_meta WHERE device_id = ?").get(legacyId);
+	assert.ok(meta && meta.token_updated_at > 0, "自愈后记录迁移时间戳，后续以 D1 为准");
+	assert.equal((await deviceReport(env, legacyId, oldToken)).status, 401);
+
+	// 纯 KV 旧设备（D1 无行）继续按 KV token 鉴权
+	const kvOnlyId = "legacy-kvonly02";
+	env.STATS.data.set("dev:" + kvOnlyId, JSON.stringify({ tokenHash: newHash, orderId: "" }));
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices WHERE id = ?").get(kvOnlyId).n, 0);
+	assert.equal((await deviceReport(env, kvOnlyId, newToken)).status, 200);
+	assert.equal((await deviceReport(env, kvOnlyId, oldToken)).status, 401);
+
+	// 未绑定 D1（本地/预览）全走 KV
+	const local = makeEnv({ withD1: false });
+	local.env.STATS.data.set("dev:" + kvOnlyId, JSON.stringify({ tokenHash: newHash, orderId: "" }));
+	assert.equal((await deviceReport(local.env, kvOnlyId, newToken)).status, 200);
+	assert.equal((await deviceReport(local.env, kvOnlyId, oldToken)).status, 401);
+});
+
+test("旧设备迁移缺口：未登记 SN 的占用中旧设备挡住新建设备（409 不消费码）；enroll-serial-bind 登记后走活跃订单拒绝，释放后同码可重装", async () => {
+	const { env, sqlite } = makeEnv();
+	const legacyId = "mac601";
+	const legacyToken = "c".repeat(64);
+	const legacyHash = await sha256Hex(legacyToken);
+	const orderId = "d".repeat(16);
+	const now = Date.now();
+	sqlite.prepare("INSERT INTO devices (id, token_hash, order_id, claimed_at, deployment_status, updated_at) VALUES (?, ?, ?, ?, 'ready', ?)").run(legacyId, legacyHash, orderId, now, now);
+	sqlite.prepare("INSERT INTO device_assignments (device_id, order_id, assigned_at) VALUES (?, ?, ?)").run(legacyId, orderId, now);
+	env.STATS.data.set("dev:" + legacyId, JSON.stringify({ tokenHash: legacyHash, orderId, claimedAt: now, assignments: [{ orderId, at: now }] }));
+	assert.equal((await deviceReport(env, legacyId, legacyToken)).status, 200);
+
+	const code = (await issue(env)).body.codes[0];
+	const codeHash = await sha256Hex(code);
+	// 未登记 SN 绑定：旧设备 serial 为空、id 非 sn- 派生值，无法凭 SN 判断是不是同一台 → fail closed
+	let res = await enroll(env, code, { serial: "C07X1234AB", model: "Mac mini" });
+	assert.equal(res.status, 409, res.text);
+	assert.match(res.body.error, /旧设备|enroll-serial-bind/);
+	assert.equal(res.body.token, undefined);
+	assert.equal(sqlite.prepare("SELECT used_at FROM enroll_codes WHERE hash = ?").get(codeHash).used_at, 0, "旧设备护栏不得消费装机码");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 1, "不得新建第二台设备");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM enroll_serials").get().n, 0, "不得自动合并/自动绑定旧设备");
+	assert.equal((await deviceReport(env, legacyId, legacyToken)).status, 200, "旧 token 不受影响");
+
+	// 管理员显式登记 SN → 旧设备号（只写 enroll_serials + 审计；不动 devices/占用/token）
+	const beforeRow = sqlite.prepare("SELECT token_hash, order_id, serial FROM devices WHERE id = ?").get(legacyId);
+	const bindRes = await adminPost(env, "enroll-serial-bind", { deviceId: legacyId, serial: " c07x-1234 ab " });
+	const bindBody = await bindRes.json();
+	assert.equal(bindRes.status, 200, JSON.stringify(bindBody));
+	assert.equal(bindBody.deviceId, legacyId);
+	assert.equal(bindBody.duplicate, false);
+	assert.equal(bindBody.hasActiveOrder, true);
+	const binding = sqlite.prepare("SELECT serial, device_id FROM enroll_serials WHERE serial_hash = ?").get(await sha256Hex("C07X1234AB"));
+	assert.equal(binding.serial, "C07X1234AB");
+	assert.equal(binding.device_id, legacyId);
+	assert.deepEqual(sqlite.prepare("SELECT token_hash, order_id, serial FROM devices WHERE id = ?").get(legacyId), beforeRow, "登记绑定不得改设备行");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device_enroll_serial_bind'").get().n, 1);
+	// 幂等重复登记
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: legacyId, serial: "C07X1234AB" });
+	assert.equal(res.status, 200);
+	assert.equal((await res.json()).duplicate, true);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM enroll_serials").get().n, 1);
+	// 冲突：同设备已绑另一 SN / 同 SN 已绑另一设备
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: legacyId, serial: "DIFFERENTSN1" });
+	assert.equal(res.status, 409);
+	const otherId = "legacy-other1";
+	sqlite.prepare("INSERT INTO devices (id, deployment_status, updated_at) VALUES (?, 'ready', 0)").run(otherId);
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: otherId, serial: "C07X1234AB" });
+	assert.equal(res.status, 409);
+	sqlite.prepare("DELETE FROM devices WHERE id = ?").run(otherId);
+	// 权限/参数：rent_admin 403；不存在的设备 404；非法 serial 400
+	setRole(env, "rent_admin", "ops");
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: legacyId, serial: "C07X1234AB" });
+	assert.equal(res.status, 403);
+	setRole(env, "admin", "admin");
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: "missing-device-x", serial: "SOMETHING123" });
+	assert.equal(res.status, 404);
+	res = await adminPost(env, "enroll-serial-bind", { deviceId: legacyId, serial: "abc" });
+	assert.equal(res.status, 400);
+
+	// 登记后再报名同一 SN：解析到旧设备 → 活跃订单拒绝，不轮换、不消费码
+	res = await enroll(env, code, { serial: "C07X1234AB" });
+	assert.equal(res.status, 409);
+	assert.match(res.body.error, /活跃订单/);
+	assert.equal(sqlite.prepare("SELECT used_at FROM enroll_codes WHERE hash = ?").get(codeHash).used_at, 0);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 1);
+	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(legacyId).token_hash, legacyHash);
+	assert.equal((await deviceReport(env, legacyId, legacyToken)).status, 200);
+
+	// 旧设备已显式绑定后，其他新机器报名不再被它挡住
+	const other = await enroll(env, (await issue(env)).body.codes[0], { serial: "BRANDNEW999" });
+	assert.equal(other.status, 200, other.text);
+	assert.notEqual(other.body.deviceId, legacyId);
+
+	// 释放 mac601 的占用后，同一装机码可重装到旧设备号并轮换 token
+	sqlite.prepare("UPDATE devices SET order_id = '', claimed_at = 0 WHERE id = ?").run(legacyId);
+	sqlite.prepare("UPDATE device_assignments SET released_at = ? WHERE device_id = ?").run(Date.now(), legacyId);
+	env.STATS.data.set("dev:" + legacyId, JSON.stringify({ tokenHash: legacyHash, orderId: "", claimedAt: 0, assignments: [{ orderId, at: now }] }));
+	res = await enroll(env, code, { serial: "C07X1234AB", label: "mac601 新标签" });
+	assert.equal(res.status, 200, res.text);
+	assert.equal(res.body.deviceId, legacyId);
+	assert.equal(res.body.tokenUpdated, true);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM devices").get().n, 2);
+	const newHash = await sha256Hex(res.body.token);
+	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(legacyId).token_hash, newHash);
+	const meta = sqlite.prepare("SELECT * FROM device_enroll_meta WHERE device_id = ?").get(legacyId);
+	assert.ok(meta && meta.token_reset_at > 0 && meta.token_updated_at > 0);
+	const cred = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(legacyId);
+	assert.ok(cred && !cred.envelope_json.includes("123456"));
+	assert.equal((await deviceReport(env, legacyId, legacyToken)).status, 401);
+	assert.equal((await deviceReport(env, legacyId, res.body.token)).status, 200);
+});
+
+test("核销失败（并发占用）不残留新插入的 SN 绑定、不消费码；解除后同码可重试", async () => {
+	const { env, sqlite, hooks } = makeEnv();
+	const legacyId = "legacy-stray1";
+	sqlite.prepare("INSERT INTO devices (id, token_hash, order_id, serial, deployment_status, updated_at) VALUES (?, '', '', 'STRAYBIND1', 'ready', 0)").run(legacyId);
+	const code = (await issue(env)).body.codes[0];
+	const codeHash = await sha256Hex(code);
+	// 预检通过后、batch 执行前，另一个请求占用了这台设备（模拟并发）
+	hooks.beforeBatch = async () => { sqlite.prepare("UPDATE devices SET order_id = ? WHERE id = ?").run("e".repeat(16), legacyId); };
+	const res = await enroll(env, code, { serial: "STRAYBIND1" });
+	hooks.beforeBatch = null;
+	assert.equal(res.status, 409, res.text);
+	assert.match(res.body.error, /活跃订单/);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM enroll_serials").get().n, 0, "失败方刚插入的 SN 绑定必须清掉（即使目标设备行已存在）");
+	assert.equal(sqlite.prepare("SELECT used_at FROM enroll_codes WHERE hash = ?").get(codeHash).used_at, 0);
+	// 解除占用后同一个码可重试成功（绑定重新建立）
+	sqlite.prepare("UPDATE devices SET order_id = '' WHERE id = ?").run(legacyId);
+	const retried = await enroll(env, code, { serial: "STRAYBIND1" });
 	assert.equal(retried.status, 200, retried.text);
-	assert.equal(retried.body.deviceId, deviceId);
-	assert.notEqual(retried.body.token, first.body.token);
-	assert.equal((await lease(env, deviceId, first.body.token)).status, 401);
-	assert.equal((await lease(env, deviceId, retried.body.token)).status, 200);
-	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(deviceId).token_hash, await sha256Hex(retried.body.token));
+	assert.equal(retried.body.deviceId, legacyId);
+	assert.equal(sqlite.prepare("SELECT device_id FROM enroll_serials").get().device_id, legacyId);
+});
+
+test("后台 device-token/reset 同步写 D1：旧 token 立即失效；KV 镜像写失败也以 D1 新 token 为准", async () => {
+	const { env, sqlite, kvHooks } = makeEnv();
+	const first = await enroll(env, (await issue(env)).body.codes[0], { serial: "TOKENRESET01" });
+	assert.equal(first.status, 200, first.text);
+	const deviceId = first.body.deviceId;
+	const oldHash = await sha256Hex(first.body.token);
+	kvHooks.failKvPut = () => true;
+	const reset = await adminPost(env, "device-token", { deviceId, reset: true });
+	kvHooks.failKvPut = null;
+	const body = await reset.json();
+	assert.equal(reset.status, 200, JSON.stringify(body));
+	assert.match(body.deviceToken, /^[0-9a-f]{64}$/);
+	const newHash = await sha256Hex(body.deviceToken);
+	assert.notEqual(newHash, oldHash);
+	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(deviceId).token_hash, newHash);
+	const meta = sqlite.prepare("SELECT * FROM device_enroll_meta WHERE device_id = ?").get(deviceId);
+	assert.ok(meta.token_reset_at > 0 && meta.token_updated_at >= meta.enrolled_at);
+	assert.equal((await deviceReport(env, deviceId, first.body.token)).status, 401);
+	assert.equal((await deviceReport(env, deviceId, body.deviceToken)).status, 200);
+	// 没有 reset:true 时旧 token 保护仍生效
+	const again = await adminPost(env, "device-token", { deviceId });
+	assert.equal(again.status, 409);
+});
+
+test("KV 未绑定（纯 D1）：签发/报名/密码读取/设备 token 校验都不依赖 KV", async () => {
+	const { env, sqlite } = makeEnv();
+	const d1Only = { RENT_DB: env.RENT_DB, RENT_ADMIN_PASSWORD_KEY: TEST_KEY };
+	const issued = await issueEnrollCodes(d1Only, { limit: 1, ttlMinutes: 10, createdBy: "ops" });
+	assert.equal(issued.ok, true, JSON.stringify(issued));
+	const res = await enroll(d1Only, issued.codes[0], { serial: "PURED1ONLY1", model: "Mac mini" });
+	assert.equal(res.status, 200, res.text);
+	const deviceId = res.body.deviceId;
+	assert.equal(sqlite.prepare("SELECT token_hash FROM devices WHERE id = ?").get(deviceId).token_hash, await sha256Hex(res.body.token));
+	const authOk = await authenticateDeviceToken(d1Only, null, deviceId, res.body.token);
+	assert.equal(authOk.ok, true);
+	const authBad = await authenticateDeviceToken(d1Only, null, deviceId, "a".repeat(64));
+	assert.equal(authBad.ok, false);
+	assert.equal(authBad.status, 401);
+	const revealed = await revealDeviceAdminPassword(d1Only, { deviceId, actor: "ops" });
+	assert.equal(revealed.ok, true, JSON.stringify(revealed));
+	assert.equal(revealed.password, "123456");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device_admin_password_reveal'").get().n, 1);
+});
+
+test("设备 rotate/reset/delivery 鉴权同样 D1 优先：旧 KV token 被拒；D1 新 token 可通过并保留 KV 里的轮换待办", async () => {
+	const { env } = makeEnv();
+	const first = await enroll(env, (await issue(env)).body.codes[0], { serial: "ROTATEAUTH01" });
+	assert.equal(first.status, 200, first.text);
+	const deviceId = first.body.deviceId;
+	const newHash = await sha256Hex(first.body.token);
+	// 模拟 KV 镜像写失败：KV 里仍是旧 token + uuRotatePending；D1 已是新 token
+	const oldToken = "d".repeat(64);
+	const kvRec = JSON.parse(env.STATS.data.get("dev:" + deviceId));
+	kvRec.tokenHash = await sha256Hex(oldToken);
+	kvRec.orderId = "";
+	kvRec.uuRotatePending = { orderId: "f".repeat(16), reason: "refunded" };
+	env.STATS.data.set("dev:" + deviceId, JSON.stringify(kvRec));
+	const post = (endpoint, token, body = {}) => handleRentApi(new Request(ORIGIN + "/rent/api/device/" + endpoint, {
+		method: "POST",
+		headers: { authorization: "Bearer " + token, "content-type": "application/json" },
+		body: JSON.stringify({ deviceId, ...body }),
+	}), env);
+	for (const endpoint of ["report", "rotate", "reset", "delivery"]) {
+		const res = await post(endpoint, oldToken, endpoint === "delivery" ? { deliveryId: "a".repeat(16) } : {});
+		assert.equal(res.status, 401, endpoint + " 不得接受已被 D1 轮换掉的旧 KV token");
+	}
+	// D1 新 token：report 200；rotate 读到 KV 里的待办并确认成功，回写 KV 时用 D1 权威 tokenHash
+	assert.equal((await post("report", first.body.token)).status, 200);
+	const rotate = await post("rotate", first.body.token, { rotated: true });
+	const rotateBody = await rotate.json();
+	assert.equal(rotate.status, 200, JSON.stringify(rotateBody));
+	assert.equal(rotateBody.rotated, true);
+	assert.equal(rotateBody.duplicate, false);
+	const after = JSON.parse(env.STATS.data.get("dev:" + deviceId));
+	assert.equal(after.tokenHash, newHash, "rotate 回写 KV 时用 D1 权威 tokenHash，不写回旧 token");
+	assert.equal(after.uuRotatePending, undefined);
+	// reset/delivery 用 D1 新 token 能过鉴权（业务前置不满足 → 非 401；不写任何凭据）
+	assert.notEqual((await post("reset", first.body.token, { deliveryId: "a".repeat(16), passed: true })).status, 401);
+	assert.notEqual((await post("delivery", first.body.token, { deliveryId: "a".repeat(16), assistId: "12345678", code: "123456" })).status, 401);
 });
 
 test("D1 未绑定：报名 503，不返回 token、不写 KV 设备", async () => {
@@ -946,19 +1285,42 @@ test("旧 D1 未建新表时运行时安全建表：签发/报名/审计都能�
 	// 模拟只有旧 schema 的生产库：删掉新表 + audit（旧库可能也没执行过 audit 建表）
 	sqlite.exec("DROP TABLE enroll_codes");
 	sqlite.exec("DROP TABLE enroll_serials");
+	sqlite.exec("DROP TABLE device_enroll_meta");
+	sqlite.exec("DROP TABLE device_admin_credentials");
 	sqlite.exec("DROP TABLE audit");
-	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('enroll_codes','enroll_serials','audit')").get().n, 0);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('enroll_codes','enroll_serials','audit','device_enroll_meta','device_admin_credentials')").get().n, 0);
 
 	const issued = await issue(env);
 	assert.equal(issued.res.status, 200, JSON.stringify(issued.body));
 	const enrolled = await enroll(env, issued.body.codes[0], { serial: "OLDTABLES01" });
 	assert.equal(enrolled.status, 200, enrolled.text);
-	const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('enroll_codes','enroll_serials','audit') ORDER BY name").all().map((r) => r.name);
-	assert.deepEqual(tables, ["audit", "enroll_codes", "enroll_serials"]);
+	const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('enroll_codes','enroll_serials','audit','device_enroll_meta','device_admin_credentials') ORDER BY name").all().map((r) => r.name);
+	assert.deepEqual(tables, ["audit", "device_admin_credentials", "device_enroll_meta", "enroll_codes", "enroll_serials"]);
 	const got = await adminGet(env, "device-admin-password?deviceId=" + enrolled.body.deviceId);
 	assert.equal(got.status, 200);
 	assert.equal((await got.json()).password, "123456");
 	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'device_admin_password_reveal'").get().n, 1);
+});
+
+test("生产已存在 enroll_codes 等旧表、只缺报名 meta/密码信封新表：报名时运行时建表并成功（无需先跑迁移脚本）", async () => {
+	const { env, sqlite } = makeEnv();
+	// 模拟上线前已经签发、尚未核销的装机码（旧 D1 已有 enroll_codes/enroll_serials/audit），
+	// 但还没有本次新增的两张表；此时首个请求就是报名（本 isolate 之前没跑过建表）。
+	const code = "enr_" + "c".repeat(64);
+	const now = Date.now();
+	sqlite.prepare("INSERT INTO enroll_codes (hash, created_at, expires_at, used_at, created_by, device_id, serial_hash) VALUES (?, ?, ?, 0, 'admin', '', '')").run(await sha256Hex(code), now, now + 600000);
+	sqlite.exec("DROP TABLE device_enroll_meta");
+	sqlite.exec("DROP TABLE device_admin_credentials");
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('device_enroll_meta','device_admin_credentials')").get().n, 0);
+	const enrolled = await enroll(env, code, { serial: "ONLYNEWTABLES1" });
+	assert.equal(enrolled.status, 200, enrolled.text);
+	assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('device_enroll_meta','device_admin_credentials')").get().n, 2);
+	assert.ok(sqlite.prepare("SELECT 1 AS x FROM device_enroll_meta WHERE device_id = ?").get(enrolled.body.deviceId));
+	const cred = sqlite.prepare("SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?").get(enrolled.body.deviceId);
+	assert.ok(cred && !cred.envelope_json.includes("123456"));
+	const got = await adminGet(env, "device-admin-password?deviceId=" + enrolled.body.deviceId);
+	assert.equal(got.status, 200);
+	assert.equal((await got.json()).password, "123456");
 });
 
 test("入口路由：/rent/api/enroll 在白名单内经 Worker 生效；/rent/api/enroll-code 不是公开接口（404）", async () => {

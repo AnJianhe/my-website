@@ -14,7 +14,7 @@ import { listKv } from "../kv-list.js";
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordReset } from "./reset.js";
-import { claimAndInsertOrder, pendingRotateDeviceIds, releaseDevice } from "./d1-store.js";
+import { claimAndInsertOrder, pendingRotateDeviceIds, recordManualBinding, releaseDevice } from "./d1-store.js";
 import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
 import { notifyNewOrder, sendDeliveryCodeMail, sendOrderCodeMail } from "./notify.js";
@@ -28,6 +28,7 @@ import { handleRentConfig } from "./config-api.js";
 import { clearRustdeskCredentials, customerRustdeskCredential } from "./rustdesk.js";
 import { handleEnroll } from "./enroll.js";
 import { hasHeartbeatD1, recordDeviceAlertD1, recordMetricsD1 } from "./heartbeat-d1.js";
+import { authenticateDeviceToken, readDeviceAuthState, writeDeviceTokenD1 } from "./device-auth.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -302,12 +303,10 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		const deviceId = String(body?.deviceId || "").trim();
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
-		const raw = await kv.get(DEVICE_PREFIX + deviceId);
-		let rec;
-		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
-		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
-			return json({ ok: false, error: "设备认证失败" }, 401);
-		}
+		// D1 优先（报名后的 token 只写 D1 也生效）；D1 没有 token 或是迁移前镜像时自动兼容 KV。
+		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
+		const rec = auth.rec;
 		// 交付待办：每次心跳顺手查一次（单次 KV get），只回交付编号和订单号。
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
@@ -384,12 +383,9 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		const deviceId = String(body?.deviceId || "").trim();
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
-		const raw = await kv.get(DEVICE_PREFIX + deviceId);
-		let rec;
-		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
-		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
-			return json({ ok: false, error: "设备认证失败" }, 401);
-		}
+		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
+		const rec = auth.rec;
 		if (rec.orderId) return json({ ok: false, error: "设备已有当前租客，不能确认旧轮换" }, 409);
 		if (env.RENT_DB) {
 			try { const owner = await env.RENT_DB.prepare("SELECT order_id FROM devices WHERE id = ?1").bind(deviceId).first(); if (!owner || owner.order_id) return json({ ok: false, error: "设备归属不明或已被占用" }, 409); }
@@ -409,7 +405,14 @@ async function handle(request, env) {
 		}
 		const orderId = String(task.orderId || "");
 		// 设备记录只改待办与轮换时间，保留 tokenHash / assignments / metrics 等原有字段。
-		const next = { ...rec, uuRotatedAt: now };
+		// 以 KV 现有字段为底（保留 uuRotatePending 以外的所有历史字段），tokenHash/orderId 用已校验的
+		// D1 权威值覆盖，避免把 KV 里可能滞后的旧 token 再写回去。
+		const next = {
+			...(auth.kvRec && typeof auth.kvRec === "object" ? auth.kvRec : rec),
+			tokenHash: auth.tokenHash,
+			orderId: rec.orderId,
+			uuRotatedAt: now,
+		};
 		delete next.uuRotatePending;
 		await kv.put(DEVICE_PREFIX + deviceId, JSON.stringify(next));
 		// 订单可能已经被删除/清理：拿不到就忽略，不影响设备侧确认成功。
@@ -435,12 +438,8 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		const deviceId = String(body?.deviceId || "").trim();
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
-		const raw = await kv.get(DEVICE_PREFIX + deviceId);
-		let rec;
-		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
-		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
-			return json({ ok: false, error: "设备认证失败" }, 401);
-		}
+		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
 		const result = await recordReset(kv, deviceId, {
 			deliveryId: body?.deliveryId,
 			passed: body?.passed,
@@ -460,12 +459,8 @@ async function handle(request, env) {
 		const body = await readJson(request);
 		const deviceId = String(body?.deviceId || "").trim();
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
-		const raw = await kv.get(DEVICE_PREFIX + deviceId);
-		let rec;
-		try { rec = JSON.parse(raw); } catch { /* 无记录 */ }
-		if (!rec || typeof rec !== "object" || !rec.tokenHash || !equal(await hashToken(token), rec.tokenHash)) {
-			return json({ ok: false, error: "设备认证失败" }, 401);
-		}
+		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
 		const result = await completeDelivery(kv, deviceId, String(body?.deliveryId || "").trim(), {
 			provider: body?.provider,
 			assistId: body?.assistId,
@@ -976,10 +971,10 @@ async function handle(request, env) {
 		const device = url.searchParams.get("device") || "";
 		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
 		if (!/^[A-Za-z0-9_-]{6,64}$/.test(device) || !token) return json({ ok: false, error: "设备认证失败", notice: NOTICE }, 401);
-		const raw = await kv.get(DEVICE_PREFIX + device);
-		let record;
-		try { record = JSON.parse(raw); } catch { /* Legacy mappings have no token. */ }
-		if (!record || typeof record !== "object" || !equal(await hashToken(token), record.tokenHash)) return json({ ok: false, error: "设备认证失败", notice: NOTICE }, 401);
+		// token 校验 D1 优先（报名后只有 D1 token 也有效）；旧 KV 记录兼容。
+		const auth = await authenticateDeviceToken(env, kv, device, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error, notice: NOTICE }, auth.status || 401);
+		const record = auth.rec;
 		const order = await getOrder(kv, record.orderId);
 		if (!order || order.id !== record.orderId || order.deviceId !== device || order.deviceTokenHash !== record.tokenHash || !Number.isFinite(order.expiresAt) || order.expiresAt <= 0 || !Number.isFinite(order.deliveredAt)) {
 			return json({ ok: true, known: false, active: null, reason: "state_unavailable", notice: NOTICE });
@@ -1024,16 +1019,32 @@ async function handle(request, env) {
 			if (order.status !== "paid") return json({ ok: false, error: "订单尚未付款" }, 409);
 			if (!Number.isInteger(order.months) || order.months < 1 || order.months > 36) return json({ ok: false, error: "订单租期无效，请人工处理" }, 409);
 			if (order.deviceId || order.deviceTokenHash) return json({ ok: false, error: "订单已经绑定设备，不能重复绑定" }, 409);
-			const invRaw = await kv.get("rent:inventory:" + deviceId);
-			let inv; try { inv = invRaw && JSON.parse(invRaw); } catch { inv = null; }
+			const hasD1 = !!(env.RENT_DB && typeof env.RENT_DB.prepare === "function");
+			let inv = null;
+			if (hasD1) {
+				inv = await readDeviceInventoryRecord(env, kv, deviceId);
+			} else {
+				const invRaw = await kv.get("rent:inventory:" + deviceId);
+				try { inv = invRaw && JSON.parse(invRaw); } catch { inv = null; }
+			}
 			if (!inv || typeof inv !== "object" || inv.deploymentStatus !== "ready") return json({ ok: false, error: "设备待部署或状态未知，需先人工验收" }, 409);
 			if (await kv.get(DEVICE_PREFIX + deviceId)) return json({ ok: false, error: "设备已经绑定订单" }, 409);
+			if (hasD1) {
+				const existing = await readDeviceAuthState(env, kv, deviceId);
+				if (existing.ok && (existing.rec?.tokenHash || existing.rec?.orderId)) return json({ ok: false, error: "设备已经绑定订单" }, 409);
+			}
 			const expiresAt = addMonths(deliveredAt, order.months);
 			if (expiresAt === null) return json({ ok: false, error: "到期时间超出范围" }, 400);
 			const deviceToken = randomHex(32), tokenHash = await hashToken(deviceToken);
+			// D1 已有这台设备时先把新 token 写入 devices.token_hash + meta；D1 写失败不写 KV。
+			if (hasD1) {
+				try { await writeDeviceTokenD1(env, { deviceId, tokenHash, hadToken: false, now: Date.now() }); }
+				catch { return json({ ok: false, error: "D1 设备凭据写入失败，请稍后重试" }, 503); }
+			}
 			Object.assign(order, { deviceId, deviceTokenHash: tokenHash, deliveredAt, expiresAt });
 			await putOrder(kv, order);
 			await kv.put(DEVICE_PREFIX + deviceId, JSON.stringify({ orderId: id, tokenHash }));
+			if (hasD1) await recordManualBinding(env, { orderId: id, deviceId, deliveredAt, expiresAt }).catch(() => null);
 			return json({ ok: true, order: publicOrder(order), deviceToken, notice: NOTICE });
 		}
 		if (path === "/extend") {

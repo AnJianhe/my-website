@@ -476,7 +476,7 @@ test("D1 写失败时不回退写 KV（避免拆分脑），请求失败让代�
 	assert.equal(JSON.parse(kv.data.get("dev:" + DEVICE)).lastSeenAt, 1);
 });
 
-test("D1 路径鉴权语义不变：缺 token / 错 token / 无 KV 设备记录都拒绝，且不写任何存储", async (t) => {
+test("D1 鉴权：缺 token / 错 token 拒绝且不写存储；只有 D1 token_hash（KV 无设备记录）也能鉴权", async (t) => {
 	t.mock.method(console, "log", () => {});
 	const { env, kv, sqlite } = makeEnv({
 		kvSeed: deviceSeed(),
@@ -487,10 +487,13 @@ test("D1 路径鉴权语义不变：缺 token / 错 token / 无 KV 设备记录�
 	assert.equal(kv.putCalls.length, 0);
 	assert.equal(heartbeatRow(sqlite), null);
 
-	// 只有 D1 token_hash、KV 没有设备记录：仍按现有鉴权口径拒绝（不扩大信任面）。
+	// 报名迁移后 D1 是 token 权威：只有 D1 token_hash、KV 没有设备记录（镜像写失败）时仍应能鉴权。
+	// 这是 enroll.js 的 D1-only 报名路径；心跳本身仍然零 KV 写。
 	const noKv = makeEnv({ devices: [{ id: DEVICE, tokenHash: TOKEN_HASH }] });
-	assert.equal((await report(noKv.env, { metrics: { cpu: 1 } })).status, 401);
-	assert.equal(heartbeatRow(noKv.sqlite), null);
+	const okRes = await report(noKv.env, { metrics: { cpu: 1 } });
+	assert.equal(okRes.status, 200, await okRes.clone().text());
+	assert.ok(heartbeatRow(noKv.sqlite), "D1-only 设备心跳应正常写 D1");
+	assert.equal(noKv.kv.putCalls.length, 0, "心跳仍零 KV 写");
 });
 
 test("D1 去重与 KV 迁移前 ald: 标记兼容：旧窗口内不重复告警", async (t) => {

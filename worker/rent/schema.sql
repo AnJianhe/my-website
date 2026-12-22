@@ -170,6 +170,28 @@ CREATE TABLE IF NOT EXISTS enroll_serials (
 	updated_at INTEGER NOT NULL
 );
 
+-- 一键装机：报名专属元数据（device-auth.js）。设备 token / 占用 / 台账主字段在既有
+-- `devices` 表；这里只放 hardwareUuidHash、报名时间与 token 时间戳。
+-- token_updated_at 用于 D1/KV token 新旧判定：迁移后的写方都同时写 D1，旧 KV 记录
+-- 只有在它比这个时间新时才临时生效（滚动发布 / 迁移前轮换兼容）。
+CREATE TABLE IF NOT EXISTS device_enroll_meta (
+	device_id TEXT PRIMARY KEY,
+	hardware_uuid_hash TEXT NOT NULL DEFAULT '',
+	enrolled_at INTEGER NOT NULL DEFAULT 0,
+	token_updated_at INTEGER NOT NULL DEFAULT 0,
+	token_reset_at INTEGER NOT NULL DEFAULT 0,
+	token_issued_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- 一键装机：管理员初始密码的 AES-256-GCM 信封（JSON：v/alg/iv/ct/createdAt/updatedAt）。
+-- 不存明文、不存密钥；D1 有行时不再读 KV `sec:device-admin:<id>`（只读兼容旧记录）。
+CREATE TABLE IF NOT EXISTS device_admin_credentials (
+	device_id TEXT PRIMARY KEY,
+	envelope_json TEXT NOT NULL,
+	created_at INTEGER NOT NULL DEFAULT 0,
+	updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 -- 站点登录（auth.js）：KV 写入额度耗尽时的会话/限流兜底。
 -- 运行时 auth.js 也会幂等 CREATE TABLE IF NOT EXISTS，兼容尚未重新执行 schema.sql 的 D1。
 -- 会话只存 token 的 SHA-256，限流只存 IP 的 SHA-256，均不存明文。

@@ -9,15 +9,25 @@
  * - 同一 SN 的 deviceId 永久稳定：先查 D1 的 enroll_serials 绑定与 devices.serial，
  *   再查 KV 的 `sn:<sha256(serial)>`，都没有时才由 SN 派生 `sn-<sha256 前 32 hex>`。
  *   enroll_serials 上 serial_hash / device_id 唯一约束保证并发首装不会产生第二台设备。
- * - 设备 token 只在 D1 事务提交成功、且除 `dev:<id>` 外的配套 KV 记录都写成功之后，
- *   才写入现有设备鉴权所读的 KV `dev:<id>`；任何一步失败都不会返回新 token。
- *   若写 KV 失败，会尽力把 D1 的 token_hash / 部署状态恢复为报名前的值（fail closed）。
- * - 管理员初始密码只在报名成功后，用 Worker secret `RENT_ADMIN_PASSWORD_KEY`
- *   经 HKDF-SHA256 派生 AES-256-GCM key 认证加密后写入 `sec:device-admin:<deviceId>`；
+ * - D1 是报名结果的唯一权威（2026-12-23 迁移）：同一个 D1 batch 里原子完成
+ *   「SN 绑定 → 核销装机码 → devices upsert（token_hash/占用/台账）→ 报名 meta →
+ *   管理员密码信封」。token 在 batch 提交的那一刻就生效（设备鉴权 D1 优先），
+ *   不再以“KV `dev:<id>` 写成功”为前提。
+ * - KV（`dev:` / `rent:inventory:` / `sn:` / `enroll:` / `sec:device-admin:`）只是
+ *   **可选镜像**：D1 提交并回读校验成功后尽力写，失败/额度耗尽绝不影响报名结果；
+ *   线上通过 `ctx.waitUntil` 异步执行，测试/无 ctx 环境 awaited 但逐个吞错。
+ * - 管理员初始密码用 Worker secret `RENT_ADMIN_PASSWORD_KEY` 经 HKDF-SHA256 派生
+ *   AES-256-GCM key 认证加密；信封写在 D1 `device_admin_credentials`（KV 仅镜像）。
  *   没有合格 secret 时报名与读取都 fail closed（503），绝不写明文。
- * - KV 与 D1 之间没有跨存储事务：极端网络错误下仍可能留下“码已核销、设备未拿到
- *   新 token”或短暂的 KV/D1 字段不一致；此时不会返回可用 token，恢复手段见文档。
+ * - 旧数据兼容：D1 没有 token 或仍是迁移前镜像（meta.token_updated_at=0）时，鉴权与
+ *   报名预检会回退读 KV `dev:`/`sn:`；D1 未绑定（本地/预览）仍全走原 KV 逻辑。
+ * - 旧设备迁移缺口：`serial` 留空、id 又不是 SN 派生值的旧设备无法凭 SN 推断是不是
+ *   同一台（禁止按 hostname 自动合并）。在未用管理员接口 `enroll-serial-bind` 显式登记
+ *   SN→设备号 之前，只要还有这类**占用中**的旧设备，新设备报名会 fail closed 409；
+ *   登记后该 SN 会解析到旧设备并走活跃订单拒绝。详见文档。
  */
+
+import { DEVICE_AUTH_SCHEMA_STATEMENTS, readDeviceAdminEnvelope } from "./device-auth.js";
 
 const ENROLL_PREFIX = "enroll:";
 const SN_PREFIX = "sn:";
@@ -183,6 +193,7 @@ const SCHEMA_STATEMENTS = [
 	)`,
 	`CREATE INDEX IF NOT EXISTS idx_enroll_codes_expires ON enroll_codes(expires_at)`,
 	`CREATE INDEX IF NOT EXISTS idx_audit_action_at ON audit(action, at)`,
+	...DEVICE_AUTH_SCHEMA_STATEMENTS,
 ];
 
 const schemaReady = new WeakSet();
@@ -218,6 +229,7 @@ async function d1Run(db, sql, ...params) {
 }
 
 async function kvGetRaw(kv, key) {
+	if (!kv || typeof kv.get !== "function") return null;
 	const value = await kv.get(key);
 	return value === undefined ? null : value;
 }
@@ -236,6 +248,24 @@ async function kvGetJson(kv, key, { strict = false } = {}) {
 		if (strict) throw error;
 		return null;
 	}
+}
+
+/**
+ * 执行可选 KV 镜像：线上有 ctx.waitUntil 时异步跑（不等 KV，也不让它影响响应）；
+ * 测试/无 ctx 环境 awaited，方便断言镜像结果；任务内部已经吞掉所有异常。
+ */
+async function scheduleMirror(env, task) {
+	const running = Promise.resolve().then(task).catch(() => {});
+	const ctx = env && env.ctx;
+	if (ctx && typeof ctx.waitUntil === "function") {
+		try {
+			ctx.waitUntil(running);
+			return;
+		} catch {
+			/* 落到 awaited 兜底 */
+		}
+	}
+	await running;
 }
 
 /* ---------------- 管理员初始密码：认证加密 ---------------- */
@@ -330,7 +360,8 @@ function codeMirrorRecord(codeHash, createdAt, expiresAt, createdBy) {
 
 /**
  * 签发一批高熵一次性装机码。明文只出现在返回值的 codes 里一次；
- * D1 enroll_codes 是核销权威，KV 只保存哈希镜像。D1 未绑定 / 写失败一律 503。
+ * D1 enroll_codes 是核销权威，KV 只保存哈希镜像（可选、best-effort）。D1 未绑定 /
+ * D1 写失败一律 503；KV 未绑定或写失败（额度耗尽）**不**影响签发结果。
  *
  * 返回 { ok:true, codes:[...], code?:..., count, limit, ttlMinutes, expiresAt }
  * 或 { ok:false, status, error }。
@@ -338,9 +369,9 @@ function codeMirrorRecord(codeHash, createdAt, expiresAt, createdBy) {
 export async function issueEnrollCodes(env, { limit, ttlMinutes, createdBy } = {}) {
 	const check = issueValidation({ limit, ttlMinutes });
 	if (!check.ok) return { ok: false, status: 400, error: check.error };
-	const kv = (env && env.STATS) || (env && env.KV);
+	const kv = (env && env.STATS) || (env && env.KV) || null;
+	const mirrorCapable = !!(kv && typeof kv.put === "function");
 	if (!hasDb(env)) return { ok: false, status: 503, error: "服务端未绑定 D1，无法签发一次性装机码" };
-	if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") return { ok: false, status: 503, error: "服务端未配置存储" };
 	const db = env.RENT_DB;
 	try {
 		await ensureEnrollSchema(db);
@@ -351,9 +382,9 @@ export async function issueEnrollCodes(env, { limit, ttlMinutes, createdBy } = {
 	const expiresAt = now + check.ttlMinutes * 60 * 1000;
 	const actor = cleanActor(createdBy);
 	const created = [];
+	const mirrors = [];
 	const cleanup = async () => {
 		for (const item of created) {
-			try { await kv.delete(ENROLL_PREFIX + item.hash); } catch { /* best effort */ }
 			try { await d1Run(db, "DELETE FROM enroll_codes WHERE hash = ?1 AND used_at = 0", item.hash); } catch { /* best effort */ }
 		}
 	};
@@ -377,15 +408,7 @@ export async function issueEnrollCodes(env, { limit, ttlMinutes, createdBy } = {
 					if (isUniqueConstraint(error)) continue;
 					throw error;
 				}
-				try {
-					await kv.put(ENROLL_PREFIX + hash, JSON.stringify(codeMirrorRecord(hash, now, expiresAt, actor)), {
-						expirationTtl: mirrorTtlSeconds(expiresAt, now),
-					});
-				} catch (error) {
-					// KV 镜像没写成：这条码不返回，同时清掉 D1 行，避免留下不可见但已占位的码。
-					try { await d1Run(db, "DELETE FROM enroll_codes WHERE hash = ?1 AND used_at = 0", hash); } catch { /* best effort */ }
-					throw error;
-				}
+				mirrors.push({ hash, record: codeMirrorRecord(hash, now, expiresAt, actor) });
 				saved = { code, hash };
 			}
 			if (!saved) throw new Error("code_generation_failed");
@@ -401,6 +424,18 @@ export async function issueEnrollCodes(env, { limit, ttlMinutes, createdBy } = {
 			expiresAt,
 		};
 		if (codes.length === 1) result.code = codes[0];
+		if (mirrorCapable) {
+			// KV 镜像在 D1 已签发成功之后才跑；写失败（例如 KV 额度耗尽）不影响返回的装机码。
+			await scheduleMirror(env, async () => {
+				for (const mirror of mirrors) {
+					try {
+						await kv.put(ENROLL_PREFIX + mirror.hash, JSON.stringify(mirror.record), {
+							expirationTtl: mirrorTtlSeconds(mirror.record.expiresAt, now),
+						});
+					} catch { /* best-effort mirror */ }
+				}
+			});
+		}
 		return result;
 	} catch {
 		await cleanup();
@@ -412,11 +447,11 @@ export async function issueEnrollCodes(env, { limit, ttlMinutes, createdBy } = {
 
 /**
  * 受保护管理员 GET 接口的实现：只在显式请求时解密并返回初始密码。
+ * 信封以 D1 `device_admin_credentials` 为准（旧 KV `sec:device-admin:` 只在 D1 无行时兼容读取）；
  * 审计写入成功之前绝不返回明文；审计里不记录密码或密文。
  */
 export async function revealDeviceAdminPassword(env, { deviceId, actor } = {}) {
-	const kv = (env && env.STATS) || (env && env.KV);
-	if (!kv || typeof kv.get !== "function") return { ok: false, status: 503, error: "服务端未配置存储" };
+	const kv = (env && env.STATS) || (env && env.KV) || null;
 	if (!adminPasswordKeyConfigured(env)) return { ok: false, status: 503, error: "服务端未配置管理员密码加密密钥" };
 	if (!hasDb(env)) return { ok: false, status: 503, error: "服务端未绑定 D1，无法记录敏感读取审计" };
 	if (!deviceIdOk(deviceId)) return { ok: false, status: 400, error: "设备号格式不对" };
@@ -426,12 +461,9 @@ export async function revealDeviceAdminPassword(env, { deviceId, actor } = {}) {
 	} catch {
 		return { ok: false, status: 503, error: "审计表初始化失败，已拒绝读取" };
 	}
-	let envelope;
-	try {
-		envelope = await kvGetJson(kv, ADMIN_SEC_PREFIX + deviceId, { strict: true });
-	} catch {
-		return { ok: false, status: 503, error: "管理员密码记录损坏，已拒绝读取" };
-	}
+	const envelopeRead = await readDeviceAdminEnvelope(env, kv, deviceId);
+	if (!envelopeRead.ok) return envelopeRead;
+	const envelope = envelopeRead.envelope;
 	if (!envelope) return { ok: false, status: 404, error: "没有该设备的管理员初始密码记录" };
 	let password;
 	try {
@@ -490,9 +522,11 @@ function codeValidity(row, now) {
 
 /**
  * 解析并校验“这个 SN 这台设备”的当前状态。只读，不写任何存储。
- * 返回 { ok:true, deviceId, hadToken, hadPreviousRow, previousRow, nextMeta..., }
+ * 返回 { ok:true, deviceId, binding, targetRow, devRec, invRec, hadToken, previousMeta, ... }
  * 或 { ok:false, status, error }。
  */
+const LEGACY_UNMAPPED_MESSAGE = "存在尚未登记 SN 的占用中旧设备，无法确认本次报名是否与它同一台；请管理员先用 enroll-serial-bind 为旧设备登记 SN 绑定（或解除占用）后再报名";
+
 async function resolveDevice(kv, db, { serial, serialHash }) {
 	const derivedId = await deriveDeviceId(serial);
 	const binding = await d1First(db, "SELECT serial_hash, serial, device_id FROM enroll_serials WHERE serial_hash = ?1", serialHash);
@@ -500,7 +534,7 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 	if (mapping.invalid) return { ok: false, status: 409, error: "SN 映射记录损坏，请联系管理员核对后再试" };
 	const serialRows = await d1All(
 		db,
-		"SELECT id, serial, order_id, token_hash, deployment_status, label, model, updated_at FROM devices WHERE serial <> ''",
+		"SELECT id, serial, order_id, token_hash, deployment_status, label, model, note, cost, acquired_at, expected_available_at, updated_at FROM devices WHERE serial <> ''",
 	);
 	const sameSerial = serialRows.filter((row) => typeof row?.serial === "string" && normalizeSerial(row.serial) === serial);
 	const serialConflict = { ok: false, status: 409, error: "该 SN 在 D1 已存在其他设备记录，为避免重复设备已拒绝报名，请联系管理员处理" };
@@ -528,7 +562,7 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 	if (!targetRow) {
 		targetRow = await d1First(
 			db,
-			"SELECT id, serial, order_id, token_hash, deployment_status, label, model, updated_at FROM devices WHERE id = ?1",
+			"SELECT id, serial, order_id, token_hash, deployment_status, label, model, note, cost, acquired_at, expected_available_at, updated_at FROM devices WHERE id = ?1",
 			deviceId,
 		);
 	}
@@ -537,6 +571,22 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 		if (targetRow.serial && normalizeSerial(targetRow.serial) !== serial) {
 			return { ok: false, status: 409, error: "目标设备号已属于其他 SN，请联系管理员核对" };
 		}
+	}
+	// 旧设备迁移缺口：早期手工建的设备 serial 留空、id 又不是 sn- 派生值，无法凭 SN 判断
+	// 是不是同一台（禁止按 hostname 自动合并）。此时若还要新建一台设备，而 D1 里存在
+	// 这类“占用中且未显式登记 SN 绑定”的旧设备，就 fail closed：不消费码、不轮换、
+	// 不产生第二台设备。管理员用 enroll-serial-bind 显式登记后，该 SN 会解析到旧设备，
+	// 由活跃订单检查拒绝；其他新机器也才能继续报名。
+	if (!targetRow && !binding && !mapping.id) {
+		const legacyActive = await d1First(
+			db,
+			`SELECT d.id FROM devices d
+			 WHERE COALESCE(d.serial, '') = ''
+			   AND (d.order_id <> '' OR EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id = d.id AND da.released_at IS NULL))
+			   AND NOT EXISTS (SELECT 1 FROM enroll_serials es WHERE es.device_id = d.id)
+			 LIMIT 1`,
+		);
+		if (legacyActive) return { ok: false, status: 409, error: LEGACY_UNMAPPED_MESSAGE };
 	}
 
 	let devRec = null;
@@ -566,6 +616,19 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 	const activeAssignment = await d1First(db, "SELECT order_id FROM device_assignments WHERE device_id = ?1 AND released_at IS NULL LIMIT 1", deviceId);
 	if (activeAssignment && activeAssignment.order_id) return { ok: false, status: 409, error: ACTIVE_ORDER_MESSAGE };
 
+	let previousMeta = null;
+	if (targetRow) {
+		try {
+			previousMeta = await d1First(
+				db,
+				"SELECT hardware_uuid_hash, enrolled_at, token_updated_at, token_reset_at, token_issued_at FROM device_enroll_meta WHERE device_id = ?1",
+				deviceId,
+			);
+		} catch {
+			previousMeta = null;
+		}
+	}
+
 	return {
 		ok: true,
 		deviceId,
@@ -573,6 +636,8 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 		targetRow: targetRow || null,
 		devRec,
 		invRec,
+		previousMeta: previousMeta || null,
+		isNewDevice: !targetRow,
 		hadToken: Boolean(
 			(devRec && typeof devRec.tokenHash === "string" && devRec.tokenHash) ||
 			(targetRow && typeof targetRow.token_hash === "string" && targetRow.token_hash),
@@ -580,36 +645,17 @@ async function resolveDevice(kv, db, { serial, serialHash }) {
 	};
 }
 
-/** D1 事务已提交但后续 KV 失败时，尽量把设备行恢复为报名前状态（token 不生效）。 */
-async function rollbackD1Device(db, { deviceId, newTokenHash, previousRow }) {
-	try {
-		if (previousRow) {
-			await d1Run(
-				db,
-				`UPDATE devices
-				 SET token_hash = ?1, deployment_status = ?2, serial = ?3, label = ?4, model = ?5, updated_at = ?6
-				 WHERE id = ?7 AND token_hash = ?8 AND order_id = ''`,
-				String(previousRow.token_hash || ""),
-				String(previousRow.deployment_status || "pending_deployment"),
-				String(previousRow.serial || ""),
-				String(previousRow.label || ""),
-				String(previousRow.model || ""),
-				Number(previousRow.updated_at) || 0,
-				deviceId,
-				newTokenHash,
-			);
-		} else {
-			// 本次新建的 D1 设备行：新 token 从未写入 KV，删除它不会让任何 token 生效。
-			await d1Run(db, "DELETE FROM devices WHERE id = ?1 AND token_hash = ?2 AND order_id = ''", deviceId, newTokenHash);
-		}
-	} catch { /* 补偿失败：旧 token 仍在 KV 生效，下一次台账同步会以 KV 为准修复 D1 */ }
-}
-
+/**
+ * 本事务插入了 SN 绑定但装机码没核销成功（并发/占用/过期等）时，清掉这次插入的绑定。
+ * 条件：没有其他已核销的装机码引用这个 SN（若别的请求已用我们的绑定成功，就不能删）。
+ */
 async function removeStraySerialBinding(db, { serialHash, deviceId }) {
 	try {
 		await d1Run(
 			db,
-			"DELETE FROM enroll_serials WHERE serial_hash = ?1 AND device_id = ?2 AND NOT EXISTS (SELECT 1 FROM devices WHERE id = ?2)",
+			`DELETE FROM enroll_serials
+			 WHERE serial_hash = ?1 AND device_id = ?2
+			   AND NOT EXISTS (SELECT 1 FROM enroll_codes WHERE serial_hash = ?1 AND used_at > 0)`,
 			serialHash,
 			deviceId,
 		);
@@ -649,9 +695,9 @@ export async function handleEnroll(request, env) {
 	if (request.method !== "POST") {
 		return reply({ ok: false, error: "只支持 POST" }, 405, { allow: "POST" });
 	}
-	const kv = env && (env.KV || env.STATS);
+	// KV 只是可选镜像/旧记录兼容：D1 已提交并校验成功后，KV 未绑定或写失败都不影响报名结果。
+	const kv = (env && (env.KV || env.STATS)) || null;
 	if (!hasDb(env)) return fail("服务端未绑定 D1，装机报名暂不可用", 503);
-	if (!kv || typeof kv.get !== "function" || typeof kv.put !== "function") return fail("服务端未配置存储", 503);
 	if (!adminPasswordKeyConfigured(env)) return fail("服务端未配置管理员初始密码加密密钥，装机报名暂不可用", 503);
 
 	const codeHeader = normalizeEnrollCodeHeader(request.headers.get("x-enroll-code"));
@@ -690,12 +736,15 @@ export async function handleEnroll(request, env) {
 	}
 	const codeCheck = codeValidity(codeRow, now);
 	if (!codeCheck.ok) return fail(codeCheck.error, codeCheck.status);
-	// KV 镜像只做额外防御：D1 说未用但 KV 已标记用/过期时也拒绝，避免镜像状态被无视。
-	let kvCode;
-	try {
-		kvCode = await kvGetJson(kv, ENROLL_PREFIX + codeHash);
-	} catch {
-		return fail("装机服务暂不可用，请稍后重试", 503);
+	// KV 镜像只做额外防御：D1 说未用但 KV 已标记用/过期时也拒绝；KV 读失败/未绑定不阻断
+	// D1 权威路径（D1 的 used_at/expires_at 已经校验过）。
+	let kvCode = null;
+	if (kv && typeof kv.get === "function") {
+		try {
+			kvCode = await kvGetJson(kv, ENROLL_PREFIX + codeHash);
+		} catch {
+			kvCode = null;
+		}
 	}
 	if (kvCode) {
 		if (Number(kvCode.usedAt) > 0) return fail(CODE_USED_MESSAGE, 409);
@@ -712,7 +761,7 @@ export async function handleEnroll(request, env) {
 			return fail("装机服务暂不可用，请稍后重试", 503);
 		}
 		if (!resolved.ok) return fail(resolved.error, resolved.status);
-		const { deviceId, binding, targetRow, devRec, invRec } = resolved;
+		const { deviceId, binding, targetRow, devRec, invRec, previousMeta } = resolved;
 		const previousRow = targetRow;
 		// 乐观并发护栏：同一设备的 token_hash 必须仍是我们预检时看到的值。
 		// 同 SN 两个不同装机码并发报名时，只有一个能轮换成功；另一个的码不被消费，可重试。
@@ -722,6 +771,24 @@ export async function handleEnroll(request, env) {
 		const tokenHash = await sha256Hex(token);
 		const finalModel = model || (invRec && typeof invRec.model === "string" ? invRec.model : "") || (devRec && typeof devRec.model === "string" ? devRec.model : "") || (previousRow && typeof previousRow.model === "string" ? previousRow.model : "");
 		const finalLabel = label || (invRec && typeof invRec.label === "string" ? invRec.label : "") || (devRec && typeof devRec.label === "string" ? devRec.label : "") || (previousRow && typeof previousRow.label === "string" ? previousRow.label : "");
+		const finalHardwareUuidHash = hardwareUuidHash || (previousMeta && previousMeta.hardware_uuid_hash) || (devRec && devRec.hardwareUuidHash) || "";
+		const tokenResetAt = resolved.hadToken ? now : Number(previousMeta?.token_reset_at) || 0;
+		const tokenIssuedAt = resolved.hadToken ? Number(previousMeta?.token_issued_at) || 0 : now;
+		// 台账旧字段（备注/成本/购入日期/预计可用）随 KV 旧台账带进 D1 devices，避免首次落 D1 时丢字段。
+		const numOrNull = (value) => (value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? null : Number(value));
+		const inv = invRec && typeof invRec === "object" ? invRec : {};
+		const carryNote = typeof inv.note === "string" ? inv.note : previousRow && typeof previousRow.note === "string" ? previousRow.note : "";
+		const carryCost = inv.cost !== undefined ? numOrNull(inv.cost) : previousRow ? numOrNull(previousRow.cost) : null;
+		const carryAcquiredAt = inv.acquiredAt !== undefined ? numOrNull(inv.acquiredAt) : previousRow ? numOrNull(previousRow.acquired_at) : null;
+		const carryExpected = inv.expectedAvailableAt !== undefined ? numOrNull(inv.expectedAvailableAt) : previousRow ? numOrNull(previousRow.expected_available_at) : null;
+		// 管理员初始密码信封在 batch 之前加密，并放进同一个 D1 事务：码核销、设备 token、meta、
+		// 密码信封要么一起提交，要么一起回滚（不会出现码用了但密码/凭据只写了一半）。
+		let envelope;
+		try {
+			envelope = await encryptAdminPassword(env, deviceId, INITIAL_ADMIN_PASSWORD, now);
+		} catch {
+			return fail("管理员初始密码加密失败，装机报名暂不可用", 503);
+		}
 
 		const statements = [];
 		if (!binding) {
@@ -770,7 +837,7 @@ export async function handleEnroll(request, env) {
 					id, token_hash, order_id, claimed_at, label, model, serial, note, cost, acquired_at,
 					deployment_status, expected_available_at, updated_at
 				)
-				SELECT ?1, ?2, '', 0, ?3, ?4, ?5, '', NULL, NULL, 'pending_deployment', NULL, ?6
+				SELECT ?1, ?2, '', 0, ?3, ?4, ?5, ?10, ?11, ?12, 'pending_deployment', ?13, ?6
 				WHERE EXISTS (SELECT 1 FROM enroll_codes ec WHERE ec.hash = ?7 AND ec.used_at = ?6 AND ec.device_id = ?1)
 				  AND EXISTS (SELECT 1 FROM enroll_serials es WHERE es.serial_hash = ?8 AND es.device_id = ?1)
 				ON CONFLICT(id) DO UPDATE SET
@@ -778,7 +845,11 @@ export async function handleEnroll(request, env) {
 					label = CASE WHEN excluded.label <> '' THEN excluded.label ELSE devices.label END,
 					model = CASE WHEN excluded.model <> '' THEN excluded.model ELSE devices.model END,
 					serial = excluded.serial,
+					note = CASE WHEN excluded.note <> '' THEN excluded.note ELSE devices.note END,
+					cost = COALESCE(excluded.cost, devices.cost),
+					acquired_at = COALESCE(excluded.acquired_at, devices.acquired_at),
 					deployment_status = 'pending_deployment',
+					expected_available_at = COALESCE(excluded.expected_available_at, devices.expected_available_at),
 					updated_at = excluded.updated_at
 				WHERE devices.order_id = ''
 				  AND NOT EXISTS (SELECT 1 FROM device_assignments da WHERE da.device_id = devices.id AND da.released_at IS NULL)
@@ -793,6 +864,58 @@ export async function handleEnroll(request, env) {
 				codeHash,
 				serialHash,
 				expectedTokenHash,
+				carryNote,
+				carryCost,
+				carryAcquiredAt,
+				carryExpected,
+			),
+		);
+		const metaIndex = statements.length;
+		// 报名 meta：与设备 token 同一事务；只有本事务核销的码 + 已写入的新 token_hash 才落。
+		statements.push(
+			statement(
+				db,
+				`INSERT INTO device_enroll_meta (device_id, hardware_uuid_hash, enrolled_at, token_updated_at, token_reset_at, token_issued_at)
+				 SELECT ?1, ?2, ?3, ?3, ?4, ?5
+				 WHERE EXISTS (SELECT 1 FROM enroll_codes ec WHERE ec.hash = ?6 AND ec.used_at = ?3 AND ec.device_id = ?1)
+				   AND EXISTS (SELECT 1 FROM devices d WHERE d.id = ?1 AND d.token_hash = ?7)
+				 ON CONFLICT(device_id) DO UPDATE SET
+				   hardware_uuid_hash = excluded.hardware_uuid_hash,
+				   enrolled_at = excluded.enrolled_at,
+				   token_updated_at = excluded.token_updated_at,
+				   token_reset_at = excluded.token_reset_at,
+				   token_issued_at = excluded.token_issued_at
+				 WHERE EXISTS (SELECT 1 FROM enroll_codes ec WHERE ec.hash = ?6 AND ec.used_at = ?3 AND ec.device_id = device_enroll_meta.device_id)
+				   AND EXISTS (SELECT 1 FROM devices d WHERE d.id = device_enroll_meta.device_id AND d.token_hash = ?7)`,
+				deviceId,
+				finalHardwareUuidHash,
+				now,
+				tokenResetAt,
+				tokenIssuedAt,
+				codeHash,
+				tokenHash,
+			),
+		);
+		const credIndex = statements.length;
+		// 管理员初始密码密文信封：AEAD 密文（无明文/无密钥），随报名同一事务写入；
+		// 之后受保护 GET 先审计再解密，D1 有行时不再看 KV 旧信封。
+		statements.push(
+			statement(
+				db,
+				`INSERT INTO device_admin_credentials (device_id, envelope_json, created_at, updated_at)
+				 SELECT ?1, ?2, ?3, ?3
+				 WHERE EXISTS (SELECT 1 FROM enroll_codes ec WHERE ec.hash = ?4 AND ec.used_at = ?3 AND ec.device_id = ?1)
+				   AND EXISTS (SELECT 1 FROM devices d WHERE d.id = ?1 AND d.token_hash = ?5)
+				 ON CONFLICT(device_id) DO UPDATE SET
+				   envelope_json = excluded.envelope_json,
+				   updated_at = excluded.updated_at
+				 WHERE EXISTS (SELECT 1 FROM enroll_codes ec WHERE ec.hash = ?4 AND ec.used_at = ?3 AND ec.device_id = device_admin_credentials.device_id)
+				   AND EXISTS (SELECT 1 FROM devices d WHERE d.id = device_admin_credentials.device_id AND d.token_hash = ?5)`,
+				deviceId,
+				JSON.stringify(envelope),
+				now,
+				codeHash,
+				tokenHash,
 			),
 		);
 
@@ -806,25 +929,34 @@ export async function handleEnroll(request, env) {
 		}
 		const claimChanges = Number(results?.[claimIndex]?.meta?.changes) || 0;
 		const deviceChanges = Number(results?.[deviceIndex]?.meta?.changes) || 0;
+		const metaChanges = Number(results?.[metaIndex]?.meta?.changes) || 0;
+		const credChanges = Number(results?.[credIndex]?.meta?.changes) || 0;
 		if (claimChanges !== 1) {
 			if (!binding) await removeStraySerialBinding(db, { serialHash, deviceId });
 			return explainFailedClaim(kv, db, { codeHash, serial, deviceId, now });
 		}
-		if (deviceChanges !== 1) {
-			// 装机码已经核销但设备行没有按预期更新：不写 KV、不返回 token。
-			return fail("设备凭据轮换未完成，请联系管理员核对后再试", 503);
+		if (deviceChanges !== 1 || metaChanges !== 1 || credChanges !== 1) {
+			// 正常情况下四个条件更新在同一个事务里同时成立；这里只做防御，绝不返回 token。
+			return fail("设备凭据或管理员密码记录未完整提交，请联系管理员核对后再试", 503);
 		}
-		// 提交后回读确认：D1 里必须同时是“本码已用给本设备”且“本设备 token_hash 已是新值、无占用”。
+		// 提交后回读确认：D1 里必须同时是“本码已用给本设备”且“本设备 token_hash 已是新值、
+		// 无占用”，并且 meta 与管理员密码信封都在。全部是 D1 内的一致性检查，与 KV 无关。
 		try {
 			const verifiedCode = await d1First(db, "SELECT used_at, device_id FROM enroll_codes WHERE hash = ?1", codeHash);
 			const verifiedDevice = await d1First(db, "SELECT token_hash, order_id FROM devices WHERE id = ?1", deviceId);
+			const verifiedMeta = await d1First(db, "SELECT token_updated_at FROM device_enroll_meta WHERE device_id = ?1", deviceId);
+			const verifiedCred = await d1First(db, "SELECT envelope_json FROM device_admin_credentials WHERE device_id = ?1", deviceId);
 			if (
 				!verifiedCode ||
 				Number(verifiedCode.used_at) !== now ||
 				verifiedCode.device_id !== deviceId ||
 				!verifiedDevice ||
 				verifiedDevice.token_hash !== tokenHash ||
-				String(verifiedDevice.order_id || "") !== ""
+				String(verifiedDevice.order_id || "") !== "" ||
+				!verifiedMeta ||
+				Number(verifiedMeta.token_updated_at) !== now ||
+				!verifiedCred ||
+				verifiedCred.envelope_json !== JSON.stringify(envelope)
 			) {
 				return fail("设备凭据提交校验失败，请联系管理员核对后再试", 503);
 			}
@@ -832,7 +964,7 @@ export async function handleEnroll(request, env) {
 			return fail("装机服务暂不可用，请稍后重试", 503);
 		}
 
-		// —— KV 配套记录（均先于 dev:<id> 写入；任何失败都不能让新 token 生效）——
+		// —— D1 已经提交并校验成功；以下 KV 全是可选镜像，任何失败都不影响结果 ——
 		const nextDev = {
 			...(devRec && typeof devRec === "object" ? devRec : {}),
 			tokenHash,
@@ -844,8 +976,8 @@ export async function handleEnroll(request, env) {
 			enrolledAt: now,
 			tokenUpdatedAt: now,
 		};
-		if (hardwareUuidHash) nextDev.hardwareUuidHash = hardwareUuidHash;
-		if (devRec && devRec.tokenHash) nextDev.tokenResetAt = now;
+		if (finalHardwareUuidHash) nextDev.hardwareUuidHash = finalHardwareUuidHash;
+		if (resolved.hadToken) nextDev.tokenResetAt = now;
 		else nextDev.tokenIssuedAt = now;
 
 		const nextInventory = {
@@ -858,7 +990,7 @@ export async function handleEnroll(request, env) {
 			enrolledAt: now,
 			updatedAt: now,
 		};
-		if (hardwareUuidHash) nextInventory.hardwareUuidHash = hardwareUuidHash;
+		if (finalHardwareUuidHash) nextInventory.hardwareUuidHash = finalHardwareUuidHash;
 
 		const nextCodeMirror = {
 			...(kvCode && typeof kvCode === "object" ? kvCode : codeMirrorRecord(codeHash, now, Number(codeRow.expires_at) || now + 30 * 60 * 1000, "")),
@@ -871,48 +1003,35 @@ export async function handleEnroll(request, env) {
 		if (!nextCodeMirror.expiresAt) nextCodeMirror.expiresAt = Number(codeRow.expires_at) || now + 30 * 60 * 1000;
 		if (typeof nextCodeMirror.createdBy !== "string") nextCodeMirror.createdBy = "";
 
-		let envelope;
-		try {
-			envelope = await encryptAdminPassword(env, deviceId, INITIAL_ADMIN_PASSWORD, now);
-		} catch {
-			return fail("管理员初始密码加密失败，装机报名暂不可用", 503);
-		}
-
-		try {
-			// 1) 加密的管理员初始密码（只进专用受限 key，永不进 dev:/inventory/响应/日志）
-			await kv.put(ADMIN_SEC_PREFIX + deviceId, JSON.stringify(envelope));
-			// 2) 装机码 KV 镜像标记已用（权威仍是 D1）
-			await kv.put(ENROLL_PREFIX + codeHash, JSON.stringify(nextCodeMirror), {
-				expirationTtl: mirrorTtlSeconds(nextCodeMirror.expiresAt, now),
-			});
-			// 3) SN → deviceId 映射镜像
-			await kv.put(SN_PREFIX + serialHash, deviceId);
-			// 4) 设备台账（pending_deployment；重装后需管理员重新验收）
-			await kv.put(INVENTORY_PREFIX + deviceId, JSON.stringify(nextInventory));
-			// 5) 最后写设备鉴权记录：现有 /device/* 与 /lease 都读这里，这一步成功才算 token 真正生效。
-			try {
-				await kv.put(DEVICE_PREFIX + deviceId, JSON.stringify(nextDev));
-			} catch {
-				// 写失败可能是“其实写成功、响应丢了”：回读确认；确认已生效才允许返回 token。
-				let landed = null;
-				try {
-					landed = await kvGetJson(kv, DEVICE_PREFIX + deviceId);
-				} catch { landed = null; }
-				if (!landed || landed.tokenHash !== tokenHash) {
-					await rollbackD1Device(db, { deviceId, newTokenHash: tokenHash, previousRow });
-					return fail("设备凭据保存未完成，请稍后重试", 503);
+		// KV 镜像按旧顺序写（sec → enroll → sn → inventory → dev 最后），每个独立吞错；
+		// 线上用 ctx.waitUntil 异步跑，不阻塞响应，也不会因 KV 429/配额失败而改变报名结果。
+		if (kv && typeof kv.put === "function") {
+			await scheduleMirror(env, async () => {
+				const writes = [
+					// 1) 加密的管理员初始密码（只进专用受限 key，永不进 dev:/inventory/响应/日志）
+					[ADMIN_SEC_PREFIX + deviceId, JSON.stringify(envelope), null],
+					// 2) 装机码 KV 镜像标记已用（权威仍是 D1）
+					[ENROLL_PREFIX + codeHash, JSON.stringify(nextCodeMirror), { expirationTtl: mirrorTtlSeconds(nextCodeMirror.expiresAt, now) }],
+					// 3) SN → deviceId 映射镜像
+					[SN_PREFIX + serialHash, deviceId, null],
+					// 4) 设备台账（pending_deployment；重装后需管理员重新验收）
+					[INVENTORY_PREFIX + deviceId, JSON.stringify(nextInventory), null],
+					// 5) 设备鉴权镜像：D1 已是权威；这个键只给未迁移的旧读取方/备份用
+					[DEVICE_PREFIX + deviceId, JSON.stringify(nextDev), null],
+				];
+				for (const [key, value, options] of writes) {
+					try {
+						if (options) await kv.put(key, value, options);
+						else await kv.put(key, value);
+					} catch { /* best-effort mirror */ }
 				}
-			}
-		} catch {
-			await rollbackD1Device(db, { deviceId, newTokenHash: tokenHash, previousRow });
-			return fail("设备凭据保存未完成，请稍后重试", 503);
+				// 设备索引只是加速表；写失败不影响已经生效的报名结果，下次同步会补。
+				try {
+					const { rememberDevice } = await import("./dev-index.js");
+					await rememberDevice(kv, deviceId);
+				} catch { /* non-critical */ }
+			});
 		}
-
-		// 设备索引只是加速表；写失败不影响已经生效的报名结果，下次同步会补。
-		try {
-			const { rememberDevice } = await import("./dev-index.js");
-			await rememberDevice(kv, deviceId);
-		} catch { /* non-critical */ }
 
 		return reply({
 			ok: true,
@@ -923,4 +1042,77 @@ export async function handleEnroll(request, env) {
 		});
 	}
 	return fail("同 SN 报名发生并发冲突，请用新的装机码重试", 409);
+}
+
+/**
+ * 管理员显式登记「旧设备号 ↔ SN」的永久绑定（D1 enroll_serials），用于迁移：
+ * 早期手工建的设备（例如 id=mac601、serial 为空、id 不是 sn- 派生值）无法凭 SN 推断，
+ * 禁止按 hostname 自动合并。管理员核实物理机器后调用本函数，之后：
+ *   · 报名该 SN 会解析到旧设备号 → 若旧设备有活跃占用，走「活跃订单拒绝」409；
+ *   · 旧设备空闲时报名会轮换它的 token（与正常重装一致），不会产生第二台设备；
+ *   · 未登记的占用中旧设备会让新设备报名 fail closed 409（resolveDevice 的护栏）。
+ * 只写 D1（enroll_serials + audit）；不写 devices、不写 KV、不改占用/凭据/订单。
+ * 安全：只允许 admin；设备必须已存在于 D1；已有的不同 SN 绑定/同 SN 其他设备行一律 409。
+ */
+export async function bindLegacyDeviceSerial(env, { deviceId, serial, actor } = {}) {
+	if (!hasDb(env)) return { ok: false, status: 503, error: "服务端未绑定 D1，无法登记 SN 绑定" };
+	if (!deviceIdOk(deviceId)) return { ok: false, status: 400, error: "设备号格式不对" };
+	const normalized = normalizeSerial(serial);
+	if (!normalized) return { ok: false, status: 400, error: "serial 必须是 6–32 位字母数字（大小写、空格和连字符会被规范化）" };
+	const db = env.RENT_DB;
+	try {
+		await ensureEnrollSchema(db);
+	} catch {
+		return { ok: false, status: 503, error: "装机码表初始化失败，请稍后重试" };
+	}
+	const now = Date.now();
+	try {
+		const row = await d1First(db, "SELECT id, serial, order_id FROM devices WHERE id = ?1", deviceId);
+		if (!row) return { ok: false, status: 404, error: "D1 设备台账里没有这台设备，不能登记 SN 绑定" };
+		if (typeof row.serial === "string" && row.serial.trim() && normalizeSerial(row.serial) !== normalized) {
+			return { ok: false, status: 409, error: "设备台账里已有不同的 SN，请先人工核对，不能覆盖绑定" };
+		}
+		const serialHash = await sha256Hex(normalized);
+		const bySerial = await d1First(db, "SELECT serial_hash, serial, device_id FROM enroll_serials WHERE serial_hash = ?1", serialHash);
+		const byDevice = await d1First(db, "SELECT serial_hash, serial, device_id FROM enroll_serials WHERE device_id = ?1", deviceId);
+		if (bySerial && bySerial.device_id !== deviceId) {
+			return { ok: false, status: 409, error: "该 SN 已绑定到另一台设备，请先人工核对" };
+		}
+		if (byDevice && byDevice.serial_hash !== serialHash) {
+			return { ok: false, status: 409, error: "这台设备已绑定到另一个 SN，请先人工核对" };
+		}
+		const sameSerialRows = (await d1All(db, "SELECT id, serial FROM devices WHERE serial <> ''")).filter(
+			(item) => item.id !== deviceId && typeof item.serial === "string" && normalizeSerial(item.serial) === normalized,
+		);
+		if (sameSerialRows.length) return { ok: false, status: 409, error: "台账里已有其他设备登记了这个 SN，请先人工核对" };
+		const hasActiveOrder = Boolean(typeof row.order_id === "string" && row.order_id);
+		if (bySerial || byDevice) {
+			return { ok: true, deviceId, duplicate: true, hasActiveOrder };
+		}
+		try {
+			await db.batch([
+				db
+					.prepare("INSERT INTO enroll_serials (serial_hash, serial, device_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)")
+					.bind(serialHash, normalized, deviceId, now),
+				db
+					.prepare("INSERT INTO audit (at, actor, action, order_id, device_id, detail_json) VALUES (?1, ?2, 'device_enroll_serial_bind', '', ?3, ?4)")
+					.bind(now, cleanActor(actor), deviceId, JSON.stringify({ via: "enroll-serial-bind" })),
+			]);
+		} catch (error) {
+			if (isUniqueConstraint(error)) {
+				let raced = null;
+				try {
+					raced = await d1First(db, "SELECT serial_hash, device_id FROM enroll_serials WHERE serial_hash = ?1 OR device_id = ?2", serialHash, deviceId);
+				} catch { raced = null; }
+				if (raced && raced.device_id === deviceId && raced.serial_hash === serialHash) {
+					return { ok: true, deviceId, duplicate: true, hasActiveOrder };
+				}
+				return { ok: false, status: 409, error: "SN 绑定发生并发冲突，请刷新后重试" };
+			}
+			throw error;
+		}
+		return { ok: true, deviceId, duplicate: false, hasActiveOrder };
+	} catch {
+		return { ok: false, status: 503, error: "SN 绑定登记未完成，请稍后重试" };
+	}
 }
