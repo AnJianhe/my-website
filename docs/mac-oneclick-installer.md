@@ -132,7 +132,7 @@ sudo /usr/sbin/sysadminctl -resetPasswordFor "$USER" -newPassword -
 
 `-newPassword -` 由系统直接向终端提示输入，操作者按需求输入 `123456` 并确认；密码不会出现在脚本 argv、shell history 或日志中（脚本也关闭自身 history）。`sysadminctl` 的退出码只说明命令是否成功返回；**安装器不验证密码值是否为 `123456`**，所以即使调用成功仍记为 `manual_required`，需操作者自行用新密码验证 sudo/登录。不要在不属于你的机器上运行 `--new-machine`。若想完全手工设置，保持默认模式即可。
 
-## 自动化测试（Windows/Linux 都可跑，离线、无真实装机码、不写生产）
+## 自动化测试（离线、无真实装机码、不写生产）
 
 ```powershell
 # 本机（从仓库根）：
@@ -153,9 +153,11 @@ python -m py_compile scripts/rent-agent/oneclick-zip.py
 - 全流程：helper 校验/安装命令参数、自检 pipe `Done!`、RustDesk DMG 哈希/挂载/复制/IPC、UU 缺失 `manual_required`、TCC `manual_required`、管理员密码默认 `manual_required`、LaunchAgent 渲染 label/path；
 - 构建：`CATHE 一键装机.app` 结构、Info.plist、主入口可执行、内嵌文件哈希、`BUILD-INFO.txt`、`SHA256SUMS`、zip 与 `.sha256`；非 macOS 明确 unsigned。
 
+**2026-12-22 真机构建/测试记录（Mac601）**：macOS 27.3 / arm64 / `/bin/bash` 3.2.57；从分支 `feat/mac-oneclick-installer-20261222` 拉取构建，`node --test` 17/17 通过（本次使用 Node 24；仅 mock 测试，未执行真实报名/安装）。`build-oneclick-app.sh` 产出 `CATHE-OneClick-arm64-0.1.0.zip`，`BUILD-INFO` 记录 `signing=ad-hoc (codesign --sign -; no Developer ID, not notarized)`；解压后 `codesign --verify --strict` 输出 `valid on disk` / `satisfies its Designated Requirement`（`flags=0x2(adhoc)`，TeamIdentifier 未设置）。**安装器端到端安装流程仍未在真机执行**。
+
 ## 残余风险 / 尚未验证
 
-1. **未在真实 Mac 执行**：测试都是 mock；真实 `sudo/install/hdiutil/ditto/open/launchctl/plutil/codesign`、bash 3.2、RustDesk 启动/助手 `Done!`、LaunchAgent 加载均待真机验收。真机第一步建议先只构建并检查 `signing`，再在有备份/可重装的环境跑安装器；不要拿生产租用机首次试。
+1. **未在真实 Mac 执行完整安装流程**：真机构建、ad-hoc 签名/验签和 17 项 mock 测试（含 bash 3.2）已通过；但真实 `sudo/install/hdiutil/ditto/open/launchctl/plutil`、RustDesk 启动/助手 `Done!`、LaunchAgent 加载、报名与 env 写入均待真机端到端验收。真机第一步建议先检查 `signing`，再在有备份/可重装的环境跑安装器；不要拿生产租用机首次试。
 2. **bash 入口 .app 不是原生 Mach-O**：Finder 启动后依赖 `open -a Terminal` 弹出交互终端；不同 macOS 版本 LaunchServices/Terminal 行为需真机确认。若未弹出，按上文手动在 Terminal 运行内嵌脚本。没有被 Apple notarize，Gatekeeper 可能拦截。
 3. **ad-hoc 签名只在本机 macOS 构建时尝试**；Windows 生成的 zip 是 unsigned。即使 ad-hoc 成功，也不等于 Developer ID 公证、不能保证跨机无警告。
 4. **安装器不验证设备上线/库存 ready**：设计草稿的「等待成功后确认库存 ready」未实现；需管理员按现有后台流程验收/同步。报名后设备为 `pending_deployment`。
