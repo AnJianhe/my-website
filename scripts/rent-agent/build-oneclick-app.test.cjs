@@ -60,7 +60,7 @@ function parseSums(text) {
 test('构建：Windows/Linux 结构产物 + 明确 unsigned + 版本/hash/许可元数据', { skip }, (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cathe-oneclick-build-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const outZip = path.join(dir, 'CATHE-OneClick-arm64-0.1.0.zip');
+  const outZip = path.join(dir, 'CATHE-OneClick-arm64-0.1.1.zip');
   const r = runBuild(['--output', outZip]);
   const out = r.stdout + r.stderr;
   assert.equal(r.status, 0, out);
@@ -68,9 +68,9 @@ test('构建：Windows/Linux 结构产物 + 明确 unsigned + 版本/hash/许可
   const zipHash = crypto.createHash('sha256').update(fs.readFileSync(outZip)).digest('hex');
   const sumPath = outZip + '.sha256';
   assert.equal(fs.existsSync(sumPath), true);
-  assert.equal(fs.readFileSync(sumPath, 'utf8').trim(), `${zipHash}  CATHE-OneClick-arm64-0.1.0.zip`);
+  assert.equal(fs.readFileSync(sumPath, 'utf8').trim(), `${zipHash}  CATHE-OneClick-arm64-0.1.1.zip`);
   assert.ok(out.includes(zipHash), '构建输出应打印 zip SHA-256');
-  assert.ok(out.includes('app version : 0.1.0'));
+  assert.ok(out.includes('app version : 0.1.1'));
 
   const entries = inspectZip(outZip);
   const byName = new Map(entries.map((e) => [e.name, e]));
@@ -112,7 +112,7 @@ test('构建：Windows/Linux 结构产物 + 明确 unsigned + 版本/hash/许可
   assert.match(info, /<key>CFBundleExecutable<\/key>\s*<string>cathe-oneclick<\/string>/);
   assert.match(info, /<key>CFBundleIdentifier<\/key>\s*<string>cn\.mycathe\.cathe-oneclick<\/string>/);
   assert.match(info, /<key>CFBundleDisplayName<\/key>\s*<string>CATHE 一键装机<\/string>/);
-  assert.match(info, /<string>0\.1\.0<\/string>/);
+  assert.match(info, /<string>0\.1\.1<\/string>/);
   const wrapper = byName.get(`${APP_NAME}/Contents/MacOS/cathe-oneclick`).text;
   assert.match(wrapper, /open -a Terminal/);
   assert.match(wrapper, /exec \/bin\/bash "\$RES\/provision-cathe\.sh"/);
@@ -124,7 +124,7 @@ test('构建：Windows/Linux 结构产物 + 明确 unsigned + 版本/hash/许可
   assert.equal(byName.get(res + 'rustdesk-password-helper').sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(AGENT_DIR, 'vendor/rustdesk-password-helper'))).digest('hex'));
   assert.equal(byName.get(res + 'jq-macos-arm64').sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(AGENT_DIR, 'vendor/jq-macos-arm64'))).digest('hex'));
   assert.match(byName.get(res + 'rent-agent.sh').sha256, /^[0-9a-f]{64}$/);
-  assert.equal(byName.get(res + 'VERSION').text.trim(), '0.1.0');
+  assert.equal(byName.get(res + 'VERSION').text.trim(), '0.1.1');
 
   // 内部哈希清单：逐个核对资源（不包含自身）。
   const innerSums = parseSums(byName.get(res + 'SHA256SUMS').text);
@@ -148,8 +148,8 @@ test('构建：Windows/Linux 结构产物 + 明确 unsigned + 版本/hash/许可
 
   const infoText = byName.get('BUILD-INFO.txt').text;
   for (const expect of [
-    'version=0.1.0',
-    'build=20261222',
+    'version=0.1.1',
+    'build=20261223',
     'rent_agent_version=5.4',
     'reset_version=reset-2026-12-22-containers',
     'rustdesk_version=1.5.5',

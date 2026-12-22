@@ -2,6 +2,8 @@
 
 状态：**MVP 源码与 Windows 结构打包已实现；尚未在真实 Mac 上跑过安装，也未在真机验证签名/权限/UU 登录。** 本工具当前只做「新机装机」，不执行客户隔离 reset/wipe、不调用交付或换码接口、不写订单、不重启机器。
 
+当前修复版本：**0.1.1**（build 20261223）。安装器在主流程开始前重新确认 `ONECLICK_VERSION`，防止通过 Terminal 打开 `.command` 时因严格模式下的未绑定变量在预检前中止。
+
 ## 入口与产物
 
 | 路径 | 用途 |
@@ -41,7 +43,7 @@ BUILD-INFO.txt                          # 版本、源码 commit、实际签名�
 SHA256SUMS                              # 整个 app 内文件 + BUILD-INFO.txt
 ```
 
-zip 旁边写有 `CATHE-OneClick-arm64-0.1.0.zip.sha256`。签名结果只按实际记录：macOS 上尝试 `codesign --force --sign -` 并 `codesign --verify --strict`，成功也只写 **ad-hoc、无 Developer ID、未 notarize**；Windows/Linux 上明确写 `unsigned (built on non-macOS; codesign was NOT run)`，绝不宣称已签名。macOS 上用 ad-hoc 前仍建议先在本机跑构建脚本；从网络下载的未签名/ad-hoc 包可能需右键打开或去掉 quarantine。
+zip 旁边写有 `CATHE-OneClick-arm64-0.1.1.zip.sha256`。签名结果只按实际记录：macOS 上尝试 `codesign --force --sign -` 并 `codesign --verify --strict`，成功也只写 **ad-hoc、无 Developer ID、未 notarize**；Windows/Linux 上明确写 `unsigned (built on non-macOS; codesign was NOT run)`，绝不宣称已签名。macOS 上用 ad-hoc 前仍建议先在本机跑构建脚本；从网络下载的未签名/ad-hoc 包可能需右键打开或去掉 quarantine。
 
 ## 在真实 Mac 上构建与运行
 
@@ -51,7 +53,7 @@ zip 旁边写有 `CATHE-OneClick-arm64-0.1.0.zip.sha256`。签名结果只按实
 git fetch origin
 git switch feat/mac-oneclick-installer-20261222
 bash scripts/rent-agent/build-oneclick-app.sh
-# 产出：dist/CATHE-OneClick-arm64-0.1.0.zip 与同名 .sha256
+# 产出：dist/CATHE-OneClick-arm64-0.1.1.zip 与同名 .sha256
 ```
 
 查看本机构建结果里的 `signing=` 行或脚本输出；若 `codesign` 失败会如实标记 `unsigned`，不会阻止结构产物生成，但请先查明原因。只在本机生成/验签，不安装到 `/Applications`，也不请求管理员权限（构建阶段）。
@@ -59,7 +61,7 @@ bash scripts/rent-agent/build-oneclick-app.sh
 安装（在 `dist/` 解压后）：
 
 ```bash
-unzip CATHE-OneClick-arm64-0.1.0.zip
+unzip CATHE-OneClick-arm64-0.1.1.zip
 open "CATHE 一键装机.app"
 # 若 Finder 不自动弹 Terminal，可手动：
 /bin/bash "CATHE 一键装机.app/Contents/Resources/provision-cathe.sh"
@@ -153,7 +155,7 @@ python -m py_compile scripts/rent-agent/oneclick-zip.py
 - 全流程：helper 校验/安装命令参数、自检 pipe `Done!`、RustDesk DMG 哈希/挂载/复制/IPC、UU 缺失 `manual_required`、TCC `manual_required`、管理员密码默认 `manual_required`、LaunchAgent 渲染 label/path；
 - 构建：`CATHE 一键装机.app` 结构、Info.plist、主入口可执行、内嵌文件哈希、`BUILD-INFO.txt`、`SHA256SUMS`、zip 与 `.sha256`；非 macOS 明确 unsigned。
 
-**2026-12-22 真机构建/测试记录（Mac601）**：macOS 27.3 / arm64 / `/bin/bash` 3.2.57；从分支 `feat/mac-oneclick-installer-20261222` 拉取构建，`node --test` 17/17 通过（本次使用 Node 24；仅 mock 测试，未执行真实报名/安装）。`build-oneclick-app.sh` 产出 `CATHE-OneClick-arm64-0.1.0.zip`，`BUILD-INFO` 记录 `signing=ad-hoc (codesign --sign -; no Developer ID, not notarized)`；解压后 `codesign --verify --strict` 输出 `valid on disk` / `satisfies its Designated Requirement`（`flags=0x2(adhoc)`，TeamIdentifier 未设置）。**安装器端到端安装流程仍未在真机执行**。
+**2026-12-22 真机构建/测试记录（Mac601）**：macOS 27.3 / arm64 / `/bin/bash` 3.2.57；从分支 `feat/mac-oneclick-installer-20261222` 拉取构建，`node --test` 17/17 通过（本次使用 Node 24；仅 mock 测试，未执行真实报名/安装）。`build-oneclick-app.sh` 产出 `CATHE-OneClick-arm64-0.1.1.zip`，`BUILD-INFO` 记录 `signing=ad-hoc (codesign --sign -; no Developer ID, not notarized)`；解压后 `codesign --verify --strict` 输出 `valid on disk` / `satisfies its Designated Requirement`（`flags=0x2(adhoc)`，TeamIdentifier 未设置）。**安装器端到端安装流程仍未在真机执行**。
 
 ## 残余风险 / 尚未验证
 

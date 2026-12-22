@@ -6,13 +6,13 @@
 #   · 非 macOS 上生成的 app 主入口是 bash 脚本；到 Mac 后建议重新在本机运行本脚本以做 ad-hoc 签名。
 #   · 不执行安装，不访问生产接口，不需要任何真实装机码/token。
 #
-# 用法：bash build-oneclick-app.sh [--output /path/to/CATHE-OneClick-arm64-0.1.0.zip]
+# 用法：bash build-oneclick-app.sh [--output /path/to/CATHE-OneClick-arm64-0.1.1.zip]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-VERSION="0.1.0"
-BUILD_ID="20261222"
+VERSION="0.1.1"
+BUILD_ID="20261223"
 APP_NAME="CATHE 一键装机.app"
 EXE_NAME="cathe-oneclick"
 OUTPUT="$REPO_ROOT/dist/CATHE-OneClick-arm64-$VERSION.zip"

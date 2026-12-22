@@ -21,7 +21,7 @@ set -uo pipefail
 set +o history 2>/dev/null || true
 HISTFILE=/dev/null
 
-ONECLICK_VERSION="0.1.0"
+ONECLICK_VERSION="0.1.1"
 API_BASE="https://mycathe.cn"
 AGENT_BASE="https://mycathe.cn/rent/agent"
 RUSTDESK_VERSION="1.5.5"
@@ -69,7 +69,7 @@ MANUAL_COUNT=0
 
 usage() {
 	cat <<'EOF'
-CATHE 一键装机（macOS arm64，MVP 0.1.0）
+CATHE 一键装机（macOS arm64，MVP 0.1.1）
 
 用法：
   bash provision-cathe.sh [--yes] [--offline] [--new-machine]
@@ -978,6 +978,9 @@ handle_admin_password() {
 }
 
 # ---------- 主流程 ----------
+# Terminal-launched copies have reached this line without the top-level value;
+# re-assert it here so strict mode cannot stop the installer before preflight.
+ONECLICK_VERSION="${ONECLICK_VERSION:-0.1.1}"
 section "CATHE 一键装机 $ONECLICK_VERSION（macOS arm64）"
 say "仅执行报名、agent/RustDesk/helper/LaunchAgent 安装；不执行 reset/wipe、不触发交付/换码、不重启机器。"
 say "提示：请把一次性装机码当作密码；输入时不回显、不写 shell 历史。"
