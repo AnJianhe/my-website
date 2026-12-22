@@ -5,6 +5,8 @@
   "scripts": {
 		"dev:worker": "wrangler dev --ip 0.0.0.0 --port 8787",
 		"test": "node --test \"worker/**/*.test.mjs\" \"worker/**/*.test.js\"",
+		"ai": "node scripts/ai-ops.mjs",
+		"ai:test": "node --test scripts/ai-ops.test.mjs",
     "dev": "astro dev",
     "start": "astro dev",
     "check": "astro check",
