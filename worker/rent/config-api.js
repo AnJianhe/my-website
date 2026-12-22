@@ -13,6 +13,7 @@
  */
 
 import { mergeDeviceHeartbeat, readDeviceHeartbeat } from "./heartbeat-d1.js";
+import { readDeviceAuthState } from "./device-auth.js";
 
 const SESSION_TTL_DEFAULT = 900;
 const SESSION_TTL_MIN = 60;
@@ -226,9 +227,11 @@ async function login(request, env, kv, config, now) {
 		return reply({ ok: false, error: "配置密码不正确" }, 401);
 	}
 	if (!DEVICE_ID_RE.test(deviceId)) return reply({ ok: false, error: "设备号格式不对" }, 400);
-	let device = null;
-	try { device = JSON.parse((await kv.get("dev:" + deviceId)) || "null"); } catch { device = null; }
-	if (!device || typeof device !== "object" || typeof device.tokenHash !== "string" || !device.tokenHash) {
+	// 设备是否已注册/token 是否下发：D1 优先（报名后的设备即使 KV 镜像缺失也算已注册），旧 KV 记录兼容。
+	let deviceState = null;
+	try { deviceState = await readDeviceAuthState(env, kv, deviceId); } catch { deviceState = null; }
+	if (deviceState && !deviceState.ok && deviceState.status === 503) return reply({ ok: false, error: "设备配置暂不可读" }, 503);
+	if (!deviceState || !deviceState.ok || !deviceState.rec || !deviceState.rec.tokenHash) {
 		return reply({ ok: false, error: "设备未注册" }, 403);
 	}
 	// 成功登录后清掉失败桶。会话只在客户端内存，不写 cookie/localStorage。
@@ -287,12 +290,14 @@ async function getOverview(request, env, kv, config, now) {
 	if (!DEVICE_ID_RE.test(deviceId)) return reply({ ok: false, error: "设备号格式不对" }, 400);
 	const auth = await requireSession(request, env, kv, deviceId, now);
 	if (auth.error) return auth.error;
-	let rec;
 	let stored;
 	try {
-		rec = JSON.parse((await kv.get("dev:" + deviceId)) || "null");
 		stored = readSettings(JSON.parse((await kv.get(CONFIG_PREFIX + deviceId)) || "null"));
 	} catch { return reply({ ok: false, error: "设备配置暂不可读" }, 503); }
+	let deviceState;
+	try { deviceState = await readDeviceAuthState(env, kv, deviceId); } catch { return reply({ ok: false, error: "设备配置暂不可读" }, 503); }
+	if (!deviceState.ok) return reply({ ok: false, error: deviceState.status === 503 ? "设备配置暂不可读" : "设备未注册" }, deviceState.status === 503 ? 503 : 404);
+	let rec = deviceState.rec;
 	if (!rec || typeof rec !== "object") return reply({ ok: false, error: "设备未注册" }, 404);
 	// 心跳字段以 D1 为准；只有 D1 没有这台设备的心跳行时才沿用 KV 旧字段。
 	const heartbeat = await readDeviceHeartbeat(env, deviceId);

@@ -7,7 +7,7 @@ import { MACHINE } from "./pricing.js";
 import { sendCustomerMail, sendCustomerStatus, sendDeliveryCodeMail } from "./notify.js";
 import { failDelivery, startDelivery } from "./delivery.js";
 import { loadDevices, rememberDevice } from "./dev-index.js";
-import { assignDeviceToOrder, forgetOrder, markOrderPaid, markOrderRefunded, pendingRotateDeviceIds, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry } from "./d1-store.js";
+import { assignDeviceToOrder, forgetOrder, markOrderPaid, markOrderRefunded, pendingRotateDeviceIds, recordManualBinding, releaseDevice, syncDeviceLedger, updateOrderExpiry, upsertDevice } from "./d1-store.js";
 import { auditDrift } from "./drift.js";
 import { preflight } from "./preflight.js";
 import { releaseExpiredRentals } from "./expiry-d1.js";
@@ -17,8 +17,18 @@ import { dispatchAlert } from "./alert.js";
 import { DAY_MS, lateConfirmCompensation } from "./late-confirm.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { applyRustdeskId, clearRustdeskCredentials, rotateRustdeskPassword, rustdeskConfigured, rustdeskVisibleToCustomer } from "./rustdesk.js";
-import { issueEnrollCodes, revealDeviceAdminPassword } from "./enroll.js";
+import { bindLegacyDeviceSerial, issueEnrollCodes, revealDeviceAdminPassword } from "./enroll.js";
 import { hasHeartbeatD1, listDeviceAlertsD1, mergeDeviceHeartbeat, readAllDeviceHeartbeats } from "./heartbeat-d1.js";
+import {
+	deviceInventoryFromD1Row,
+	deviceMappingFromD1Row,
+	hasDeviceAuthD1,
+	readAllD1DeviceEntries,
+	readD1DeviceEntry,
+	readDeviceAuthState,
+	readDeviceInventoryRecord,
+	writeDeviceTokenD1,
+} from "./device-auth.js";
 
 const NOTICE = "KV 最终一致，数据和提醒可能延迟或冲突；请人工核对并串行操作，禁止自动锁机或清空数据。";
 const FUNNEL_STEPS = ["view", "price", "cta", "form", "submit"];
@@ -267,7 +277,10 @@ async function completePreboundAssignment(env, kv, order) {
 	const deviceId = order.deviceId;
 	const months = Number(order.months);
 	if (!Number.isInteger(months) || months < 1 || months > 36) return { ok: false, reason: ASSIGN_REASONS.bad_expiry };
-	const device = await read(kv, "dev:" + deviceId);
+	// D1 优先（报名后 token 可能只在 D1）；旧 KV 记录 / 未绑定 D1 时自动回退。
+	const deviceState = await readDeviceAuthState(env, kv, deviceId);
+	if (!deviceState.ok && deviceState.status === 503) return { ok: false, reason: "设备记录读取失败" };
+	const device = deviceState.ok ? deviceState.rec : null;
 	if (!device || typeof device !== "object" || !device.tokenHash) return { ok: false, reason: ASSIGN_REASONS.device_without_token };
 	if (device.uuRotatePending) return { ok: false, reason: "设备轮换待完成，不能交付" };
 	// 这台机器在 KV 里可能已经属于别的订单（人工 bind 只写 KV、D1 不知情时就会出现）。
@@ -345,7 +358,12 @@ async function autoAssignAfterPayment(env, kv, order) {
 		return { ok: false, reason: ASSIGN_REASONS[picked?.reason] || picked?.reason || "分配失败" };
 	}
 	const deviceId = picked.deviceId;
-	const device = await read(kv, "dev:" + deviceId);
+	const deviceState = await readDeviceAuthState(env, kv, deviceId);
+	if (!deviceState.ok && deviceState.status === 503) {
+		await releaseDevice(env, order.id).catch(() => null);
+		return { ok: false, reason: "设备记录读取失败" };
+	}
+	const device = deviceState.ok ? deviceState.rec : null;
 	if (!device || typeof device !== "object" || !device.tokenHash) {
 		await releaseDevice(env, order.id).catch(() => null);
 		return { ok: false, reason: ASSIGN_REASONS.device_without_token };
@@ -464,8 +482,21 @@ export async function handleRentAdmin(request, env) {
 			return json({ ok: true, queue: queue.map((item, index) => ({ orderId: item.orderId, position: index + 1, createdAt: item.createdAt })), notice: NOTICE });
 		}
 		if (request.method === "GET" && path === "devices") {
-			const inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.inventory");
-			const mappings = await list(kv, "dev:", "http.rent.admin.devices.mappings");
+			// D1 是迁移后设备台账/占用/token 的权威：先读 D1 devices 行（含报名 meta）。
+			// 已报名设备（有 device_enroll_meta）以 D1 字段为准；旧台账设备保留 KV 优先、D1 补缺。
+			let d1Entries = null;
+			if (hasDeviceAuthD1(env)) {
+				try { d1Entries = await readAllD1DeviceEntries(env); } catch { d1Entries = null; }
+			}
+			let inventory = [];
+			let mappings = [];
+			try {
+				inventory = await list(kv, "rent:inventory:", "http.rent.admin.devices.inventory");
+				mappings = await list(kv, "dev:", "http.rent.admin.devices.mappings");
+			} catch (error) {
+				// KV list 失败（例如列表额度用尽）时，只要 D1 可读，仍返回 D1 里的设备。
+				if (d1Entries === null) throw error;
+			}
 			// 心跳字段（lastSeenAt/metrics/risk/agentVersion）以 D1 为准；读不到就退回 KV 旧字段。
 			const heartbeats = hasHeartbeatD1(env) ? await readAllDeviceHeartbeats(env) : null;
 			const byId = new Map(inventory.map((r) => [r.key.slice(15), { inventory: r.value }]));
@@ -475,6 +506,21 @@ export async function handleRentAdmin(request, env) {
 				if (id === "index") continue;
 				const entry = byId.get(id) || {};
 				entry.mapping = r.value;
+				byId.set(id, entry);
+			}
+			for (const { row, meta } of d1Entries || []) {
+				const id = row.id;
+				if (!deviceOk(id)) continue;
+				const entry = byId.get(id) || {};
+				const d1Inventory = deviceInventoryFromD1Row(row, meta);
+				if (entry.inventory === undefined) entry.inventory = d1Inventory;
+				else entry.inventory = meta ? { ...entry.inventory, ...d1Inventory } : { ...d1Inventory, ...entry.inventory };
+				if (entry.mapping === undefined) {
+					entry.mapping = deviceMappingFromD1Row(row, meta);
+				} else if (meta) {
+					// 迁移过的设备：归属/token 时间戳等以 D1 为准；KV 的 uuRotatePending/assignments/旧心跳字段保留。
+					entry.mapping = { ...entry.mapping, ...deviceMappingFromD1Row(row, meta) };
+				}
 				byId.set(id, entry);
 			}
 			const now = Date.now();
@@ -656,6 +702,23 @@ export async function handleRentAdmin(request, env) {
 				notice: "装机码只在本次响应显示一次，服务端仅保存哈希；请通过安全渠道交给装机器，过期/已用/重放都会失败。",
 			});
 		}
+		// 一键装机：旧设备 SN ↔ 设备号 显式绑定（仅 admin；只写 D1 enroll_serials + 审计）。
+		// 用于 serial 留空、id 非 sn- 派生值的旧设备迁移：管理员核实物理机器后登记一次，
+		// 之后该 SN 的报名会解析到旧设备（活跃订单会被拒绝），不再新建第二台。
+		if (path === "enroll-serial-bind") {
+			if (me.role !== "admin") return fail("只有 admin 能登记旧设备 SN 绑定", 403);
+			const bound = await bindLegacyDeviceSerial(env, {
+				deviceId: body.deviceId,
+				serial: body.serial,
+				actor: me.name || me.email || "admin",
+			});
+			if (!bound.ok) return fail(bound.error, bound.status || 500);
+			const { ok: _ok, ...payload } = bound;
+			return json({
+				...payload,
+				notice: "已登记 SN→设备号显式绑定（仅 D1，不改设备/订单/凭据）。之后该 SN 报名会解析到这台旧设备并受活跃订单保护；其他新设备报名不再被未登记旧设备挡住。",
+			});
+		}
 		// RustDesk 远程入口配置（管理员 / rent_admin 已在上方鉴权，POST + JSON + 同源校验）。
 		//   save   { id, rustdeskId }       保存 ID；没有验证码时自动生成，已有验证码则保留
 		//   rotate { id }                   显式重新生成验证码（旧码从此不再返回）
@@ -753,9 +816,12 @@ export async function handleRentAdmin(request, env) {
 			if (target.status !== "paid") return fail("订单还没确认到账", 409);
 			if (isTerminalOrder(target)) return fail("订单已经终结，不能绑定设备", 409);
 			if (target.deviceId) return fail("这单已经绑定过设备了", 409);
-			const inventory = await read(kv, "rent:inventory:" + deviceId);
+			// 台账/设备记录 D1 优先（已报名设备即使 KV 镜像缺失也能看到），旧 KV 记录自动兼容。
+			const inventory = hasDeviceAuthD1(env) ? await readDeviceInventoryRecord(env, kv, deviceId) : await read(kv, "rent:inventory:" + deviceId);
 			if (inventory?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
-			const device = await read(kv, "dev:" + deviceId);
+			const deviceState = await readDeviceAuthState(env, kv, deviceId);
+			if (!deviceState.ok && deviceState.status === 503) return fail("设备记录读取失败，请稍后重试", 503);
+			const device = deviceState.ok ? deviceState.rec : null;
 			if (!device || typeof device !== "object" || !device.tokenHash) return fail("这台设备还没有 token，请先下发 token", 409);
 			if (device.orderId) return fail("这台设备已经挂着别的订单，请人工核对", 409);
 			if (device.uuRotatePending) return fail("这台设备还有换新凭据待办，请等代理确认轮换完成后再绑定", 409);
@@ -834,7 +900,16 @@ export async function handleRentAdmin(request, env) {
 		if (path === "device-token") {
 			const deviceId = body.deviceId;
 			if (!deviceOk(deviceId)) return fail("设备号格式不对");
-			const existing = await read(kv, "dev:" + deviceId);
+			const hasD1 = hasDeviceAuthD1(env);
+			// D1 优先：报名后的设备可能只有 D1 记录（KV 镜像写失败）；旧 KV 记录自动兼容。
+			let existing = null;
+			if (hasD1) {
+				const state = await readDeviceAuthState(env, kv, deviceId);
+				if (!state.ok && state.status === 503) return fail("设备记录读取失败，请稍后重试", 503);
+				existing = state.ok ? state.rec : null;
+			} else {
+				existing = await read(kv, "dev:" + deviceId);
+			}
 			if (existing && existing.tokenHash && body.reset !== true) {
 				return fail("这台设备已经有 token 了。要重新下发请传 reset:true，旧的会立即失效。", 409);
 			}
@@ -856,9 +931,24 @@ export async function handleRentAdmin(request, env) {
 			};
 			if (base.tokenHash) record.tokenResetAt = now;
 			else record.tokenIssuedAt = now;
-			await kv.put("dev:" + deviceId, JSON.stringify(record));
-			// 记进设备索引，自动分配时不必再列 KV
-			await rememberDevice(kv, deviceId);
+			// D1 是迁移后 token 的权威：已存在的 D1 设备行先在同一 batch 换 token_hash + 时间戳；
+			// 失败就 503，KV 也不动（旧 token 与 D1/KV 都保持不变）。D1 没有这台旧设备时
+			// writeDeviceTokenD1 不改任何行，鉴权会按旧规则读 KV。
+			if (hasD1) {
+				try {
+					await writeDeviceTokenD1(env, { deviceId, tokenHash, hadToken: Boolean(base.tokenHash), now });
+				} catch {
+					return fail("D1 设备凭据写入失败，请稍后重试", 503);
+				}
+			}
+			// KV 镜像：未绑定 D1 时它是唯一鉴权来源（失败要报错）；绑定 D1 后失败不影响新 token 生效。
+			try {
+				await kv.put("dev:" + deviceId, JSON.stringify(record));
+				// 记进设备索引，自动分配时不必再列 KV
+				await rememberDevice(kv, deviceId);
+			} catch (error) {
+				if (!hasD1) throw error;
+			}
 			// 订单侧的 deviceTokenHash 也要同步：/lease 用「订单上的 hash == 设备记录里的 hash」
 			// 判断这单是否还能接管机器，只换设备侧会让客户查单直接变成 state_unavailable。
 			let orderSynced = false;
@@ -883,7 +973,21 @@ export async function handleRentAdmin(request, env) {
 			if (!deviceOk(id)) return fail("设备号格式不对");
 			const fields = ["label", "model", "serial", "note"];
 			if (fields.some((f) => body[f] !== undefined && (typeof body[f] !== "string" || body[f].length > (f === "note" ? 500 : 120)))) return fail("设备信息格式不对");
-			const key = "rent:inventory:" + id, old = await read(kv, key) || { deviceId: id, deploymentStatus: "pending_deployment" };
+			const key = "rent:inventory:" + id;
+			const hasD1 = hasDeviceAuthD1(env);
+			// 已报名设备以 D1 台账为底（KV 镜像可能缺失/滞后）；旧设备保留 KV 优先、D1 补缺。
+			let entry = null;
+			if (hasD1) {
+				try { entry = await readD1DeviceEntry(env, id); } catch { return fail("D1 设备台账读取失败，请稍后重试", 503); }
+			}
+			const kvOld = await read(kv, key);
+			let old;
+			if (entry) {
+				const d1Inv = deviceInventoryFromD1Row(entry.row, entry.meta);
+				old = kvOld ? (entry.meta ? { ...kvOld, ...d1Inv } : { ...d1Inv, ...kvOld }) : d1Inv;
+			} else {
+				old = kvOld || { deviceId: id, deploymentStatus: "pending_deployment" };
+			}
 			for (const field of fields) if (body[field] !== undefined) old[field] = body[field].trim();
 			if (body.deploymentStatus !== undefined) {
 				if (!["ready", "pending_deployment"].includes(body.deploymentStatus)) return fail("部署状态不合法");
@@ -908,7 +1012,13 @@ export async function handleRentAdmin(request, env) {
 				if (ts === null) return fail("购入日期格式不对");
 				old.acquiredAt = ts;
 			}
-			old.updatedAt = Date.now(); await kv.put(key, JSON.stringify(old));
+			old.updatedAt = Date.now();
+			// 有 D1 时先写 D1 台账（部署状态/成本/预计时间等都进 devices 表），再尽力写 KV 镜像；
+			// D1 写失败就 503 不动 KV；KV 写失败在 D1 模式不影响验收/编辑结果。
+			if (hasD1) {
+				try { await upsertDevice(env, old); } catch { return fail("D1 设备台账写入失败，请稍后重试", 503); }
+			}
+			try { await kv.put(key, JSON.stringify(old)); } catch (error) { if (!hasD1) throw error; }
 			return json({ ok: true, device: { ...old, status: "unknown" }, notice: NOTICE });
 		}
 		// 设备故障记录：追加一条，用于判断机器稳定性
@@ -1354,16 +1464,33 @@ export async function handleRentAdmin(request, env) {
 			if (!deviceOk(deviceId) || deliveredAt === null || deliveredAt > Date.now()) return fail("设备号或交付时间无效，交付时间需带时区且不在未来");
 			const months = order.plan === "custom" ? body.months : order.months;
 			if (!Number.isInteger(months) || months < 1 || months > 36) return fail("交付租期须为 1–36 整月");
-			if ((await read(kv, "rent:inventory:" + deviceId))?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
-			if (order.isTest === true || order.status !== "paid" || order.deviceId || order.deviceTokenHash || await kv.get("dev:" + deviceId)) return fail("订单或设备不能绑定，请人工核对", 409);
+			const hasD1 = hasDeviceAuthD1(env);
+			const inventory = hasD1 ? await readDeviceInventoryRecord(env, kv, deviceId) : await read(kv, "rent:inventory:" + deviceId);
+			if (inventory?.deploymentStatus !== "ready") return fail("设备待部署，需先人工验收", 409);
+			// D1 里已有 token/占用的设备也算“已绑定”，避免报名后 KV 镜像缺失时被旧 bind 入口抢绑。
+			let existingDevice = null;
+			if (hasD1) {
+				const state = await readDeviceAuthState(env, kv, deviceId);
+				if (!state.ok && state.status === 503) return fail("设备记录读取失败，请稍后重试", 503);
+				existingDevice = state.ok ? state.rec : null;
+			}
+			if (order.isTest === true || order.status !== "paid" || order.deviceId || order.deviceTokenHash || await kv.get("dev:" + deviceId) || (hasD1 && (existingDevice?.tokenHash || existingDevice?.orderId))) return fail("订单或设备不能绑定，请人工核对", 409);
 			const expiresAt = addMonths(deliveredAt, months); if (expiresAt === null) return fail("到期时间超出范围");
 			if (order.plan === "custom") order.months = months;
 			const bytes = crypto.getRandomValues(new Uint8Array(32));
 			const deviceToken = [...bytes].map((v) => v.toString(16).padStart(2, "0")).join("");
 			const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(deviceToken));
 			const tokenHash = [...new Uint8Array(hash)].map((v) => v.toString(16).padStart(2, "0")).join("");
+			// D1 已有这台设备时先把新 token 写进 devices.token_hash + meta（同一 batch）；
+			// D1 没这台旧设备就保持 KV-only（鉴权会回退 KV）。
+			if (hasD1) {
+				try { await writeDeviceTokenD1(env, { deviceId, tokenHash, hadToken: false, now: Date.now() }); }
+				catch { return fail("D1 设备凭据写入失败，请稍后重试", 503); }
+			}
 			Object.assign(order, { deviceId, deviceTokenHash: tokenHash, deliveredAt, expiresAt });
 			await save(); await kv.put("dev:" + deviceId, JSON.stringify({ orderId: id, tokenHash }));
+			// 人工绑定同样要落进 D1，否则自动分配会把这台机器再分给下一单
+			if (hasD1) await recordManualBinding(env, { orderId: id, deviceId, deliveredAt, expiresAt }).catch(() => null);
 			return json({ ok: true, order: safeOrder(order), deviceToken, notice: NOTICE });
 		} else if (path === "renew") {
 			const { months, requestId } = body;

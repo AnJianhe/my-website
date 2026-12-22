@@ -21,6 +21,8 @@
 
 > 2026-12-23 起，绑定 `RENT_DB` 的生产环境把设备心跳指标/风险、每日摘要、设备告警记录、去重窗口和 P1 升级待办改写到 D1（见 `docs/rent-d1.md` §7），普通心跳不再消耗 KV 写额度；未绑定 `RENT_DB` 的本地/预览仍写 KV 对应键。下文 2026-12-12 的 `alt:` / `met:` 说明是迁移前的历史实现。
 
+> 同一轮迁移（`docs/rent-d1.md` §8）：一键装机的装机码核销、SN→设备号绑定、设备 token、管理员初始密码密文信封改以 D1 为准（`enroll_codes` / `enroll_serials` / `devices.token_hash` / `device_enroll_meta` / `device_admin_credentials`），KV 只保留旧记录兼容与可选镜像（写失败不影响报名）；设备鉴权 D1 token 优先，密码读取仍先写 D1 `audit`。已报名设备仍需管理员人工验收回 `ready`。
+
 ### 已补的两件事（2026-12-12）
 
 1. ✅ **告警记录保留期 30 天 → 200 天**

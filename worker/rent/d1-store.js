@@ -403,6 +403,17 @@ export async function syncDeviceLedger(env, entries) {
 		orderId: typeof row.order_id === "string" ? row.order_id : "",
 		tokenHash: typeof row.token_hash === "string" ? row.token_hash : "",
 	}]));
+	// 迁移后的 token_hash 以 D1 为权威：只有 D1 还没有 token、D1 还是迁移前旧镜像
+	// （device_enroll_meta.token_updated_at=0），或 KV 的 tokenUpdatedAt 严格更新时才用 KV 覆盖。
+	// 旧 D1 没有 meta 表时按迁移前行为（KV 优先）处理。
+	let tokenMeta = new Map();
+	let metaTableAvailable = false;
+	try {
+		const metaRows = (await db.prepare("SELECT device_id, token_updated_at FROM device_enroll_meta").all())?.results || [];
+		tokenMeta = new Map(metaRows.map((row) => [row.device_id, Number(row.token_updated_at) || 0]));
+		metaTableAvailable = true;
+	} catch { /* 尚未建表：沿用 KV 优先 */ }
+	const tokenMetaUpdates = [];
 	const activeAssignments = new Map();
 	const assignmentRows = (await db.prepare("SELECT device_id, order_id FROM device_assignments WHERE released_at IS NULL").all())?.results || [];
 	for (const row of assignmentRows) {
@@ -511,9 +522,19 @@ export async function syncDeviceLedger(env, entries) {
 		if (effectiveOwner) ownersSeen.set(effectiveOwner, deviceId);
 
 		const effectiveClaimedAt = effectiveOwner ? claimedAt : 0;
-		const tokenHash = mappingProvided && typeof mapping.tokenHash === "string"
-			? mapping.tokenHash
-			: (previous ? previous.tokenHash : "");
+		const previousTokenHash = previous ? previous.tokenHash : "";
+		const previousTokenAt = Number(tokenMeta.get(deviceId)) || 0;
+		const kvTokenHash = mappingProvided && typeof mapping.tokenHash === "string" ? mapping.tokenHash : "";
+		const kvTokenAt = mappingProvided && Number(mapping.tokenUpdatedAt) > 0 ? Number(mapping.tokenUpdatedAt) : 0;
+		let tokenHash = previousTokenHash;
+		if (kvTokenHash) {
+			if (!previousTokenHash || previousTokenHash === kvTokenHash) tokenHash = kvTokenHash;
+			else if (previousTokenAt === 0 || kvTokenAt > previousTokenAt) tokenHash = kvTokenHash;
+			// 否则保留 D1：迁移后的 token 是权威，KV 可能只是滞后的镜像（例如写入额度耗尽）。
+		}
+		if (metaTableAvailable && previousTokenAt > 0 && kvTokenAt > previousTokenAt && kvTokenHash && tokenHash === kvTokenHash) {
+			tokenMetaUpdates.push({ deviceId, at: kvTokenAt });
+		}
 
 		if (releasePrevious) {
 			releaseStatements.push(
@@ -619,7 +640,16 @@ export async function syncDeviceLedger(env, entries) {
 		}
 	}
 
-	const statements = [...releaseStatements, ...deviceStatements, ...linkStatements];
+	const metaStatements = tokenMetaUpdates.map((update) =>
+		db
+			.prepare(
+				`INSERT INTO device_enroll_meta (device_id, token_updated_at) VALUES (?1, ?2)
+				 ON CONFLICT(device_id) DO UPDATE SET token_updated_at =
+					CASE WHEN excluded.token_updated_at > device_enroll_meta.token_updated_at THEN excluded.token_updated_at ELSE device_enroll_meta.token_updated_at END`,
+			)
+			.bind(update.deviceId, update.at),
+	);
+	const statements = [...releaseStatements, ...deviceStatements, ...linkStatements, ...metaStatements];
 	if (statements.length) await db.batch(statements);
 	return { synced, created, updated, conflicts, released, ordersLinked, assignmentsLinked, orderConflicts };
 }

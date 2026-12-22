@@ -111,7 +111,8 @@ async function route(request, env, ctx) {
 		if (cnRedirect) return cnRedirect;
 
 		// 博客管理员租赁后台（独立于旧口令接口）
-		if (path.startsWith("/api/admin/rent/")) return handleRentAdmin(request, env);
+		// 透传 ctx：报名码 KV 镜像是可选后台任务（ctx.waitUntil），不阻塞响应、不影响结果。
+		if (path.startsWith("/api/admin/rent/")) return handleRentAdmin(request, { ...env, ctx });
 
 		// ---------- Mac mini 租赁订单接口 ----------
 		if (path.startsWith("/rent/api/")) {
