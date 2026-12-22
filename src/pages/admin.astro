@@ -287,7 +287,11 @@ const title = "管理";
                 data = await response.json();
             } finally { clearTimeout(timer); }
             if (!response.ok || !data.ok) throw new Error(data.error || '接口不可用');
-            root.textContent = '保留期 30 天；最多读取 1000 条，KV 按键排序的首批记录不一定是最新数据，以下不是全量统计。\n访问量：' + data.total + ' · 今日：' + data.todayCount + ' · 独立 IP：' + data.uniqIps + ' · IPv6：' + data.v6;
+            const limits = data.limits || {};
+            const readScope = limits.ordering === 'newest-first'
+                ? '按时间倒序读取最近 ' + (Number(limits.maxRecords) || 1000) + ' 条'
+                : 'KV 按键排序读取首批 ' + (Number(limits.maxKeys) || 1000) + ' 条，不一定是最新数据';
+            root.textContent = '保留期 30 天；' + readScope + '，以下不是全量统计。\n访问量：' + data.total + ' · 今日：' + data.todayCount + ' · 独立 IP：' + data.uniqIps + ' · IPv6：' + data.v6;
             root.style.whiteSpace = 'pre-line';
             for (const [label, key] of [['页面','pages'],['浏览器','browsers'],['系统','oses'],['设备','devices'],['地区','countries'],['来源','refs']]) {
                 if (!Array.isArray(data[key])) continue;

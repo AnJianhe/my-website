@@ -36,38 +36,29 @@ function makeRequest(path, { ip = "198.51.100.10", cf, ua = CHROME_UA } = {}) {
 	return req;
 }
 
-test("被过滤的机房访问按 ASN+路径每天只写 1 条（原来每个 IP/分钟都写 2 条）", async () => {
+test("被过滤的机房访问不再写 vx:/dx:（纯写不读的 KV 负担已移除）", async () => {
 	const realNow = Date.now;
 	let now = Date.parse("2026-12-22T16:00:00Z");
 	Date.now = () => now;
 	try {
 		const kv = makeKv();
-		const { ctx, drain } = makeCtx();
+		const { pending, ctx, drain } = makeCtx();
 		const env = { STATS: kv };
 		const cloudflare = { asn: 13335, asOrganization: "Cloudflare", country: "US" };
 		for (const ip of ["203.0.113.1", "203.0.113.2", "203.0.113.3"]) {
 			await trackVisit(makeRequest("/blog/", { ip, cf: cloudflare }), env, ctx);
 			await drain();
 		}
-		assert.equal(kv.puts.length, 1, "同 ASN+路径当天无论多少 IP 都只写一条");
 		await trackVisit(makeRequest("/rent/", { ip: "203.0.113.4", cf: cloudflare }), env, ctx);
 		await drain();
-		assert.equal(kv.puts.length, 2, "不同路径各留一条");
 		await trackVisit(makeRequest("/blog/", { ip: "203.0.113.5", cf: { asn: 15169, asOrganization: "Google LLC", country: "US" } }), env, ctx);
 		await drain();
-		assert.equal(kv.puts.length, 3, "不同 ASN 各留一条");
-		assert.ok(kv.puts.every((item) => item.key.startsWith("vx:") && item.options.expirationTtl === 86400));
-		assert.equal(kv.puts.some((item) => item.key.startsWith("dx:")), false, "不再写额外的 60 秒去重键");
-		for (const item of kv.puts) {
-			const rec = JSON.parse(item.value);
-			assert.equal(rec.why, "datacenter");
-			assert.equal(JSON.stringify(rec).includes("203.0.113."), false, "过滤记录不存 IP");
-		}
-
 		now += 24 * 3600 * 1000;
 		await trackVisit(makeRequest("/blog/", { ip: "203.0.113.6", cf: cloudflare }), env, ctx);
 		await drain();
-		assert.equal(kv.puts.length, 4, "换一天后同一 ASN+路径可以再留一条");
+		assert.equal(kv.puts.length, 0, "机房/VPN 访问不再写任何 KV（vx:/dx: 都已移除）");
+		assert.equal(kv.data.size, 0);
+		assert.equal(pending.length, 0);
 	} finally {
 		Date.now = realNow;
 	}

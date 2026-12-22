@@ -2,14 +2,82 @@ import { listKv } from "./kv-list.js";
 /**
  * 极简访问统计：Worker 侧直接记录，不依赖前端脚本。
  *
- * 存储：KV（绑定名 STATS），每条访问一个 key，30 天自动过期。
- * 查看：GET /_stats?token=<STATS_TOKEN>
+ * 存储：
+ *   - 绑定 RENT_DB（D1）时：访问写入 stats_visits 表，保留 30 天；这是生产主路径，
+ *     不再消耗每天 1000 次的 KV 写额度，也不再写 KV 的 v: / d: / vx: / dx: 键。
+ *   - 未绑定 RENT_DB 时：回退到 KV（绑定名 STATS，v: 记录，分钟桶 key 去重），
+ *     只用于本地预览、测试和未配置 D1 的环境。
+ *   - 两种存储不合并：同时存在时以 D1 为主，旧 KV 里的历史访问不再读取。
+ * 查看：GET /_stats?token=<STATS_TOKEN>、GET /api/admin/stats
  *
- * 未配置 KV 绑定时静默跳过，绝不影响正常访问。
+ * 统计失败静默跳过，绝不影响正常访问。
  */
 
-const TTL = 60 * 60 * 24 * 30; // 30 天
+const TTL = 60 * 60 * 24 * 30; // 30 天（KV expirationTtl，单位秒）
+const RETENTION_MS = TTL * 1000;
 const RECENT_LIMIT = 300;
+const READ_LIMIT = 1000;
+
+/* ---------- D1 访问记录 ---------- */
+
+const VISIT_TABLE = "stats_visits";
+const VISIT_COLUMNS = "t, p, ip, ipk, br, os, dev, c, city, reg, asn, asorg, ref, ua";
+const VISIT_TABLE_READY = new WeakSet(); // 每个 isolate 的 D1 绑定只建表一次
+const PRUNE_INTERVAL_MS = 10 * 60 * 1000;
+const PRUNE_BATCH = 200;
+let lastPruneAt = 0;
+
+function hasD1(env) {
+	return !!(env && env.RENT_DB && typeof env.RENT_DB.prepare === "function");
+}
+
+async function ensureVisitTable(db) {
+	if (VISIT_TABLE_READY.has(db)) return;
+	await db
+		.prepare(
+			`CREATE TABLE IF NOT EXISTS ${VISIT_TABLE} (
+				dedupe_key TEXT PRIMARY KEY,
+				t INTEGER NOT NULL,
+				p TEXT NOT NULL DEFAULT '',
+				ip TEXT NOT NULL DEFAULT '',
+				ipk TEXT NOT NULL DEFAULT '',
+				br TEXT NOT NULL DEFAULT '',
+				os TEXT NOT NULL DEFAULT '',
+				dev TEXT NOT NULL DEFAULT '',
+				c TEXT NOT NULL DEFAULT '',
+				city TEXT NOT NULL DEFAULT '',
+				reg TEXT NOT NULL DEFAULT '',
+				asn TEXT NOT NULL DEFAULT '',
+				asorg TEXT NOT NULL DEFAULT '',
+				ref TEXT NOT NULL DEFAULT '',
+				ua TEXT NOT NULL DEFAULT ''
+			)`,
+		)
+		.run();
+	await db.prepare(`CREATE INDEX IF NOT EXISTS idx_stats_visits_t ON ${VISIT_TABLE}(t)`).run();
+	VISIT_TABLE_READY.add(db);
+}
+
+/**
+ * 去重摘要：把 IP+路径压成不可逆的稳定短散列（不是密码学哈希），
+ * 这样 dedupe_key 里不会出现原始 IP。双通道混合降低碰撞概率。
+ */
+function dedupeDigest(input) {
+	let h1 = 0x811c9dc5;
+	let h2 = 0x9e3779b9;
+	for (let i = 0; i < input.length; i++) {
+		const code = input.charCodeAt(i);
+		h1 = Math.imul(h1 ^ code, 0x01000193);
+		h2 = Math.imul(h2 ^ code, 0x85ebca6b);
+		h2 = (h2 << 13) | (h2 >>> 19);
+	}
+	return (h1 >>> 0).toString(36).padStart(7, "0") + (h2 >>> 0).toString(36).padStart(7, "0");
+}
+
+/** 去重键：绝对分钟桶 + IP/路径摘要。近似 60 秒去重，跨分钟边界最多会多记一条。 */
+function visitDedupeKey(ip, path, now) {
+	return `${Math.floor(now / 60000)}:${dedupeDigest(`${ip}|${path}`)}`;
+}
 
 /* ---------- UA 解析（够用就行，不引依赖） ---------- */
 
@@ -83,7 +151,7 @@ function isDatacenter(cf) {
 	return false;
 }
 
-// 返回 "ok" 或过滤原因；datacenter 会被单独留一条精简记录，便于判断“有没有人来过”。
+// 返回 "ok" 或过滤原因；机房 / 云厂商访问直接跳过（以前的 vx:/dx: 记录只写不读，已废弃）。
 function trackVerdict(request, url) {
 	if (request.method !== "GET") return "method";
 
@@ -122,85 +190,101 @@ function trackVerdict(request, url) {
 	return "ok";
 }
 
-/**
- * 被机房/VPN 过滤的访问：只记时间、路径、国家、ASN，不存 IP，保留 24 小时。
- *
- * KV 免费版每天只有 1000 次写入，和登录会话、设备心跳共用。这里只是留个“有没有人来过”的痕迹，
- * 不需要每个 IP 每分钟一条：按「ASN + 路径 + 北京日期」每天只写一条，先读后写，读不占写入额度。
- */
-async function recordFilteredVisit(request, env, url) {
-	try {
-		const cf = request.cf || {};
-		const asn = Number.isFinite(cf.asn) ? String(cf.asn) : "";
-		const sig = "x|" + asn + "|" + url.pathname;
-		let h = 0;
-		for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
-		const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
-		const key = "vx:" + (h >>> 0).toString(36) + ":" + day;
-		if (await env.STATS.get(key)) return;
-		const rec = {
-			t: Date.now(),
-			p: url.pathname,
-			c: typeof cf.country === "string" ? cf.country : "",
-			asn,
-			asorg: typeof cf.asOrganization === "string" ? cf.asOrganization.slice(0, 60) : "",
-			why: "datacenter",
-		};
-		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: 86400 });
-	} catch { /* 统计失败绝不影响页面 */ }
-}
-
 /* ---------- 记录 ---------- */
 
-export async function trackVisit(request, env, ctx) {
-	if (!env.STATS) return;
-	const url = new URL(request.url);
-	const verdict = trackVerdict(request, url);
-	if (verdict !== "ok") {
-		// 机房/VPN 出口不算真实访客，但留一条精简记录（不存 IP），
-		// 这样“今天有没有人打开过”还能判断出来。
-		if (verdict === "datacenter") ctx.waitUntil(recordFilteredVisit(request, env, url));
-		return;
-	}
-
-	const ip = request.headers.get("cf-connecting-ip") || "";
-	const cf = request.cf || {};
-	const ua = request.headers.get("user-agent") || "";
-	const { browser, os, device } = parseUA(ua);
-
-	const rec = {
-		t: Date.now(),
-		p: url.pathname,
-		ip,
-		ipk: ipKind(ip),
-		br: browser,
-		os,
-		dev: device,
-		c: cf.country || "",
-		city: cf.city || "",
-		reg: cf.region || "",
-		asn: cf.asn || "",
-		asorg: cf.asOrganization || "",
-		ref: (request.headers.get("referer") || "").slice(0, 200),
-		ua: ua.slice(0, 180),
-	};
-
+async function writeVisitToKv(kv, ip, rec, now) {
 	// 同 IP 同页面同一分钟内只记一条：key 直接按分钟分桶，天然去重，一次访问只写 1 次 KV。
 	// 之前先写 60 秒去重键、再写记录（2 次写入），会把每天 1000 次的 KV 写入额度耗在统计上。
 	let h = 0;
 	const sig = ip + "|" + rec.p;
 	for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
-	const minute = Math.floor(Date.now() / 60000);
+	const minute = Math.floor(now / 60000);
 	// key 仍以时间开头，保持和旧格式一样按时间排序（管理端只 list 前 1000 个，不能打乱顺序）。
 	const key = "v:" + minute.toString(36) + ":" + (h >>> 0).toString(36);
-	const job = (async () => {
-		// 这一分钟已经记过就跳过（读不占 KV 写入额度）；key 带分钟桶，并发漏读也只会覆盖同一条。
-		if (await env.STATS.get(key)) return;
-		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: TTL });
-	})();
-	const p = job.catch(() => {});
-	if (ctx && ctx.waitUntil) ctx.waitUntil(p);
-	return p;
+	// 这一分钟已经记过就跳过（读不占 KV 写入额度）；key 带分钟桶，并发漏读也只会覆盖同一条。
+	if (await kv.get(key)) return;
+	await kv.put(key, JSON.stringify(rec), { expirationTtl: TTL });
+}
+
+async function writeVisitToD1(env, rec, now) {
+	const db = env.RENT_DB;
+	await ensureVisitTable(db);
+	const dedupeKey = visitDedupeKey(rec.ip, rec.p, now);
+	const result = await db
+		.prepare(
+			`INSERT OR IGNORE INTO ${VISIT_TABLE} (dedupe_key, t, p, ip, ipk, br, os, dev, c, city, reg, asn, asorg, ref, ua)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)`,
+		)
+		.bind(dedupeKey, rec.t, rec.p, rec.ip, rec.ipk, rec.br, rec.os, rec.dev, rec.c, rec.city, rec.reg, rec.asn, rec.asorg, rec.ref, rec.ua)
+		.run();
+	// meta.changes 为 0 说明命中去重键（INSERT OR IGNORE 跳过）；只有真正插入时才顺带清理。
+	if (Number(result?.meta?.changes) > 0) await maybePruneVisits(env, now);
+}
+
+/**
+ * 删除超过 30 天保留期的访问记录；单次最多 PRUNE_BATCH 条。
+ * 由写入路径按 isolate 低频触发（每 10 分钟最多一次），也可手动调用；失败不影响统计。
+ */
+export async function pruneOldVisits(env, now = Date.now()) {
+	if (!hasD1(env)) return 0;
+	const db = env.RENT_DB;
+	await ensureVisitTable(db);
+	const result = await db
+		.prepare(`DELETE FROM ${VISIT_TABLE} WHERE dedupe_key IN (SELECT dedupe_key FROM ${VISIT_TABLE} WHERE t < ?1 ORDER BY t LIMIT ?2)`)
+		.bind(now - RETENTION_MS, PRUNE_BATCH)
+		.run();
+	return Number(result?.meta?.changes) || 0;
+}
+
+async function maybePruneVisits(env, now) {
+	if (now - lastPruneAt < PRUNE_INTERVAL_MS) return;
+	lastPruneAt = now;
+	try {
+		await pruneOldVisits(env, now);
+	} catch {
+		/* 清理失败不影响访问记录与页面 */
+	}
+}
+
+export async function trackVisit(request, env, ctx, now = Date.now()) {
+	const useD1 = hasD1(env);
+	if (!useD1 && !env.STATS) return;
+	try {
+		const url = new URL(request.url);
+		const verdict = trackVerdict(request, url);
+		// 机房/VPN、爬虫、扫描器等不算真实访客，直接不记（vx:/dx: 写量已移除）。
+		if (verdict !== "ok") return;
+
+		const ip = request.headers.get("cf-connecting-ip") || "";
+		const cf = request.cf || {};
+		const ua = request.headers.get("user-agent") || "";
+		const { browser, os, device } = parseUA(ua);
+
+		const rec = {
+			t: now,
+			p: url.pathname,
+			ip,
+			ipk: ipKind(ip),
+			br: browser,
+			os,
+			dev: device,
+			c: typeof cf.country === "string" ? cf.country : "",
+			city: typeof cf.city === "string" ? cf.city : "",
+			reg: typeof cf.region === "string" ? cf.region : "",
+			asn: typeof cf.asn === "number" || typeof cf.asn === "string" ? String(cf.asn) : "",
+			asorg: typeof cf.asOrganization === "string" ? cf.asOrganization : "",
+			ref: (request.headers.get("referer") || "").slice(0, 200),
+			ua: ua.slice(0, 180),
+		};
+
+		// D1 优先；只有未绑定 RENT_DB 时才走 KV 老路径，D1 失败也不回写 KV。
+		const job = useD1 ? writeVisitToD1(env, rec, now) : writeVisitToKv(env.STATS, ip, rec, now);
+		const p = job.catch(() => {});
+		if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+		return p;
+	} catch {
+		/* 统计失败绝不影响页面 */
+	}
 }
 
 /* ---------- 常量时间比较 ---------- */
@@ -212,21 +296,52 @@ function safeEqual(a, b) {
 	return out === 0;
 }
 
-/* ---------- 管理员聚合 ---------- */
+/* ---------- 读取（D1 优先，KV 回退） ---------- */
 
-/**
- * 不执行鉴权：只能由已验证管理员会话的路由调用，响应应设置 no-store。
- * 与旧 /_stats 接口独立；不返回访问明细、IP、UA 或完整 Referer。
- * KV 只列出 v: 前缀的首批最多 1000 个 key（按 key 排序，不保证最近），
- * 且访问记录写入后 30 天过期；所有数字均仅代表该样本，非全站累计。
- */
-export async function getStatsSummary(env) {
-	if (!env.STATS) throw new Error("STATS KV not bound");
-	const limit = 1000;
-	const list = await listKv(env.STATS, "http.admin.stats", { prefix: "v:", limit });
+const text = (value) => (typeof value === "string" ? value : value == null ? "" : String(value));
+
+function normalizeD1Visit(row) {
+	return {
+		t: row.t,
+		p: text(row.p),
+		ip: text(row.ip),
+		ipk: text(row.ipk),
+		br: text(row.br),
+		os: text(row.os),
+		dev: text(row.dev),
+		c: text(row.c),
+		city: text(row.city),
+		reg: text(row.reg),
+		asn: text(row.asn),
+		asorg: text(row.asorg),
+		ref: text(row.ref),
+		ua: text(row.ua),
+	};
+}
+
+/** D1：最近 30 天内按时间倒序最多读 1000 条（不是全量累计）。 */
+async function readD1Visits(env, now = Date.now()) {
+	await ensureVisitTable(env.RENT_DB);
+	const result = await env.RENT_DB.prepare(
+		`SELECT ${VISIT_COLUMNS} FROM ${VISIT_TABLE} WHERE t >= ?1 ORDER BY t DESC, dedupe_key DESC LIMIT ?2`,
+	)
+		.bind(now - RETENTION_MS, READ_LIMIT)
+		.all();
+	const rows = Array.isArray(result?.results) ? result.results : [];
+	const records = [];
+	for (const row of rows) {
+		if (!row || typeof row !== "object" || !Number.isFinite(row.t)) continue;
+		records.push(normalizeD1Visit(row));
+	}
+	return records;
+}
+
+/** KV 回退：只列出 v: 前缀的首批最多 1000 个 key（按 key 排序，不保证最近）。 */
+async function readKvVisits(kv, source) {
+	const list = await listKv(kv, source, { prefix: "v:", limit: READ_LIMIT });
 	const records = [];
 	for (let i = 0; i < list.keys.length; i += 40) {
-		const vals = await Promise.all(list.keys.slice(i, i + 40).map((key) => env.STATS.get(key.name)));
+		const vals = await Promise.all(list.keys.slice(i, i + 40).map((key) => kv.get(key.name)));
 		for (const value of vals) {
 			if (!value) continue;
 			try {
@@ -235,6 +350,27 @@ export async function getStatsSummary(env) {
 			} catch {}
 		}
 	}
+	return { records, list };
+}
+
+async function loadVisits(env, source) {
+	if (hasD1(env)) return { source: "d1", records: await readD1Visits(env) };
+	if (!env.STATS) throw new Error("STATS KV not bound");
+	const { records, list } = await readKvVisits(env.STATS, source);
+	return { source: "kv", records, list };
+}
+
+/* ---------- 管理员聚合 ---------- */
+
+/**
+ * 不执行鉴权：只能由已验证管理员会话的路由调用，响应应设置 no-store。
+ * 与旧 /_stats 接口独立；不返回访问明细、IP、UA 或完整 Referer。
+ * RENT_DB 可用时读取 D1 最近 30 天内最新的 1000 条；否则回退 KV（按 key 排序的首批最多 1000 个 key）。
+ * 两种来源都只代表该样本，不是全站累计；D1 模式下不再合并旧 KV 记录。
+ */
+export async function getStatsSummary(env) {
+	const { source, records, list } = await loadVisits(env, "http.admin.stats");
+	const limit = READ_LIMIT;
 	const countBy = (fn, max) => {
 		const counts = new Map();
 		for (const r of records) {
@@ -267,14 +403,29 @@ export async function getStatsSummary(env) {
 		devices: countBy((r) => ["桌面", "平板", "手机", "爬虫"].includes(r.dev) ? r.dev : "", 10),
 		countries: countBy((r) => typeof r.c === "string" && /^[A-Z]{2}$/.test(r.c) ? r.c : "", 10),
 		refs: countBy(refHost, 10),
-		limits: { retentionDays: 30, maxKeys: limit, listedKeys: list.keys.length, listComplete: list.list_complete === true, ordering: "kv-key", recentLimit: false },
+		limits:
+			source === "d1"
+				? {
+						// D1 按 t 倒序取最近 1000 条；触顶时无法确认是否还有更早记录，listComplete 为 false。
+						source: "d1",
+						retentionDays: 30,
+						ordering: "newest-first",
+						maxRecords: limit,
+						returnedRecords: records.length,
+						listComplete: records.length < limit,
+						recentLimit: false,
+						// 旧字段名保留给现有 JSON 消费者：D1 下分别等同 maxRecords / returnedRecords。
+						maxKeys: limit,
+						listedKeys: records.length,
+					}
+				: { retentionDays: 30, maxKeys: limit, listedKeys: list.keys.length, listComplete: list.list_complete === true, ordering: "kv-key", recentLimit: false },
 	};
 }
 
 /* ---------- 后台 ---------- */
 
 export async function handleStats(request, env) {
-	if (!env.STATS) return json({ ok: false, error: "KV 未绑定：请在 Cloudflare 控制台给 Worker 绑定 KV，变量名 STATS" }, 500);
+	if (!env.STATS && !hasD1(env)) return json({ ok: false, error: "统计存储未绑定：请给 Worker 绑定 RENT_DB（D1）或 KV STATS" }, 500);
 
 	const url = new URL(request.url);
 
@@ -283,6 +434,7 @@ export async function handleStats(request, env) {
 		return json({
 			ok: true,
 			kvBound: !!env.STATS,
+			d1Bound: hasD1(env),
 			tokenConfigured: !!env.STATS_TOKEN,
 			kvTokenConfigured: env.STATS ? !!(await env.STATS.get("config:token")) : false,
 			worker: "my-website",
@@ -291,9 +443,9 @@ export async function handleStats(request, env) {
 
 	const token = url.searchParams.get("token") || request.headers.get("x-stats-token") || "";
 
-	// 期望的密码：优先用运行时 Secret，没有就退到 KV 里的 config:token
+	// 期望的密码：优先用运行时 Secret，没有就退到 KV 里的 config:token（只读，不写统计）
 	let expected = env.STATS_TOKEN || "";
-	if (!expected) {
+	if (!expected && env.STATS) {
 		try {
 			expected = (await env.STATS.get("config:token")) || "";
 		} catch {}
@@ -303,20 +455,24 @@ export async function handleStats(request, env) {
 		return new Response("Not Found", { status: 404 });
 	}
 
-	const list = await listKv(env.STATS, "http.stats", { prefix: "v:", limit: 1000 });
-	const keys = list.keys.map((k) => k.name);
-
-	// 分批并发取值
-	const records = [];
-	for (let i = 0; i < keys.length; i += 40) {
-		const batch = keys.slice(i, i + 40);
-		const vals = await Promise.all(batch.map((k) => env.STATS.get(k)));
-		vals.forEach((v) => {
-			if (!v) return;
-			try {
-				records.push(JSON.parse(v));
-			} catch {}
-		});
+	let records;
+	if (hasD1(env)) {
+		records = await readD1Visits(env);
+	} else {
+		const list = await listKv(env.STATS, "http.stats", { prefix: "v:", limit: READ_LIMIT });
+		const keys = list.keys.map((k) => k.name);
+		// 分批并发取值
+		records = [];
+		for (let i = 0; i < keys.length; i += 40) {
+			const batch = keys.slice(i, i + 40);
+			const vals = await Promise.all(batch.map((k) => env.STATS.get(k)));
+			vals.forEach((v) => {
+				if (!v) return;
+				try {
+					records.push(JSON.parse(v));
+				} catch {}
+			});
+		}
 	}
 
 	records.sort((a, b) => b.t - a.t);
