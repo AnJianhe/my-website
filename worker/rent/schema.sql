@@ -264,3 +264,21 @@ CREATE TABLE IF NOT EXISTS alert_escalations (
 	expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_alert_escalations_due ON alert_escalations(due_at);
+
+-- 一次性定时交付邮件（scheduled-delivery.js）：owner 手工插入一行，cron 每 15 分钟检查。
+-- 到点后先原子抢占（pending → sending，attempts+1），再从 KV 读当前订单发正常的交付邮件；
+-- 每行只尝试一次（at-most-once），结果写 sent / failed。due_at / claimed_at / sent_at 为毫秒时间戳。
+-- 运行时 scheduled-delivery.js 也会幂等 CREATE TABLE IF NOT EXISTS，兼容尚未重新执行 schema.sql 的 D1。
+-- 详见 docs/scheduled-delivery-email.md；不要通过公开接口写入本表。
+CREATE TABLE IF NOT EXISTS scheduled_delivery_emails (
+	id TEXT PRIMARY KEY,
+	order_id TEXT NOT NULL,
+	due_at INTEGER NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
+	attempts INTEGER NOT NULL DEFAULT 0,
+	claimed_at INTEGER,
+	sent_at INTEGER,
+	last_error TEXT,
+	note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_scheduled_delivery_emails_due ON scheduled_delivery_emails(status, due_at);

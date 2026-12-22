@@ -3,7 +3,7 @@
 > 给未来的自己：这份文档只写**代码里现在真的有的行为**；计划中的东西会明确标「未实现 / 未验证」，不混在一起。
 >
 > - 基线：`origin/master` @ `5f10fd0`（2026-12-13，含 PR #111「恢复到期自动释放」）
-> - 最后核对：2026-12-23（§8：一键装机报名 / 设备 token 鉴权 / 管理员密码信封是否 D1 权威；§7：心跳迁移）
+> - 最后核对：2026-12-23（§9：一次性定时交付邮件；§8：一键装机报名 / 设备 token 鉴权 / 管理员密码信封是否 D1 权威；§7：心跳迁移）
 > - 本文不含任何 token、密钥、客户姓名、订单号、IP；文中的「订单号」「设备号」都是占位符。
 
 ## 0. 现状（先看这段）
@@ -55,6 +55,7 @@
 | `device_alerts` | 设备风险告警记录（`level`、`codes_json`、`detail_json`、`at`） | `/device/report`；替代 KV `alt:`，后台 `/alerts` 读取并合并迁移前旧 KV 记录 |
 | `alert_dedupe` | 告警去重窗口（`ald:` 6 小时、`offline:` 30 小时） | `/device/report`、离线巡夜；替代 KV `ald:` / `offline:` 写 |
 | `alert_escalations` | P1 告警 30 分钟未处理后的升级待办（3 小时 TTL） | `/device/report` 登记；cron `escalateAlerts` 读取/删除；替代 KV `esc:` |
+| `scheduled_delivery_emails` | 一次性定时交付邮件排期（`order_id` / `due_at` / `status` / `attempts` / `claimed_at` / `sent_at` / `last_error` / `note`） | owner 经 D1 API 手工插入 `pending` 行；cron 每 15 分钟原子抢占 → 发正常交付邮件 → 写 `sent` / `failed`。不写订单、不写 KV（§9） |
 | `device_assignments` | 分配历史；`idx_assignments_active` 唯一索引保证「同一设备只有一条未释放记录」 | 同上 |
 | `orders` | 订单镜像（含客户信息、金额、状态、租期、交付状态、IP） | 下单时插入；到账分配改 `status`/`delivered_at`/`expires_at`；释放清 `device_id`；到期脚本改 `expires_at`/`released_at`；清理测试单删行 |
 | `queue` | 排队（`position` 越小越靠前） | 下单入队、到账/退款/清理出队 |
@@ -376,3 +377,34 @@ KV 和 D1 之间没有分布式事务，补偿也只在单个函数里做，跨�
 - **回退**：revert 对应提交即可；D1 新表/行可保留。回滚后旧代码鉴权只读 KV，若新 token 只在 D1
   而 KV 镜像未写成功，该 token 会失效，需管理员 `device-token(reset:true)` 重发并同步 KV（或先
   确认镜像已补齐）。
+
+## 9. 2026-12-23 补记（一次性定时交付邮件）
+
+窄口运维能力：owner 在 D1 `scheduled_delivery_emails` 插入一行排期，cron 到点后发送**正常的交付凭据邮件**
+（复用 `notify.js` 的 `sendDeliveryCodeMail` 模板，可附一段纯文本说明）。没有公开 HTTP 入口；不新增订单、
+不改订单凭据、不写 KV、不影响自动交付邮件和后台重发。完整操作手册见
+[scheduled-delivery-email.md](scheduled-delivery-email.md)。
+
+- **流程**：`scheduled()` 每次 cron（每 15 分钟，**在 `isFourHourSlot` 提前返回之前**）调用
+  `runScheduledDeliveryEmails(env)`。它先幂等建表，读取 `status='pending' AND due_at <= now` 的到期行，
+  用条件 `UPDATE ... SET status='sending', attempts=attempts+1, claimed_at=? WHERE id=? AND status='pending'
+  AND due_at=? AND due_at<=?` 原子抢占；只有 `changes=1` 的那次调用继续。
+- **到点窗口**：`due_at <= now <= due_at + 60 分钟`。60 分钟宽限覆盖 cron 每 15 分钟一次时最多 4 个延迟
+  slot；超过宽限的旧行只标 `failed` / `last_error='expired_grace'`，绝不补发。10:00 北京时间 =
+  2026-12-23T02:00:00Z = `due_at=1797991200000`，宽限到 03:00Z（`1797994800000`）。
+- **订单校验**：从 KV 重新读 `ord:<order_id>`（不缓存，轮换后的当前 RustDesk 验证码生效）；要求 16 位
+  十六进制订单号、JSON 内 `id` 一致、`status='paid'`、未终结（无 `refundedAt`/`finishedAt`/
+  `credentialsRevokedAt`/非滞留释放的 `releasedAt`）、`deliveryState='done'`、`expiresAt > now`、
+  有邮箱、且 RustDesk 凭据齐全或是旧 UU 凭据齐全。任一不满足 → 标 `failed` 短码，不发信。
+- **发信**：RustDesk 订单沿用正常自动交付邮件（主入口 RustDesk，不附旧 UU 备用段）；旧 UU 订单仍用
+  原 UU 模板。`MAIL_FROM` 仍由现有 `env.MAIL_FROM` 提供；`note` 经 `sanitizeDeliveryNote` 去控制字符、
+  统一换行、压缩空行并限制 500 字符后，以纯文本追加在正文末尾；`note` 为空时正文与旧版逐字一致。
+- **at-most-once**：每行只抢占一次；发送后无论成功、HTTP 失败、网络异常、未配置发信服务都不会自动回到
+  `pending`。上游失败标 `failed`（短码），不再重试；发信后写 D1 失败时行留在 `sending`（`stateErrors`
+  计数），同样不重试。宁可少发，不可重发；人工确认上一封没发出后可另插新行显式重排。
+- **日志/存储**：日志只记 `{checked, claimed, sent, failed, expired, stateErrors}` 聚合计数；不记收件人、
+  订单号、凭据、正文、`note` 或上游响应。D1 `last_error` 只存固定短码（或 `mail_http_<三位状态码>`）。
+- **Schema/回退**：`schema.sql` 追加 `scheduled_delivery_emails` 与 `idx_scheduled_delivery_emails_due`；
+  运行时 `ensureScheduledDeliverySchema` 幂等 `CREATE TABLE IF NOT EXISTS`，不需要先手工迁移。回退只需
+  revert 对应提交；已有排期行/表可保留（旧代码不会读它）。上线验证仅做健康检查、schema 只读与合成测试行
+  清理，未发送任何真实邮件。

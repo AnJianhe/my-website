@@ -174,6 +174,31 @@ export async function sendCustomerMail(env, order) {
 	}
 }
 
+/** 交付邮件可选附言的最大长度（纯文本，超出部分截断）。 */
+export const DELIVERY_NOTE_MAX_LENGTH = 500;
+
+/**
+ * 交付邮件附言只接受纯文本：统一换行、去掉控制字符/零宽字符、压缩多余空行并限制长度。
+ * null / 非字符串 / 纯空白 → 空串（调用方不追加任何内容，原有邮件正文保持逐字不变）。
+ */
+export function sanitizeDeliveryNote(value) {
+	if (typeof value !== "string") return "";
+	const text = value
+		.replace(/\r\n?/g, "\n")
+		.replace(/\u00a0/g, " ")
+		.replace(/\t/g, " ")
+		.replace(/[\u200B-\u200D\uFEFF]/g, "")
+		.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+	if (!text) return "";
+	if (text.length <= DELIVERY_NOTE_MAX_LENGTH) return text;
+	let clipped = text.slice(0, DELIVERY_NOTE_MAX_LENGTH);
+	// 不要把代理对截成半个（emoji 等）；宁可少一个字符。
+	if (/[\uD800-\uDBFF]$/.test(clipped)) clipped = clipped.slice(0, -1);
+	return clipped.trimEnd();
+}
+
 /**
  * 交付完成：把当前连接信息发给客户。
  *   · 已配置 RustDesk：优先展示 RustDesk 下载地址、ID、验证码与连接步骤；UU 凭据齐全时仅作备用。
@@ -182,8 +207,11 @@ export async function sendCustomerMail(env, order) {
  * 通过 Resend 发到订单里的下单邮箱；没配 RESEND_API_KEY 时只记日志、返回 sent:false，
  * 交付本身不受影响（凭据已在订单里，后台可以人工补发）。
  * 验证码、协助 ID、邮箱都不进日志。
+ *
+ * 第 4 个参数是可选附言（供一次性定时发送使用）：`{ note }`。
+ * 附言为纯文本、经 sanitizeDeliveryNote 清洗后追加在正文末尾；不传 / 空串时正文与旧版完全一致。
  */
-export async function sendDeliveryCodeMail(env, order, credentials = {}) {
+export async function sendDeliveryCodeMail(env, order, credentials = {}, options = {}) {
 	if (!order || !order.email) return { sent: false, reason: "订单没有邮箱" };
 	if (!env.RESEND_API_KEY) {
 		console.log("mail: 未配置 RESEND_API_KEY，跳过交付邮件");
@@ -222,6 +250,8 @@ export async function sendDeliveryCodeMail(env, order, credentials = {}) {
 				"建议用你自己的 UU 账号，同一时间只在一台设备上登录。",
 				...footer,
 			];
+	const note = sanitizeDeliveryNote(options && typeof options === "object" ? options.note : "");
+	const bodyLines = note ? [...lines, "", note] : lines;
 	try {
 		const res = await fetch("https://api.resend.com/emails", {
 			method: "POST",
@@ -234,7 +264,7 @@ export async function sendDeliveryCodeMail(env, order, credentials = {}) {
 				reply_to: TO_ADDRESS,
 				to: [order.email],
 				subject: "你的 Mac mini 交付信息 · 订单 " + order.id,
-				text: lines.join("\n"),
+				text: bodyLines.join("\n"),
 			}),
 		});
 		if (!res.ok) {

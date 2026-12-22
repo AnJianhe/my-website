@@ -31,6 +31,7 @@ import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { PUBLIC_RENT_PATHS } from "./rent/public-paths.js";
 import { notifyExpiringOrders, notifyPendingOrders } from "./rent/notify.js";
+import { runScheduledDeliveryEmails } from "./rent/scheduled-delivery.js";
 import { notifyUnconfirmedPayments } from "./rent/unconfirmed-payment.js";
 import { releaseExpiredRentals } from "./rent/expiry-d1.js";
 import { auditDrift } from "./rent/drift.js";
@@ -270,10 +271,30 @@ async function readKvInBatches(kv, keys) {
  * 定时任务。
  *
  * cron 每 15 分钟跑一次，但重活按小时分频率：
+ *   · 每 15 分钟：一次性定时交付邮件（D1 排期；只有到点且在宽限期内的 pending 行才发）
  *   · 每 15 分钟：告警升级检查（P1 超时转电话），很轻，只在有记录时才干活
  *   · 每 4 小时：文章同步 GitHub、到期提醒、催款、数据快照
  */
 export async function scheduled(event, env, ctx) {
+	// —— 每 15 分钟：一次性定时交付邮件（D1 排期，仅在 due_at 起 60 分钟宽限内发送）——
+	// 必须放在 isFourHourSlot 之前：10:00 北京时间 = 02:00 UTC；无论 scheduledTime 落在哪个 slot，
+	// 每次 cron 都要检查，不能因为不是 4 小时档就跳过。
+	ctx.waitUntil(
+		runScheduledDeliveryEmails(env)
+			.then((r) => {
+				if (r.checked || r.stateErrors) {
+					console.log("scheduled delivery:", {
+						checked: r.checked,
+						claimed: r.claimed,
+						sent: r.sent,
+						failed: r.failed,
+						expired: r.expired,
+						stateErrors: r.stateErrors,
+					});
+				}
+			})
+			.catch(() => console.error("scheduled delivery failed")),
+	);
 	// —— 每 15 分钟：告警升级 ——
 	ctx.waitUntil(
 		escalateAlerts(env, env.STATS || env.KV)
