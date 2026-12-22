@@ -13,7 +13,7 @@
 - jq 只在系统没有 `jq` 时由安装器复制到 `~/.rent-agent/bin/jq`（0755，root 不需写系统目录），并把该目录加入 rent-agent LaunchAgent 的 `PATH`。系统已有 `jq` 时不覆盖。
 - 这两个二进制只做各自声明的用途；不授予其他权限。`rustdesk-password-helper` 的安全边界见 `docs/rustdesk-auto-binding.md`。
 - **许可**：`jq` 以 MIT 许可发布；完整许可文本随 App 内嵌在 `Resources/jq-LICENSE.txt`（来自 [jq-1.7.1 COPYING](https://raw.githubusercontent.com/jqlang/jq/jq-1.7.1/COPYING)），再分发时请保留。`rustdesk-password-helper` 来自本仓库 `scripts/rent-agent/rustdesk-password-helper.c`（项目自有源码），不含第三方组件。
-- **RustDesk 本体不随本 App 分发**：安装时才从官方 GitHub release 下载 arm64 DMG 并校验哈希，由用户/设备直接按 RustDesk 自己的许可（GPLv3）获取；公开包内不包含 RustDesk 源码或 app 二进制。UU Remote 同理不在包内、不自动安装。
+- **RustDesk 本体不随本 App 分发**：安装时才从官方 GitHub release 下载 arm64 DMG 并校验哈希，由用户/设备直接按 RustDesk 自己的许可（AGPL-3.0）获取；公开包内不包含 RustDesk 源码或 app 二进制。UU Remote 同理不在包内、不自动安装。
 - 可复现校验（在仓库根）：
 
 ```bash
