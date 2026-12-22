@@ -68,3 +68,29 @@ test("quarter-hour cron 跑告警升级，并检查有单的机器有没有掉�
 		"有单没心跳的设备要记一次告警标记：" + f.writes.join(","),
 	);
 });
+
+test("收款待确认按小时检查，满 9 小时后只提醒一次", async (t) => {
+	const f = fixture();
+	f.values.set("ord:claimed", JSON.stringify({
+		id: "claimed", status: "reserved", paidClaimedAt: Date.UTC(2026, 11, 12, 11, 5),
+	}));
+	const clock = t.mock.method(Date, "now", () => Date.UTC(2026, 11, 12, 20));
+	const reminders = () => f.mails.filter((mail) => mail.subject.startsWith("收款待确认："));
+
+	await run(f, 20); // 8 小时 55 分钟，尚未到点
+	assert.equal(reminders().length, 0);
+
+	clock.mock.mockImplementation(() => Date.UTC(2026, 11, 12, 20, 15));
+	assert.equal(await run(f, 20, 15), 2); // 已满 9 小时，但不是整点
+	assert.equal(reminders().length, 0);
+
+	clock.mock.mockImplementation(() => Date.UTC(2026, 11, 12, 21));
+	assert.equal(await run(f, 21), 3); // 9 小时 55 分钟；仅多跑收款提醒
+	assert.equal(reminders().length, 1);
+	assert.match(reminders()[0].text, /12 小时以内/);
+	assert.ok(f.writes.includes("nt:unconfirmed:claimed"));
+
+	clock.mock.mockImplementation(() => Date.UTC(2026, 11, 12, 22));
+	assert.equal(await run(f, 22), 3);
+	assert.equal(reminders().length, 1);
+});
