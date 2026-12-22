@@ -282,21 +282,24 @@ chmod 644 "$STAGE/SHA256SUMS"
 # ---------- zip ----------
 rm -f "$OUTPUT" "$OUTPUT.sha256"
 cd "$STAGE"
-if command -v zip >/dev/null 2>&1; then
+PY=""
+if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+	PY="python3"
+elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+	PY="python"
+fi
+# 优先用 stdlib 打包器：统一写入 UTF-8 文件名标记和 Unix 权限位，避免 macOS Info-ZIP
+# 与 Windows 解压器在中文 app 名/可执行位上的差异。
+if [[ -n "$PY" ]]; then
+	"$PY" "$SCRIPT_DIR/oneclick-zip.py" "$OUTPUT" "$STAGE" "$APP_NAME" BUILD-INFO.txt SHA256SUMS || die "Python 打包失败"
+elif command -v zip >/dev/null 2>&1; then
 	zip -qry "$OUTPUT" "$APP_NAME" BUILD-INFO.txt SHA256SUMS || die "zip 打包失败"
 elif command -v ditto >/dev/null 2>&1; then
 	ditto -c -k --sequesterRsrc --keepParent "$APP_NAME" "$OUTPUT" >/dev/null 2>&1 || die "ditto 打包失败"
 	# ditto 只能包一个根；补上版本/签名信息到独立的 .txt，zip 外仍保留 .sha256。
 	cp "$STAGE/BUILD-INFO.txt" "$OUTPUT.build-info.txt"
 else
-	PY=""
-	if command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-		PY="python3"
-	elif command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
-		PY="python"
-	fi
-	[[ -n "$PY" ]] || die "没有 zip/ditto/python，无法打包"
-	"$PY" "$SCRIPT_DIR/oneclick-zip.py" "$OUTPUT" "$STAGE" "$APP_NAME" BUILD-INFO.txt SHA256SUMS || die "Python 打包失败"
+	die "没有 python3/python、zip 或 ditto，无法打包"
 fi
 
 ZIP_HASH="$(sha256_file "$OUTPUT")"
