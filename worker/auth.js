@@ -104,6 +104,138 @@ async function putUser(env, user) {
 	await env.STATS.put("u:" + cleanName(user.name), JSON.stringify(user));
 }
 
+/* ---------------- 登录会话 / 限流（D1 兜底） ---------------- */
+
+/**
+ * Cloudflare KV 免费版每天只有 1000 次写入，和访问统计、设备心跳共用。
+ * 额度耗尽后 KV 写入会抛错（429 / free usage limit），登录不能因此 500：
+ *   · 会话：先写 KV；KV 写失败再写 D1（RENT_DB）。只有成功落盘才发 token，绝不发"假会话"。
+ *   · 限流：D1 可用时直接用 D1 原子计数；D1 不可用才退回 KV。
+ * D1 里只存 token 的 SHA-256 和 IP 的哈希，不存明文 token / IP。
+ */
+const LOGIN_MAX_ATTEMPTS = 10;
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+
+const AUTH_SCHEMA_STATEMENTS = [
+	`CREATE TABLE IF NOT EXISTS auth_sessions (
+		token_hash TEXT PRIMARY KEY,
+		user TEXT NOT NULL,
+		exp INTEGER NOT NULL
+	)`,
+	`CREATE TABLE IF NOT EXISTS auth_login_attempts (
+		ip_hash TEXT PRIMARY KEY,
+		count INTEGER NOT NULL,
+		exp INTEGER NOT NULL
+	)`,
+];
+const authSchemaReady = new WeakSet();
+
+function hasD1(env) {
+	return !!(env && env.RENT_DB && typeof env.RENT_DB.prepare === "function");
+}
+
+/** 幂等建表：生产 D1 可能还没执行过新 schema；只建新表，不改旧表。 */
+async function ensureAuthSchema(env) {
+	if (!hasD1(env)) throw new Error("D1 not bound");
+	const db = env.RENT_DB;
+	if (authSchemaReady.has(db)) return db;
+	for (const sql of AUTH_SCHEMA_STATEMENTS) await db.prepare(sql).run();
+	authSchemaReady.add(db);
+	return db;
+}
+
+async function putSessionD1(env, token, session) {
+	const db = await ensureAuthSchema(env);
+	await db
+		.prepare("INSERT OR REPLACE INTO auth_sessions (token_hash, user, exp) VALUES (?1, ?2, ?3)")
+		.bind(await sha256Hex(token), session.user, session.exp)
+		.run();
+}
+
+async function getSessionD1(env, token) {
+	if (!hasD1(env) || !/^[0-9a-f]{64}$/i.test(token)) return null;
+	try {
+		const db = await ensureAuthSchema(env);
+		const row = await db
+			.prepare("SELECT user, exp FROM auth_sessions WHERE token_hash = ?1")
+			.bind(await sha256Hex(token))
+			.first();
+		if (!row || typeof row.user !== "string" || !row.user) return null;
+		return { user: row.user, exp: Number(row.exp) || 0 };
+	} catch {
+		return null;
+	}
+}
+
+async function deleteSessionD1(env, token) {
+	if (!hasD1(env) || !/^[0-9a-f]{64}$/i.test(token)) return;
+	try {
+		const db = await ensureAuthSchema(env);
+		await db.prepare("DELETE FROM auth_sessions WHERE token_hash = ?1").bind(await sha256Hex(token)).run();
+	} catch { /* 清 cookie 已能登出；D1 清理失败不阻塞 */ }
+}
+
+/**
+ * 读取某个 IP 的登录失败计数。优先 D1（不占 KV 写入额度）；D1 未绑定或查询失败时退回 KV。
+ * 两者都读不到时向上抛，由 handleLogin 返回 503，不能伪装成“用户名或密码错误”。
+ */
+async function readLoginAttempts(env, ip) {
+	if (hasD1(env)) {
+		try {
+			const db = await ensureAuthSchema(env);
+			const key = await sha256Hex("login-ip:" + ip);
+			const row = await db.prepare("SELECT count, exp FROM auth_login_attempts WHERE ip_hash = ?1").bind(key).first();
+			const exp = row ? Number(row.exp) || 0 : 0;
+			return { store: "d1", key, count: exp > Date.now() ? Number(row.count) || 0 : 0 };
+		} catch { /* D1 故障时退回 KV */ }
+	}
+	const key = "r:" + ip;
+	return { store: "kv", key, count: Number((await env.STATS.get(key)) || 0) };
+}
+
+/**
+ * 记一次登录失败。返回 true 表示计数已落盘；false 表示 KV / D1 都写不进去，
+ * 此时无法保证“5 分钟 10 次”的限流，调用方应返回 503，而不是静默放行成 401。
+ */
+async function recordFailedLogin(env, ip, attempt) {
+	if (attempt.store === "d1") {
+		try {
+			const db = await ensureAuthSchema(env);
+			const now = Date.now();
+			const exp = now + LOGIN_WINDOW_MS;
+			await db
+				.prepare(
+					`INSERT INTO auth_login_attempts (ip_hash, count, exp) VALUES (?1, 1, ?2)
+					ON CONFLICT(ip_hash) DO UPDATE SET
+						count = CASE WHEN auth_login_attempts.exp > ?3 THEN auth_login_attempts.count + 1 ELSE 1 END,
+						exp = CASE WHEN auth_login_attempts.exp > ?3 THEN auth_login_attempts.exp ELSE ?2 END`,
+				)
+				.bind(attempt.key, exp, now)
+				.run();
+			return true;
+		} catch { /* D1 写失败时退回 KV */ }
+	}
+	try {
+		const key = "r:" + ip;
+		const current = Number((await env.STATS.get(key)) || 0);
+		await env.STATS.put(key, String(current + 1), { expirationTtl: 300 });
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+async function clearLoginAttempts(env, ip, attempt) {
+	// 成功登录后把两套计数都清掉，避免 D1/KV 切换时留下旧的 429 记录。
+	try {
+		if (attempt.store === "d1") {
+			const db = await ensureAuthSchema(env);
+			await db.prepare("DELETE FROM auth_login_attempts WHERE ip_hash = ?1").bind(attempt.key).run();
+		}
+	} catch {}
+	try { await env.STATS.delete("r:" + ip); } catch {}
+}
+
 async function currentUser(request, env) {
 	// 优先 cookie；cookie 写不进去的设备（部分手机浏览器）用 Authorization: Bearer 兜底
 	let token = getCookie(request, "sid");
@@ -113,10 +245,18 @@ async function currentUser(request, env) {
 		if (m) token = m[1];
 	}
 	if (!token) return null;
-	const raw = await env.STATS.get("s:" + token);
-	if (!raw) return null;
-	const s = JSON.parse(raw);
-	if (!s.exp || s.exp < Date.now()) return null;
+	// KV 未绑定属于部署故障，保持和以前一样向上抛（由各入口转 503/500），不要伪装成“未登录”。
+	if (!env.STATS || typeof env.STATS.get !== "function") throw new Error("STATS KV not bound");
+	let s = null;
+	try {
+		const raw = await env.STATS.get("s:" + token);
+		if (raw) s = JSON.parse(raw);
+	} catch {
+		s = null;
+	}
+	// KV 没有（例如 KV 写入额度耗尽时会话落在 D1）再查 D1 兜底
+	if (!s) s = await getSessionD1(env, token);
+	if (!s || !s.exp || s.exp < Date.now()) return null;
 	return await getUser(env, s.user);
 }
 
@@ -182,29 +322,55 @@ async function handleLogin(request, env) {
 	const password = String(body.password || "");
 	const ip = request.headers.get("cf-connecting-ip") || "unknown";
 
-	// 简单的暴力破解限制：同 IP 5 分钟内最多 10 次
-	const rlKey = "r:" + ip;
-	const attempts = Number((await env.STATS.get(rlKey)) || 0);
-	if (attempts >= 10) return json({ ok: false, error: "尝试次数过多，请 5 分钟后再试" }, 429);
+	// 简单的暴力破解限制：同 IP 5 分钟内最多 10 次。
+	// 限流状态读不到（KV/D1 都故障）时既不能校验密码，也不能说成“用户名或密码错误”，明确返回 503。
+	let attempt;
+	let user;
+	try {
+		attempt = await readLoginAttempts(env, ip);
+		if (attempt.count >= LOGIN_MAX_ATTEMPTS) return json({ ok: false, error: "尝试次数过多，请 5 分钟后再试" }, 429);
+		user = await getUser(env, name);
+	} catch {
+		return json({ ok: false, error: "登录服务暂时不可用，请稍后再试" }, 503);
+	}
 
-	const user = await getUser(env, name);
 	if (!user) {
-		await env.STATS.put(rlKey, String(attempts + 1), { expirationTtl: 300 });
+		if (!(await recordFailedLogin(env, ip, attempt))) return json({ ok: false, error: "登录服务暂时不可用，请稍后再试" }, 503);
 		return json({ ok: false, error: "用户名或密码错误" }, 401);
 	}
 
 	const hash = await pbkdf2(password, user.salt, user.iter || PBKDF2_ITER);
 	if (!safeEqual(hash, user.hash)) {
-		await env.STATS.put(rlKey, String(attempts + 1), { expirationTtl: 300 });
+		if (!(await recordFailedLogin(env, ip, attempt))) return json({ ok: false, error: "登录服务暂时不可用，请稍后再试" }, 503);
 		return json({ ok: false, error: "用户名或密码错误" }, 401);
 	}
 
-	await env.STATS.delete(rlKey);
+	// 密码已通过：清限流是尽力而为，不能因为清理失败把成功登录变成 500。
+	await clearLoginAttempts(env, ip, attempt);
 
 	const token = randomHex(32);
-	await env.STATS.put("s:" + token, JSON.stringify({ user: user.name, exp: Date.now() + SESSION_TTL * 1000 }), {
-		expirationTtl: SESSION_TTL,
-	});
+	const session = { user: user.name, exp: Date.now() + SESSION_TTL * 1000 };
+	let saved = false;
+	let kvError = null;
+	try {
+		await env.STATS.put("s:" + token, JSON.stringify(session), { expirationTtl: SESSION_TTL });
+		saved = true;
+	} catch (error) {
+		kvError = error;
+	}
+	if (!saved) {
+		// KV 写入额度耗尽（429）等：会话退回 D1。只有 D1 写成功才发 token；都失败则明确 503。
+		try {
+			await putSessionD1(env, token, session);
+			saved = true;
+		} catch (d1Error) {
+			console.error("login session persist failed", {
+				kv: kvError instanceof Error ? String(kvError.message || "").slice(0, 160) : "error",
+				d1: d1Error instanceof Error ? String(d1Error.message || "").slice(0, 160) : "error",
+			});
+		}
+	}
+	if (!saved) return json({ ok: false, error: "登录服务暂时不可用，请稍后再试" }, 503);
 
 	return json(
 		// 同时返回 token：cookie 写不进去的浏览器可以存起来，用 Authorization: Bearer 兜底
@@ -216,7 +382,10 @@ async function handleLogin(request, env) {
 
 async function handleLogout(request, env) {
 	const token = getCookie(request, "sid");
-	if (token) await env.STATS.delete("s:" + token).catch(() => {});
+	if (token) {
+		await env.STATS.delete("s:" + token).catch(() => {});
+		await deleteSessionD1(env, token);
+	}
 	return json({ ok: true }, 200, { "set-cookie": sessionCookie("", 0) });
 }
 
