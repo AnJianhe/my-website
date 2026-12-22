@@ -44,4 +44,7 @@ export const PUBLIC_RENT_PATHS = [
 	"/rent/api/config/actions/confirm",
 	"/rent/api/config/actions/result",
 	"/rent/api/config/actions/cancel",
+	// 一键装机报名：入口只放行；必须 POST + x-enroll-code（不读 URL），
+	// 一码一兑 / SN→deviceId 幂等 / 活跃订单拒绝 都在 enroll.js 内部校验。
+	"/rent/api/enroll",
 ];

@@ -26,6 +26,7 @@ import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { handleRentConfig } from "./config-api.js";
 import { clearRustdeskCredentials, customerRustdeskCredential } from "./rustdesk.js";
+import { handleEnroll } from "./enroll.js";
 
 const ORDER_PREFIX = "ord:";
 // 预订单定金：客户先付这笔锁位，交付时从全款里扣掉
@@ -286,6 +287,8 @@ function publicOrder(order) {
 async function handle(request, env) {
 	const url = new URL(request.url), path = innerPath(url.pathname), kv = env.KV;
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
+	// 一键装机报名：只支持 POST + x-enroll-code；一码一兑由 D1 原子核销，详见 enroll.js。
+	if (path === "/enroll") return handleEnroll(request, env);
 	// 专用配置密码会话：与设备 token / 管理员口令分离；未配置时由模块 fail closed。
 	if (path.startsWith("/config/")) return handleRentConfig(request, env, path);
 	// 公开埋点：无鉴权、不做业务判断、失败静默 204。
