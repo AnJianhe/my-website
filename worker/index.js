@@ -52,9 +52,28 @@ export default {
 	},
 };
 
+/** 只提取排查需要的字段；不记录请求体 / 查询串，避免把凭据或客户信息写进日志。 */
+function describeError(error) {
+	if (error instanceof Error) {
+		return {
+			name: error.name || "Error",
+			message: String(error.message || "").slice(0, 500),
+			stack: typeof error.stack === "string" ? error.stack.slice(0, 2000) : undefined,
+		};
+	}
+	return { message: String(error ?? "").slice(0, 500) };
+}
+
 /** 未捕获异常：记日志 + 限流告警，绝不把堆栈暴露给访客 */
 async function handleUncaught(env, request, error) {
-	console.error("uncaught request");
+	let method = "";
+	let path = "";
+	try {
+		method = request.method;
+		path = new URL(request.url).pathname;
+	} catch {}
+	// 之前只打 "uncaught request"，真实异常（例如 KV 写入 429）被完全吞掉；现在把错误本身记下来。
+	console.error("uncaught request", { method, path, error: describeError(error) });
 	try {
 		const kv = env.STATS || env.KV;
 		if (kv) {
@@ -68,7 +87,7 @@ async function handleUncaught(env, request, error) {
 			}
 		}
 	} catch (inner) {
-		console.error("error-report failed");
+		console.error("error-report failed", { message: inner instanceof Error ? String(inner.message || "").slice(0, 200) : "error" });
 	}
 	const isApi = request.url.includes("/api/") || request.url.includes("/rent/api/");
 	if (isApi) {

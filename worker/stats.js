@@ -122,7 +122,12 @@ function trackVerdict(request, url) {
 	return "ok";
 }
 
-/** 被机房/VPN 过滤的访问：只记时间、路径、国家、ASN，不存 IP，保留 24 小时。 */
+/**
+ * 被机房/VPN 过滤的访问：只记时间、路径、国家、ASN，不存 IP，保留 24 小时。
+ *
+ * KV 免费版每天只有 1000 次写入，和登录会话、设备心跳共用。这里只是留个“有没有人来过”的痕迹，
+ * 不需要每个 IP 每分钟一条：按「ASN + 路径 + 北京日期」每天只写一条，先读后写，读不占写入额度。
+ */
 async function recordFilteredVisit(request, env, url) {
 	try {
 		const cf = request.cf || {};
@@ -130,9 +135,9 @@ async function recordFilteredVisit(request, env, url) {
 		const sig = "x|" + asn + "|" + url.pathname;
 		let h = 0;
 		for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
-		const dedupeKey = "dx:" + (h >>> 0).toString(36);
-		if (await env.STATS.get(dedupeKey)) return;
-		await env.STATS.put(dedupeKey, "1", { expirationTtl: 60 });
+		const day = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+		const key = "vx:" + (h >>> 0).toString(36) + ":" + day;
+		if (await env.STATS.get(key)) return;
 		const rec = {
 			t: Date.now(),
 			p: url.pathname,
@@ -141,7 +146,6 @@ async function recordFilteredVisit(request, env, url) {
 			asorg: typeof cf.asOrganization === "string" ? cf.asOrganization.slice(0, 60) : "",
 			why: "datacenter",
 		};
-		const key = "vx:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
 		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: 86400 });
 	} catch { /* 统计失败绝不影响页面 */ }
 }
@@ -181,18 +185,17 @@ export async function trackVisit(request, env, ctx) {
 		ua: ua.slice(0, 180),
 	};
 
-	// 60 秒内同 IP 同页面只记一次（KV TTL 下限就是 60 秒）
+	// 同 IP 同页面同一分钟内只记一条：key 直接按分钟分桶，天然去重，一次访问只写 1 次 KV。
+	// 之前先写 60 秒去重键、再写记录（2 次写入），会把每天 1000 次的 KV 写入额度耗在统计上。
 	let h = 0;
 	const sig = ip + "|" + rec.p;
 	for (let i = 0; i < sig.length; i++) h = (h * 31 + sig.charCodeAt(i)) | 0;
-	const dedupeKey = "d:" + (h >>> 0).toString(36);
-
+	const minute = Math.floor(Date.now() / 60000);
+	// key 仍以时间开头，保持和旧格式一样按时间排序（管理端只 list 前 1000 个，不能打乱顺序）。
+	const key = "v:" + minute.toString(36) + ":" + (h >>> 0).toString(36);
 	const job = (async () => {
-		const seen = await env.STATS.get(dedupeKey);
-		if (seen) return;
-		// KV 的 expirationTtl 最小是 60 秒，写更小的值会直接抛错
-		await env.STATS.put(dedupeKey, "1", { expirationTtl: 60 });
-		const key = "v:" + Date.now().toString(36) + ":" + Math.random().toString(36).slice(2, 8);
+		// 这一分钟已经记过就跳过（读不占 KV 写入额度）；key 带分钟桶，并发漏读也只会覆盖同一条。
+		if (await env.STATS.get(key)) return;
 		await env.STATS.put(key, JSON.stringify(rec), { expirationTtl: TTL });
 	})();
 	const p = job.catch(() => {});

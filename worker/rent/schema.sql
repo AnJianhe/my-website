@@ -169,3 +169,17 @@ CREATE TABLE IF NOT EXISTS enroll_serials (
 	created_at INTEGER NOT NULL,
 	updated_at INTEGER NOT NULL
 );
+
+-- 站点登录（auth.js）：KV 写入额度耗尽时的会话/限流兜底。
+-- 运行时 auth.js 也会幂等 CREATE TABLE IF NOT EXISTS，兼容尚未重新执行 schema.sql 的 D1。
+-- 会话只存 token 的 SHA-256，限流只存 IP 的 SHA-256，均不存明文。
+CREATE TABLE IF NOT EXISTS auth_sessions (
+	token_hash TEXT PRIMARY KEY,
+	user TEXT NOT NULL,
+	exp INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_login_attempts (
+	ip_hash TEXT PRIMARY KEY,
+	count INTEGER NOT NULL,
+	exp INTEGER NOT NULL
+);
