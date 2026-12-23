@@ -154,9 +154,10 @@ export function shell({ title, user, body }) {
 (function(){
   var b = document.getElementById('logout');
   if (b) b.addEventListener('click', function(){
-    try { localStorage.removeItem('sid_token'); } catch (e) {}
-    fetch('/api/auth/logout', { method:'POST', headers:{'content-type':'application/json'} })
-      .then(function(){ location.href = '/blog/'; });
+    var headers = {'content-type':'application/json'};
+    try { var token = localStorage.getItem('sid_token'); if (token) headers.authorization = 'Bearer ' + token; localStorage.removeItem('sid_token'); } catch (e) {}
+    fetch('/api/auth/logout', { method:'POST', headers:headers })
+      .finally(function(){ location.href = '/blog/'; });
   });
 })();
 </script>
