@@ -237,13 +237,11 @@ async function clearLoginAttempts(env, ip, attempt) {
 }
 
 async function currentUser(request, env) {
-	// 优先 cookie；cookie 写不进去的设备（部分手机浏览器）用 Authorization: Bearer 兜底
-	let token = getCookie(request, "sid");
-	if (!token) {
-		const auth = request.headers.get("authorization") || "";
-		const m = /^Bearer\s+([0-9a-f]{64})$/i.exec(auth);
-		if (m) token = m[1];
-	}
+	// 显式 Bearer 表示当前页面选择的会话，不能被残留的旧 Cookie 覆盖。
+	// 有 Authorization 但格式不对时拒绝，不退回另一账号的 Cookie。
+	const auth = request.headers.get("authorization");
+	const match = auth === null ? null : /^Bearer\s+([0-9a-f]{64})$/i.exec(auth);
+	const token = auth === null ? getCookie(request, "sid") : (match ? match[1] : "");
 	if (!token) return null;
 	// KV 未绑定属于部署故障，保持和以前一样向上抛（由各入口转 503/500），不要伪装成“未登录”。
 	if (!env.STATS || typeof env.STATS.get !== "function") throw new Error("STATS KV not bound");
@@ -381,8 +379,9 @@ async function handleLogin(request, env) {
 }
 
 async function handleLogout(request, env) {
-	const token = getCookie(request, "sid");
-	if (token) {
+	const cookie = getCookie(request, "sid");
+	const match = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "");
+	for (const token of new Set([cookie, match && match[1]].filter(Boolean))) {
 		await env.STATS.delete("s:" + token).catch(() => {});
 		await deleteSessionD1(env, token);
 	}

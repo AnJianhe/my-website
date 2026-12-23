@@ -1475,12 +1475,16 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                 if (attempt < 2) await new Promise(r => setTimeout(r, 1200));
             }
             if (!response || !response.ok || !data || !data.ok || !data.user) {
-                location.href = '/login/?next=/rent/admin/';
+                loading.textContent = '未检测到有效登录状态。请检查浏览器是否允许本站 Cookie 和存储，然后';
+                const login = document.createElement('a');
+                login.href = '/login/?next=%2Frent%2Fadmin%2F';
+                login.textContent = '重新登录';
+                loading.appendChild(login);
                 return;
             }
             const role = data.user.role;
             if (role !== 'admin' && role !== 'rent_admin') {
-                location.href = '/blog/';
+                loading.textContent = '当前登录账号没有租赁管理权限。请确认使用管理员账号，或退出后切换账号。';
                 return;
             }
             root.dataset.adminRole = role;
@@ -4171,8 +4175,9 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
         button.addEventListener('click', async () => {
             button.disabled = true;
             try {
-                await fetch('/api/auth/logout', { method: 'POST', headers: { 'content-type': 'application/json' } });
+                await fetch('/api/auth/logout', { method: 'POST', headers: authHeaders({ 'content-type': 'application/json' }) });
             } catch (error) { /* 即使请求失败也离开页面 */ }
+            try { localStorage.removeItem('sid_token'); } catch (error) {}
             location.href = '/blog/';
         });
     }

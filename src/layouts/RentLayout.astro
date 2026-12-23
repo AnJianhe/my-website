@@ -69,7 +69,9 @@ const backgroundStyle = rentBackgroundImage
 				if (!link || !window.fetch) return;
 				// 已经在管理页上就不必再显示返回自己的入口
 				if (location.pathname.replace(/\/+$/, "") === "/rent/admin") return;
-				fetch("/api/auth/me", { headers: { accept: "application/json" }, credentials: "same-origin" })
+				var headers = { accept: "application/json" };
+				try { var token = localStorage.getItem("sid_token"); if (token) headers.authorization = "Bearer " + token; } catch (_) {}
+				fetch("/api/auth/me", { headers: headers, credentials: "same-origin", cache: "no-store" })
 					.then(function (r) { return r.json(); })
 					.then(function (d) {
 						if (!d || !d.ok || !d.user) return;

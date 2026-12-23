@@ -300,3 +300,14 @@ test("经 worker 路由（KV 写限额）：不存在账号是 401 而不是 unc
 	assert.equal(meBody.ok, true);
 	assert.equal(meBody.user.name, "erin");
 });
+
+test("Bearer 会话优先于旧 Cookie，非法 Bearer 不回退旧账号，退出撤销两者", async () => {
+ const kv=makeKv(); await seedUser(kv,'alice','password-alice','user'); await seedUser(kv,'admin','password-admin','admin');
+ const a='a'.repeat(64), b='b'.repeat(64), exp=Date.now()+60000;
+ kv.data.set('s:'+a,JSON.stringify({user:'alice',exp})); kv.data.set('s:'+b,JSON.stringify({user:'admin',exp}));
+ const env={STATS:kv};
+ assert.equal((await currentUser(meRequest({cookie:'sid='+a,bearer:b}),env)).name,'admin');
+ assert.equal(await currentUser(meRequest({cookie:'sid='+a,bearer:'not-valid'}),env),null);
+ const req=new Request('https://example.test/api/auth/logout',{method:'POST',headers:{cookie:'sid='+a,authorization:'Bearer '+b}});
+ await handleLogout(req,env); assert.equal(kv.data.has('s:'+a),false); assert.equal(kv.data.has('s:'+b),false);
+});
