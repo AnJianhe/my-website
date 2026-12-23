@@ -50,6 +50,23 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                         <pre id="qo-out" class="text-xs mt-2" style="white-space:pre-wrap;margin:0"></pre>
                     </section>
 
+                    <section class="admin-block" aria-labelledby="admin-h-enroll">
+                        <div class="admin-block-head"><h2 id="admin-h-enroll" class="admin-block-title">新 Mac 装机码</h2></div>
+                        <p class="admin-note">每个码只能使用一次，默认 30 分钟有效；仅在签发后显示一次，请通过安全渠道交给装机人员。</p>
+                        <div class="flex flex-wrap gap-2 items-center">
+                            <label for="enroll-ttl">有效期（分钟，5–120）</label>
+                            <input id="enroll-ttl" class="input" type="number" min="5" max="120" step="1" value="30" style="max-width:100px" />
+                            <button id="enroll-issue" type="button" class="admin-btn admin-btn--primary admin-btn--sm">签发一次性装机码</button>
+                        </div>
+                        <p id="enroll-status" role="status" aria-live="polite" class="admin-status"></p>
+                        <div id="enroll-result" class="hidden admin-credential" role="alert">
+                            <p class="admin-credential-title">装机码只显示这一次</p>
+                            <p id="enroll-expiry" class="admin-credential-desc"></p>
+                            <textarea id="enroll-code" readonly rows="3" class="admin-credential-token" aria-label="一次性装机码"></textarea>
+                            <button id="enroll-dismiss" type="button" class="admin-btn admin-btn--primary admin-btn--block">已安全保存，关闭</button>
+                        </div>
+                    </section>
+
                     <div id="rent-content" class="hidden">
                         <div id="rent-alerts"></div>
                         <div id="rent-device-alerts"></div>
@@ -3670,6 +3687,45 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
         document.getElementById('rent-dismiss-token').addEventListener('click', () => {
             document.getElementById('rent-device-token').value = '';
             document.getElementById('rent-credential').classList.add('hidden');
+        });
+        const enrollButton = document.getElementById('enroll-issue');
+        const enrollResult = document.getElementById('enroll-result');
+        const enrollCode = document.getElementById('enroll-code');
+        const enrollStatus = document.getElementById('enroll-status');
+        function clearEnrollCode() {
+            enrollCode.value = '';
+            document.getElementById('enroll-expiry').textContent = '';
+            enrollResult.classList.add('hidden');
+            enrollButton.disabled = false;
+        }
+        document.getElementById('enroll-dismiss').addEventListener('click', clearEnrollCode);
+        window.addEventListener('pagehide', clearEnrollCode);
+        enrollButton.addEventListener('click', async () => {
+            const ttl = Number(document.getElementById('enroll-ttl').value);
+            if (!Number.isInteger(ttl) || ttl < 5 || ttl > 120) {
+                enrollStatus.textContent = '有效期必须是 5–120 分钟的整数。';
+                return;
+            }
+            enrollButton.disabled = true;
+            enrollStatus.textContent = '正在签发，请勿重复操作…';
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 15000);
+            try {
+                const response = await fetch('/api/admin/rent/enroll-code', {
+                    method: 'POST', headers: authHeaders({'content-type': 'application/json'}),
+                    body: JSON.stringify({limit: 1, ttlMinutes: ttl}), cache: 'no-store', signal: controller.signal
+                });
+                const data = await response.json();
+                if (!response.ok) throw new Error(data.error || ('请求失败 (' + response.status + ')'));
+                if (!data || !Array.isArray(data.codes) || data.codes.length !== 1 || typeof data.codes[0] !== 'string' || !data.codes[0] || !Number.isFinite(data.expiresAt)) throw new Error('响应不完整');
+                enrollCode.value = data.codes[0];
+                document.getElementById('enroll-expiry').textContent = '有效期至 ' + new Date(data.expiresAt).toLocaleString('zh-CN', {timeZone: 'Asia/Shanghai'}) + '（北京时间）。关闭后无法再次查看。';
+                enrollResult.classList.remove('hidden');
+                enrollStatus.textContent = '签发成功，请安全保存后关闭。';
+            } catch (error) {
+                enrollStatus.textContent = '签发未确认：' + (error.message || '网络错误') + '。请求可能已在服务端成功但响应丢失，该码无法找回；请重新签发新码。';
+                enrollButton.disabled = false;
+            } finally { clearTimeout(timer); }
         });
         // ---- 交付绑定对话框 ----
         const bindDialog = document.getElementById('bind-dialog');
