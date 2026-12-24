@@ -62,7 +62,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.2**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.2 = 设备 token 不再进 curl argv、心跳响应原文不写日志；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.6.1**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.2 = 设备 token 不再进 curl argv、心跳响应原文不写日志；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
@@ -424,27 +424,16 @@ rm -rf ~/.rent-agent/install-ai-tools.sh ~/.rent-agent/ai-tools-cache ~/.rent-ag
 
 > 换新凭据需要 `uuyc-cli`（默认 `/usr/local/bin/uuyc-cli`，可用 `UUYC_CLI` 指定）。和交付一样，它来自 UU 远程自带的命令行工具；重置脚本清 keychain 后 UU 需要重新登录，没登录时 `assist reset-code` 会失败，脚本会如实上报 `rotated:false` 并保留待办，下次心跳继续重试。
 
-## 交付前客户隔离重置（部分隔离，不是保证）
+## 交付前客户隔离重置（v5.6.1：仅部分清理）
 
-`reset-macos.sh` 在每次交付前清掉上一租客的**用户级**数据。**这是部分隔离，只用于降低上一租客的数据残留，不能保证隔离或彻底清除**：
+`reset-macos.sh` 保留整个 Keychain、浏览器 profile/Cookie/WebKit，以及已识别的 UU 远程和 RustDesk 数据；清理候选包含远控命名的嵌套目录时整项跳过，无法遍历时也跳过；跳过的混合目录列为 sharedSkipped，可能仍含租客数据，须人工核验。未知命名或存储位置不能保证自动识别，必须做真机核验。
 
-- **默认 dry-run**：不带参数或 `--dry-run` 只打印计划、不删除、不移动任何文件；手动 `--apply` 默认只清登录态/会话/凭据，不碰六个用户目录；代理交付默认额外带 `--wipe-user-data`（见下）。
-- **会清理**（存在才删）：浏览器 profile/登录态（Chrome、Chromium、Edge、Firefox、Brave、Arc、Opera、Vivaldi）、`~/Library/Safari`、`~/Library/WebKit`、`~/Library/Cookies`、Safari/Chrome/Edge/Firefox 容器目录、`~/Library/Keychains` 里的条目（保留目录本身）、`~/.ssh`、`~/.aws`、`~/.config`、`~/.claude`、`~/.codex`、shell 历史与 `~/.git-credentials`、`~/.netrc` 等令牌缓存文件、`/Users/Shared` 的直接子项（保留目录本身，跳过 macOS 管理的 `SC Info`）。
-- **受保护、永不删除**：`~/.rent-agent`（代理脚本、`rent-agent.env`、日志）、`~/Library/LaunchAgents/com.cathe.rentagent.plist`、`reset-macos.sh` 自身所在目录；也绝不删主目录本身、`/Users/Shared` 本体、系统路径、其他账户。
-- **做不到**：不清理系统级残留（`/Library`、`/Applications`、系统日志、其他账户）、不做整盘擦除、不碰 recovery 分区、不注销当前会话、不结束正在运行的浏览器/应用，也不保证 keychain/登录态被清干净（账户可能仍处于登录状态，keychain 只删条目且可能被系统进程持有）。删完会逐项回查残留，有残留就报 `passed:false` 并放弃交付。
-- **安全校验**：仅支持 macOS；`--apply` 会校验当前账户必须是租客账户（默认 `rent`）、`dscl` 记录的主目录必须是 `/Users/rent`、`$HOME` 必须与之一致，任一不符都拒绝执行、不删除任何东西。
-- 脚本兼容 macOS 自带的 **bash 3.2**，只用自带 bash + coreutils，不需要 jq / python / node。
+**重要：保留 Keychain 和浏览器登录态意味着上一租客的其他账户和凭据可能保留，不能宣称租客隔离或彻底清除。** 现有自动交付规则不因保留策略而改变；交付前须人工确认数据和账户隔离，必要时使用独立账户或可信擦除流程。
 
-### 重置之后必须先做的两件事
+默认 dry-run 不删除；代理的 `--apply --wipe-user-data` 仍可能不可逆删除其他租客文件。平台、账户、HOME 校验和删除边界不变。交付与退租流程原有的验证码轮换属于独立凭据操作，并非清理脚本行为。
 
-清钥匙串是这套隔离的**必然副作用**：凡是把登录凭据存在 keychain 里的应用都会掉登录，包括 **UU 远程**本身。所以每次 `--apply` 之后、把机器交给下一位租客之前，必须：
+v5.6.1 在重置前对 dry-run 项作 DeepSeek 只读审查，重置后审查执行结果；只发送脱敏类别、已知目标名称与统计，不发送文件内容、原始路径、设备号或 Key。审查是建议、不执行删除、不自动放行；结果及失败状态写入服务端 `resetreview:` 日志，保存 30 天。计划最多展示 48 项，且重置后缺少全盘扫描，模型无法证明无漏删。
 
-1. **重新登录 UU 远程**（否则它显示离线，交付用的协助 ID 拿不到，`uuyc-cli assist id` 会失败，代理会 fail-closed 放弃本次交付）；
-2. **确认 UU 已在线**（登录后再看一眼客户端状态，别只看进程在不在）。
-
-这一步没有自动化：脚本刻意不去动 UU 的登录，因为自动登录等于把凭据再写回去，和"清干净"矛盾。
-
-顺带提醒：浏览器、微信、Claude 桌面端等存了登录态的应用，重置后同样需要重新登录——这正是要让下一位租客看到的效果。
 ### 真机上会遇到的两类权限障碍（实测）
 
 第一次在真 Mac 上跑 `--apply` 时，11 项里有 6 项删不掉。脚本会把它们列进 JSON 的 `blocked` 字段并说明原因，但你需要先处理掉才能通过闸门：

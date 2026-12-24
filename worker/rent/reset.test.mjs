@@ -474,3 +474,15 @@ test("resetSatisfied：成功、时间、deliveryId 绑定缺一不可", () => {
 });
 
 
+
+test("pre-review authenticates, persists sanitized summary and leaves reset state alone", async () => {
+  const kv = memKv(); seedOrder(kv); const started = await startDelivery(kv, ORDER_ID); await deviceLogin(kv);
+  const payload = { deviceId: DEVICE_ID, deliveryId: started.deliveryId, items: ["/Users/rent/Documents/private"] };
+  assert.equal((await deviceRequest(kv, "/device/reset-review", payload, undefined)).status, 401);
+  assert.equal((await deviceRequest(kv, "/device/reset-review", { ...payload, deliveryId: "0".repeat(16) }, "Bearer " + DEVICE_TOKEN)).status, 409);
+  const response = await deviceRequest(kv, "/device/reset-review", payload, "Bearer " + DEVICE_TOKEN);
+  assert.equal(response.status, 200); assert.equal((await response.json()).reviewStatus, "unavailable");
+  const keys = [...kv.data.keys()].filter(k => k.startsWith("resetreview:")); assert.equal(keys.length, 1);
+  const log = JSON.parse(kv.data.get(keys[0])); assert.equal(log.summary.phase, "pre_reset");
+  assert.equal(JSON.stringify(log).includes("private"), false); assert.equal(kv.data.has("rst:" + DEVICE_ID), false);
+});

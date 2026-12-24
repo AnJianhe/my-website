@@ -580,7 +580,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '5.6');
+  assert.equal(body.agentVersion, '5.6.1');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -710,7 +710,7 @@ test('凭据不出现在 stdout / stderr / 命令行参数里', { skip: skipNoBa
   assertNoSecrets(output, '输出');
 
   const calls = curlCalls(ctx);
-  assert.equal(calls.length, 3, '应有心跳 + 重置上报 + 凭据回传三次请求');
+  assert.equal(calls.length, 4, '应有心跳、预审、重置上报和凭据回传');
   for (const call of calls) {
     assertNoSecrets(call.args.join('\n'), '命令行参数');
     assertCurlAuth(call, '交付请求');
@@ -752,7 +752,7 @@ test('设备 token 只经 0600 -K 临时文件交给 curl，不在 argv 中，�
   assert.equal(call.args.includes('@-'), true, '心跳请求体应从 stdin 交给 curl');
   const body = JSON.parse(call.body);
   assert.equal(body.deviceId, DEVICE_ID);
-  assert.equal(body.agentVersion, '5.6');
+  assert.equal(body.agentVersion, '5.6.1');
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
 });
 
@@ -854,6 +854,8 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
   // 顺序：心跳 → 重置脚本 → 重置上报 → assist id → reset-code → 凭据回传
   assert.deepEqual(orderLines(ctx), [
     `curl ${BASE}/rent/api/device/report`,
+    'reset-script --dry-run --wipe-user-data',
+    `curl ${BASE}/rent/api/device/reset-review`,
     'reset-script --apply --wipe-user-data',
     `curl ${BASE}/rent/api/device/reset`,
     'uuyc assist id --json',
@@ -869,7 +871,7 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '5.6',
+    agentVersion: '5.6.1',
     scriptVersion: 'reset-2026-12-22-containers',
   });
   assertCurlAuth(resets[0], '重置上报');
@@ -896,13 +898,15 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '5.6');
+  assert.equal(body.agentVersion, '5.6.1');
   assert.equal(body.scriptVersion, 'reset-2026-12-22-containers');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
   assert.equal(deliveryCalls(ctx).length, 0, '重置未通过不应回传凭据');
   assert.deepEqual(orderLines(ctx), [
     `curl ${BASE}/rent/api/device/report`,
+    'reset-script --dry-run --wipe-user-data',
+    `curl ${BASE}/rent/api/device/reset-review`,
     'reset-script --apply --wipe-user-data',
     `curl ${BASE}/rent/api/device/reset`,
   ]);
@@ -955,7 +959,7 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '5.6',
+    agentVersion: '5.6.1',
     scriptVersion: 'reset-2026-12-22-containers',
   });
 });
@@ -989,7 +993,7 @@ test('静态检查：设备 token 不经 curl argv、完整响应不进日志、
   assert.equal(/-H\s+"Authorization:/i.test(source), false, '脚本里仍有 Authorization 请求头参数');
   assert.equal(source.includes('Bearer ${RENT_DEVICE_TOKEN}'), false, '仍有 Bearer token 插值');
   const kUses = (source.match(/-K "\$AUTH_CONFIG"/g) || []).length;
-  assert.equal(kUses, 7, '7 处 curl 调用都应使用 -K "$AUTH_CONFIG"');
+  assert.equal(kUses, 8, '8 处认证 curl 调用都应使用 -K "$AUTH_CONFIG"');
   // 心跳响应原文（$resp）不得出现在 log/echo 输出里。
   assert.equal(source.includes('log "上报结果：$resp"'), false, '仍在把完整心跳响应写日志');
   assert.equal(/log[^\n]*\$\{?resp\}?/.test(source), false, '仍有日志引用响应变量');
@@ -1241,6 +1245,8 @@ test('同一轮心跳同时有 delivery 与 rotate：交付换过新码后直接
   // 顺序：心跳 → 重置 → assist id → reset-code → 回传凭据 → 确认换新凭据
   assert.deepEqual(orderLines(ctx), [
     `curl ${BASE}/rent/api/device/report`,
+    'reset-script --dry-run --wipe-user-data',
+    `curl ${BASE}/rent/api/device/reset-review`,
     'reset-script --apply --wipe-user-data',
     `curl ${BASE}/rent/api/device/reset`,
     'uuyc assist id --json',
