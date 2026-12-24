@@ -8,8 +8,8 @@ const changelog = read("../../src/pages/rent/changelog.astro");
 const worker = read("./index.js");
 
 test("服务协议：自用反向代理/安全隧道须事先书面审批，并写明范围和责任", () => {
-	assert.match(terms, /const updated = "2026-12-21"/);
-	assert.match(terms, /const version = "2026-12-21"/);
+	assert.match(terms, /const updated = "2026-12-24"/);
+	assert.match(terms, /const version = "2026-12-24"/);
 	assert.match(terms, /本人合法自用的应用/);
 	assert.match(terms, /自备 VPS 或安全隧道服务、域名、协议和端口/);
 	assert.match(terms, /微信、邮件等可以留存的文字记录中确认，属于书面同意/);
@@ -22,12 +22,12 @@ test("服务协议：自用反向代理/安全隧道须事先书面审批，并�
 test("旧的一刀切禁止已改为附条件例外，不是整体放开", () => {
 	assert.match(terms, /除本条另有规定外，以下行为一律禁止/);
 	assert.doesNotMatch(terms, /禁止反向代理、号池、批量分发/);
-	assert.match(terms, /违反上述任一条，我方有权立即终止服务且不退款/);
+	assert.match(terms, /存在紧急安全风险、违法情形或严重违约时，可先暂停或终止服务/);
 });
 
-test("更新日志与下单记录版本同步到 2026-12-21", () => {
-	assert.match(changelog, /const updated = "2026-12-21"/);
+test("更新日志与下单记录版本同步到 2026-12-24", () => {
+	assert.match(changelog, /const updated = "2026-12-24"/);
 	assert.match(changelog, /date: "2026-12-21"/);
 	assert.match(changelog, /服务协议新增经事先书面同意的本人自用反向代理/);
-	assert.match(worker, /const TERMS_VERSION = "2026-12-21"/);
+	assert.match(worker, /const TERMS_VERSION = "2026-12-24"/);
 });

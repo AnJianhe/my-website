@@ -2,9 +2,16 @@
 import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "更新日志";
-const updated = "2026-12-21";
+const updated = "2026-12-24";
 
 const entries = [
+	{
+		date: "2026-12-24",
+		tag: "协议",
+		items: [
+			"明确未交付退款包含定金、到期 24 小时宽限期、监测依据及终止与数据责任；同步调整隐私声明相关说明，新订单记录新协议版本。",
+		],
+	},
 	{
 		date: "2026-12-21",
 		tag: "协议",
@@ -113,6 +120,8 @@ const entries = [
                 <table class="ver-table">
                     <thead><tr><th>版本号</th><th>生效日期</th><th>主要改动</th></tr></thead>
                     <tbody>
+                        <tr><td class="ver-code">2026-12-24</td><td>2026-12-24</td><td>明确未交付退款、宽限期、监测及责任条款。</td></tr>
+                        <tr><td class="ver-code"><a href="/rent/terms/2026-12-21/">2026-12-21</a></td><td>2026-12-21</td><td>本人自用反向代理审批条款；链接为本次修订前已发布的页面快照。</td></tr>
                         <tr>
                             <td class="ver-code">2026-12-13</td>
                             <td>2026-12-13</td>
