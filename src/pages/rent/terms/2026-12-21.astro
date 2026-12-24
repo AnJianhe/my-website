@@ -1,0 +1,631 @@
+---
+import RentLayout from "@/layouts/RentLayout.astro";
+
+const title = "用户服务协议";
+const updated = "2026-12-21";
+const version = "2026-12-21";
+---
+
+<RentLayout title={title} description="Mac mini 租赁服务条款。">
+    <div class="flex w-full rounded-(--radius-large) overflow-clip relative min-h-32">
+        <div class="card-base doc-card z-10 px-6 md:px-10 py-8 relative w-full">
+            <h1 class="text-2xl font-bold text-90 mb-1">用户服务协议</h1>
+            <p class="text-75 text-sm mb-8">生效日期：{updated}　版本：{version} · 适用于本站在韩国提供的 Mac mini 远程租赁服务</p>
+            <p class="text-75 text-sm mb-8 -mt-6">
+                每次下单都会记录当时同意的协议版本。想看你同意的是哪一版，问我，或者查订单详情里的「协议版本」。
+                历史版本与改动说明见 <a href="/rent/changelog/" class="status-link">更新日志</a>。
+            </p>
+
+            <div class="doc-layout">
+                {/* 章节索引：桌面端吸顶侧栏，移动端为可横向滑动的锚点胶囊条 */}
+                <nav class="doc-toc" aria-label="章节索引">
+                    <p class="doc-toc-title">章节索引</p>
+                    <ol>
+                        <li><a href="#terms-service">一、服务内容</a></li>
+                        <li><a href="#terms-order">二、下单与身份</a></li>
+                        <li><a href="#terms-fee">三、租期与费用</a></li>
+                        <li><a href="#terms-delivery">四、交付与验收</a></li>
+                        <li><a href="#terms-usage">五、使用规范（重要）</a></li>
+                        <li class="doc-toc-sub"><a href="#terms-monitor">设备运行监测条款</a></li>
+                        <li><a href="#terms-data">六、数据、到期与续费</a></li>
+                        <li><a href="#terms-outage">七、服务中断与免责</a></li>
+                        <li><a href="#terms-refund">八、退款</a></li>
+                        <li><a href="#terms-termination">九、服务终止</a></li>
+                        <li><a href="#terms-changes">十、条款变更</a></li>
+                        <li><a href="#terms-law">十一、适用法律与联系</a></li>
+                    </ol>
+                    <p class="doc-toc-legend">琥珀色标记为建议重点阅读的条款</p>
+                </nav>
+
+                <div class="doc-body flex flex-col gap-7 text-sm leading-relaxed text-75">
+
+                <section id="terms-service" class="doc-section">
+                    <h2 class="doc-h2">一、服务内容</h2>
+                    <p class="m-0 mb-2">我们提供位于韩国的实体 Mac mini，通过远程连接供你独享使用。具体包括：</p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>一台实体 Mac mini 的远程使用权，租期内仅你一人使用；</li>
+                        <li>韩国本地住宅宽带接入；</li>
+                        <li>预装 Claude Code、Claude 桌面端、Codex 等常用工具；</li>
+                        <li>远程连接方式（UU 远程 / ToDesk 等）的交付与协助。</li>
+                    </ul>
+
+                    <p class="mt-3 mb-2">
+                        套餐分两类，下单时由你自行选择：
+                    </p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>
+                            <span class="text-90">「只租机器」</span>：只租硬件与网络。
+                            第三方平台账号（Claude、OpenAI 等）由你自行注册、自行付费、自行承担使用后果，我方不参与。
+                        </li>
+                        <li>
+                            <span class="text-90">「代订阅」</span>：除机器外，我方另行为你准备一个可用的
+                            Claude / Codex 订阅席位，费用已包含在套餐价里。具体规则见下一条。
+                        </li>
+                    </ul>
+
+                    <div class="mt-3 rounded-xl border border-(--line) p-4">
+                        <p class="m-0 mb-2 font-semibold text-90">关于「代订阅」你需要知道的</p>
+                        <ul class="doc-list m-0 pl-5">
+                            <li>席位<b>只给你一个人用</b>，禁止转租、共享、拆分给多人，或用于对外提供 API / 中转服务。</li>
+                            <li>我方提供的是「可用的订阅席位与代付」，<span class="text-90">不转让账号所有权</span>；服务结束时席位收回。</li>
+                            <li>第三方平台的账号规则、地区政策由平台方单方调整。<span class="text-90">若因平台政策变化导致席位不可用</span>，我方会与你协商按剩余租期折减退费（具体金额以我方核对为准），或协助你迁移到自有账号，<b>但不承担账号本身被封导致的间接损失</b>。</li>
+                            <li>我方不承诺「绝对不被封号」。能保证的是：机器在韩国、是真实设备、IP 是住宅宽带、环境与韩国一致、一台只给一个人。</li>
+                            <li>因你违规使用（共享、转售、批量分发、违规内容）导致席位被封的，费用不退。</li>
+                        </ul>
+                    </div>
+                </section>
+
+                <section id="terms-order" class="doc-section">
+                    <h2 class="doc-h2">二、下单与身份</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>下单时须填写真实姓名与可联系到你的方式，信息不实导致无法交付的，责任由你承担。</li>
+                        <li><span class="text-90">未满 18 周岁的，须取得监护人同意后方可下单</span>；我方有权要求提供确认。</li>
+                        <li>一人一机。不得以他人名义下单后转交第三方使用。</li>
+                    </ul>
+                </section>
+
+                <section id="terms-fee" class="doc-section">
+                    <h2 class="doc-h2">三、租期与费用</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>最短租期一个月，按月计费。</li>
+                        <li>长租期有优惠，优惠已直接体现在下单页显示的总价里；<span class="text-90">各租期的最终金额以下单页显示为准</span>，如有活动或调整，同样以下单时显示的金额为准，单位为人民币；如需以其他币种支付，按当日约定汇率结算。</li>
+                        <li>租期自机器交付之日起算，<span class="text-90">以款项实际到账为交付前提</span>。</li>
+                    </ul>
+
+                    <div class="mt-3 rounded-xl border border-(--line) p-4">
+                        <p class="m-0 mb-2 font-semibold text-90">关于定金</p>
+                        <ul class="doc-list m-0 pl-5">
+                            <li>当前没有现货时，可以先付<b>定金</b>登记意向与排队顺序。定金金额不超过订单金额的 20%（《民法典》第 586 条），
+                                页面上会显示这一单具体该付多少。</li>
+                            <li class="doc-key"><span class="text-90">定金只登记意向与排队顺序，不保证锁位</span>；实际交付顺序按付款确认与人工排期安排。</li>
+                            <li><b>定金抵扣租金</b>：已确认的定金会在交付核对时抵扣租金，<span class="text-90">尾款以核对结果为准</span>（下单页显示的应付金额在抵扣前可能仍是全额）。</li>
+                            <li>你单方面取消：定金不退（用于补偿我这边为你留位的成本）。</li>
+                            <li>我方无法按期交付、或最终决定不接这一单：<b>全额退还定金</b>；是否额外补偿由双方协商。</li>
+                            <li>如果双方都没违约、只是你改了主意想延期：定金可与我方协商保留或顺延，以沟通结果为准。</li>
+                            <li>定金不退的规则只约束「留位」这件事，不影响《退款》章节里因我方原因产生的退款。</li>
+                        </ul>
+                    </div>
+                </section>
+
+                <section id="terms-delivery" class="doc-section">
+                    <h2 class="doc-h2">四、交付与验收</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>自你付款成功时起，我方会在 12 小时内确认收款。超过 12 小时仍未确认收款的，我方赔偿你 1 天使用时间。</li>
+                        <li>自你付款成功时起超过 24 小时仍未确认收款的，你可选择退款；如选择退款，请通过第十一条的联系邮箱联系我们，提供订单信息及付款凭证，由我方核实后办理退款。</li>
+                        <li>付款确认后，按<b>付款确认与人工排期顺序</b>安排交付，具体时间以沟通为准。</li>
+                        <li>交付后 <span class="text-90">24 小时为验收期</span>。因我方原因导致无法正常连接或机器不可用的，可申请退款或换机。</li>
+                        <li>验收期后视为服务正常，后续问题按售后流程处理。</li>
+                    </ul>
+                </section>
+
+                <section id="terms-usage" class="doc-section">
+                    <h2 class="doc-h2">五、使用规范（重要）</h2>
+                    <p class="m-0 mb-2">租期内机器归你独享。除本条另有规定外，以下行为一律禁止：</p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li class="doc-key"><span class="text-90">禁止转租、转借、出售、共享</span>机器或远程连接信息；</li>
+                        <li class="doc-key"><span class="text-90">未经我方事先明确同意，禁止反向代理、端口转发、链路中转、号池、批量分发</span>，包括但不限于以 API、中转、共享账号、VPN 出口等形式向第三方提供网络或 AI 服务；</li>
+                        <li>禁止将账号令牌、会话凭据导出到本机以外使用；</li>
+                        <li>禁止用于挖矿、攻击、扫描、发垃圾信息、搭建违法违规站点等用途；</li>
+                        <li>禁止安装或运行影响机器与他人网络安全的内容。</li>
+                    </ul>
+                    <p class="mt-2 mb-0 doc-callout">违反上述任一条，我方有权立即终止服务且不退款；造成损失的，由你承担。</p>
+
+                    <div id="terms-selfhosted-proxy" class="doc-panel mt-5">
+                        <p class="doc-panel-heading m-0 mb-3 font-semibold text-90">关于本人自用服务的反向代理 / 安全隧道（仅限事先审批）</p>
+                        <p class="m-0 mb-2 text-sm">
+                            你可以就<strong>本人合法自用的应用</strong>，事先向我方提出书面申请，说明使用目的、自备 VPS 或安全隧道服务、域名、协议和端口，以及服务是否面向公众开放。经我方明确同意后，方可在批准的用途、范围和期限内使用。双方在微信、邮件等可以留存的文字记录中确认，属于书面同意。
+                        </p>
+                        <p class="m-0 mb-2 text-sm">经同意后仍须遵守：</p>
+                        <ul class="doc-list m-0 mb-3 pl-5 text-sm">
+                            <li>仅限批准的自用应用；不得转租、共享、转售，不得用作 VPN / 代理出口、AI 账号共享、号池或批量分发，不得将账号令牌、会话凭据导出到租用设备之外使用。</li>
+                            <li>只开放必要的业务入口，优先使用 HTTPS；原则上不得向公网暴露 SSH、远程桌面、文件共享等管理端口。你自备的 VPS、域名、证书、应用、访问鉴权、安全补丁和访问日志由你负责。</li>
+                            <li>不得用于挖矿、攻击、扫描、诈骗、垃圾信息、违法违规内容或其他违反本协议及适用法律的用途，不得影响租用设备、其他租客或第三方网络安全。</li>
+                            <li>我方可按本条监测与处置规则检查设备运行状态。发现异常、投诉或可能违反本协议时，可要求你说明、整改或暂停相关服务；紧急或违法情形可立即暂停。</li>
+                        </ul>
+                        <p class="m-0 text-sm">
+                            未取得事先书面同意的反向代理、端口转发、链路中转、号池、批量分发仍属禁止。同意仅对该次申请所列用途、范围和期限有效，不构成对其他订单或用途的许可。
+                        </p>
+                    </div>
+
+                    <div id="terms-monitor" class="doc-panel mt-5">
+                        <p class="doc-panel-heading m-0 mb-3 font-semibold text-90">关于设备运行状态监测 —— 法律依据与我们承诺的边界</p>
+
+                        <p class="doc-panel-title m-0 mb-2 text-sm font-semibold text-75">一、为什么必须监测</p>
+                        <p class="m-0 mb-2 text-sm">
+                            根据《中华人民共和国网络安全法》第二十一条，网络运营者应当履行安全保护义务，
+                            包括「采取监测、记录网络运行状态、网络安全事件的技术措施，并按照规定留存相关的网络日志不少于六个月」。
+                            这是强制性义务，不是我方可以选择做或不做的。
+                        </p>
+                        <p class="m-0 mb-2 text-sm">
+                            租给你的这台设备属于我方运营的网络设施。若它被用于电信网络诈骗、网络攻击、
+                            传播违法信息等活动，我方作为运营者负有管理与报告义务。《反电信网络诈骗法》亦明确，
+                            任何单位和个人不得为他人实施诈骗活动提供帮助。
+                        </p>
+                        <p class="m-0 mb-3 text-sm">
+                            换句话说：<span class="text-90">我们做监测，是因为法律要求我们做；不做，反而违法。</span>
+                        </p>
+
+                        <p class="doc-panel-title m-0 mb-2 text-sm font-semibold text-75">二、因此我方会做什么</p>
+                        <ul class="doc-list m-0 mb-3 pl-5 text-sm">
+                            <li>采集设备的运行指标：CPU 与内存占用、磁盘使用量、网络累计字节、对外连接数、邮件端口连接数、正在运行的进程名称（常驻代理约每 300 秒上报一次；<b>不采集设备登录时间与来源 IP</b>）；</li>
+                            <li>对异常行为自动识别并告警，例如长时间满负载运算（疑似挖矿）、大量对外端口连接（疑似扫描攻击）、邮件端口出站（疑似发送垃圾邮件）、异常大额上行流量（疑似批量上传）；</li>
+                            <li>按法律要求留存上述运行记录不少于 6 个月；</li>
+                            <li>发现异常时的处置顺序：<span class="text-90">先联系你核实情况</span>；经核实确有违规或你拒绝说明的，暂停服务；涉嫌犯罪的，依法向公安机关报告并配合调查。</li>
+                        </ul>
+
+                        <p class="doc-panel-title m-0 mb-2 text-sm font-semibold text-75">三、我方明确不会做什么</p>
+                        <ul class="doc-list m-0 mb-3 pl-5 text-sm">
+                            <li class="doc-key"><span class="text-90">不会读取、复制、导出或查看你存储在设备上的任何文件内容</span>；</li>
+                            <li>不会录屏、截屏或监控你的屏幕；</li>
+                            <li>不会抓取或还原网络报文内容 —— 只看流量大小和连接目标，不看传输内容；</li>
+                            <li>不会读取剪贴板、浏览器记录、聊天记录、密码或密钥；</li>
+                            <li>不会将上述记录用于监测以外的目的；除为提供服务所必需的云服务与邮件服务（见《隐私声明》第五条）及依法配合执法机关调查外，不对外提供。</li>
+                        </ul>
+
+                        <p class="doc-panel-title m-0 mb-2 text-sm font-semibold text-75">四、你的权利</p>
+                        <p class="m-0 text-sm">
+                            你可以随时问我方采集了哪些数据、用于什么目的、保存多久。我方会在 3 个工作日内答复。
+                            如果你认为监测范围超出了上述约定，可以要求我方说明或终止服务。
+                        </p>
+                    </div>
+                </section>
+
+                <section id="terms-data" class="doc-section">
+                    <h2 class="doc-h2">六、数据、到期与续费</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>到期前 3 天我方会联系你确认是否续费，<span class="text-90">不会自动扣款</span>。</li>
+                        <li>续费的，租期自原到期日顺延，机器上的数据保留。</li>
+                        <li class="doc-key"><span class="text-90">不续费的，到期后远程凭据作废；机器需要交付给下一位租客时，我方会在交付前执行用户级清理。</span></li>
+                        <li>请自行将重要数据备份至网盘等外部存储。<span class="text-90">清理后无法恢复，我方不承担数据丢失责任。</span></li>
+                        <li>到期前 7 天、3 天、1 天，我方会分别发一封邮件提醒你（发到下单邮箱），不会自动扣款。</li>
+                        <li>提前用完想退租的，可在「查询订单」里输入订单号并验证邮箱后点<span class="text-90">「我用完了（退租）」</span>：
+                            确认后机器立即释放、验证码失效，下次交付前会执行用户级清理。这一步需要你自己点击，我方不会在你未确认的情况下清理数据。</li>
+                        <li>到期后进入 <span class="text-90">24 小时宽限期</span>：期间仍可续费或自行退租；
+                            宽限期结束后，若机器需要交付给下一位租客，我方会在交付前执行用户级清理；若无人接租，数据保留至你下次使用或自行退租。</li>
+                    </ul>
+                </section>
+
+                <section id="terms-outage" class="doc-section">
+                    <h2 class="doc-h2">七、服务中断与免责</h2>
+                    <p class="m-0 mb-2">以下情形不属于我方违约，但我们会尽力协助恢复：</p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>停电、宽带故障、机房或线路维护等不可控因素；</li>
+                        <li>不可抗力（自然灾害、政策管制等）；</li>
+                        <li>远程控制软件（UU 远程 / ToDesk 等）自身故障、更新或登录态失效，导致暂时无法连接；</li>
+                        <li>机器休眠、掉线、断电或网络波动，导致交付延迟或临时不可用（我们会尽力协助恢复，并按实际可用情况顺延或补偿天数）；</li>
+                        <li class="doc-key">交付前的清理属于<span class="text-90">「用户级清理」</span>：只清理租客账户下可枚举的用户级数据，不保证彻底清除系统级残留、其他账户或当时仍在运行的会话中的数据；</li>
+                        <li><span class="text-90">第三方平台（Claude、Codex、OpenAI 等）的服务变更、地区政策调整、账号封禁</span>；</li>
+                        <li>你自行安装软件、修改系统导致的问题。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">
+                        我方仅提供韩国本地设备与网络环境，
+                        <span class="text-90">不对任何第三方账号的状态、可用性或是否被封作任何保证</span>。
+                    </p>
+                </section>
+
+                <section id="terms-refund" class="doc-section">
+                    <h2 class="doc-h2">八、退款</h2>
+                    <p class="m-0 mb-2">以下情形按顺序适用，<span class="text-90">先命中的一条优先</span>：</p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>① 尚未交付的：可全额退款，不扣任何费用。</li>
+                        <li>② 已交付但处于 24 小时验收期内、且因我方原因不可用的：可全额退款或换机。</li>
+                        <li class="doc-key">③ 已正常交付使用、中途申请退款的：按剩余整期比例计算，并<span class="text-90">扣除 15% 违约金</span>（计算方法见下）。</li>
+                        <li>④ 因第七条第三方平台原因（Claude、Codex、OpenAI 等的服务变更、地区政策或账号封禁）导致账号 / 席位不可用、但机器本身仍可正常使用的：<span class="text-90">机器部分不属于退款事由</span>；「代订阅」部分按第一条「关于代订阅」的约定协商折减，不再另行适用第 ③ 项的 15% 违约金。</li>
+                        <li class="doc-key">⑤ 因违反第五条（使用规范）被终止服务的：不退款。</li>
+                    </ul>
+                    <div class="doc-formula mt-3 rounded-xl border border-(--line) bg-(--btn-regular-bg) px-5 py-4">
+                        <div class="text-90 font-semibold mb-2">计算方法（仅适用于第 ③ 项）</div>
+                        <div class="font-mono text-xs leading-relaxed">
+                            退款金额 = 实付金额 × (剩余整月数 ÷ 购买总月数) × 85%
+                        </div>
+                        <div class="text-xs mt-2 leading-relaxed">
+                            不足一个整月的不计入剩余月数。举例：购买纯机器一年（12 个月，实付 ¥9,699），已使用 5 个月后申请退款，
+                            剩余 7 个月，可退 ¥9,699 × 7 ÷ 12 × 85% ≈ ¥4,810。
+                            以上为估算方法，<span class="text-90">实际退款金额以后台核对为准</span>。
+                        </div>
+                    </div>
+                    <p class="mt-3 mb-0 text-sm">15% 为违约金，用于覆盖机器准备、环境配置与租期内不可再出租的损失。</p>
+                </section>
+
+                <section id="terms-termination" class="doc-section">
+                    <h2 class="doc-h2">九、服务终止</h2>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>你可在到期后选择不续费，服务自然终止。</li>
+                        <li>我方在你有违约行为、或存在安全与合规风险时，可提前终止服务。</li>
+                        <li>终止后，机器数据按第六条处理。</li>
+                    </ul>
+                </section>
+
+                <section id="terms-changes" class="doc-section">
+                    <h2 class="doc-h2">十、条款变更</h2>
+                    <p class="m-0">
+                        本协议可能随服务调整而更新，更新后在本页公示。已生效的租期适用下单时的版本；重大变更会另行通知。
+                    </p>
+                </section>
+
+                <section id="terms-law" class="doc-section">
+                    <h2 class="doc-h2">十一、适用法律与联系</h2>
+                    <p class="m-0 mb-2">
+                        说明清楚，避免误会：<b>机器在韩国，但经营者和收款都在中国境内</b>。
+                    </p>
+                    <ul class="doc-list m-0 pl-5">
+                        <li>服务的<b>物理设备位于韩国首尔</b>，由我方自行采购与维护。</li>
+                        <li>本合同的<b>订立地、付款地、经营者所在地均在中国境内</b>，收款账户为中国境内的支付宝账户。</li>
+                        <li>因此本合同适用<b>中华人民共和国法律</b>。协商不成的，提交经营者所在地有管辖权的人民法院处理。</li>
+                        <li>若你未满 18 周岁，下单须经监护人同意，监护人对其行为承担责任（见第二条）。</li>
+                    </ul>
+                    <p class="mt-2 mb-0">
+                        经营者主体信息：海口龙华区猫赫租赁工作室（个体工商户）（统一社会信用代码：92460000MA7HG9N11C）；地址：海南省海口市龙华区金宇街道龙昆南路81号。
+                    </p>
+                    <p class="mt-2 mb-0">
+                        联系邮箱：<a href="mailto:2789791910@qq.com" class="text-(--primary)">2789791910@qq.com</a>
+                    </p>
+                </section>
+
+                <div class="doc-footnote rounded-xl border border-(--line) px-5 py-4 text-xs leading-relaxed">
+                    本文档为服务条款，不构成法律意见。如涉大额或长期合作，建议双方另行签署书面协议。
+                </div>
+                </div>
+            </div>
+
+            <p class="text-sm text-75 mt-8 mb-0">
+                <a href="/rent/" class="text-(--primary)">← 返回租赁页</a>
+                <span class="mx-2 opacity-40">|</span>
+                <a href="/rent/privacy/" class="text-(--primary)">隐私声明</a>
+            </p>
+        </div>
+    </div>
+</RentLayout>
+
+<style>
+	/* ============================================================
+	   长文本阅读系统：章节索引 / 标题锚点 / 关键条款 / 阅读节奏
+	   只改排版与视觉，不改任何条款文字。
+	   ============================================================ */
+
+	/* 让桌面端吸顶目录生效：祖先 overflow 用 clip（不建立滚动容器，仍裁剪圆角）。
+	   同时在这里定义「琥珀色 = 需要重点注意」的语义色，供下方条款强调复用。 */
+	.doc-card {
+		overflow: clip;
+		--sig-amber: oklch(0.74 0.13 72);
+		--sig-amber-ink: oklch(0.45 0.11 62);
+		--sig-amber-line: color-mix(in oklab, var(--sig-amber) 38%, var(--line-color));
+		--sig-amber-bg: color-mix(in oklab, var(--sig-amber) 11%, var(--card-bg));
+	}
+
+	/* ---------- 章节索引 ---------- */
+	.doc-toc {
+		border: 1px solid var(--line-color);
+		border-radius: 0.9rem;
+		background: color-mix(in oklab, var(--btn-regular-bg) 42%, transparent);
+		padding: 0.85rem 0.7rem;
+		margin-bottom: 1.6rem;
+	}
+	.doc-toc-title {
+		margin: 0 0 0.55rem;
+		padding-left: 0.55rem;
+		font-size: 0.72rem;
+		font-weight: 700;
+		letter-spacing: 0.14em;
+		color: var(--content-meta);
+	}
+	.doc-toc ol {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.12rem;
+	}
+	.doc-toc a {
+		display: block;
+		padding: 0.33rem 0.55rem;
+		border-radius: 0.5rem;
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		color: var(--content-meta);
+		text-decoration: none;
+		transition:
+			color 0.15s ease,
+			background-color 0.15s ease;
+	}
+	.doc-toc a:hover {
+		color: var(--deep-text);
+		background: var(--btn-plain-bg-hover);
+	}
+	.doc-toc a:focus-visible {
+		outline: 2px solid var(--primary);
+		outline-offset: 1px;
+	}
+	.doc-toc-sub a {
+		position: relative;
+		padding-left: 1.35rem;
+		font-size: 0.78rem;
+		color: color-mix(in oklab, var(--sig-amber-ink) 62%, var(--content-meta));
+	}
+	.doc-toc-sub a::before {
+		content: "";
+		position: absolute;
+		left: 0.62rem;
+		top: 50%;
+		width: 0.34rem;
+		height: 0.34rem;
+		border-radius: 1px;
+		background: var(--sig-amber);
+		transform: translateY(-50%) rotate(45deg);
+	}
+	.doc-toc-legend {
+		display: flex;
+		align-items: center;
+		gap: 0.4rem;
+		margin: 0.5rem 0 0;
+		padding: 0.55rem 0.55rem 0;
+		border-top: 1px dashed var(--line-color);
+		font-size: 0.7rem;
+		line-height: 1.5;
+		color: var(--content-meta);
+	}
+	.doc-toc-legend::before {
+		content: "";
+		flex: none;
+		width: 0.45rem;
+		height: 0.45rem;
+		border-radius: 2px;
+		background: var(--sig-amber);
+	}
+
+	/* ---------- 正文：控制行宽与阅读节奏 ---------- */
+	.doc-body {
+		max-width: 46rem;
+		font-size: 0.9375rem;
+		line-height: 1.9;
+		color: color-mix(in oklab, var(--deep-text) 82%, transparent);
+	}
+	.doc-body p {
+		margin: 0 0 1.15em;
+	}
+	.doc-body p:last-child {
+		margin-bottom: 0;
+	}
+	/* 已有 text-90 行内强调统一加粗，让人扫读时先抓到这些判断句 */
+	.doc-body .text-90 {
+		color: var(--deep-text);
+		font-weight: 600;
+	}
+	.doc-body a {
+		color: var(--btn-content);
+		text-decoration: underline;
+		text-decoration-style: dashed;
+		text-decoration-color: var(--link-underline);
+		text-underline-offset: 0.22em;
+	}
+	.doc-body a:hover {
+		text-decoration-style: solid;
+		text-decoration-color: currentColor;
+	}
+
+	/* ---------- 章节：每章成为独立视觉块 ---------- */
+	.doc-section {
+		scroll-margin-top: 1.25rem;
+	}
+	.doc-section + .doc-section {
+		padding-top: 1.7rem;
+		border-top: 1px solid var(--line-color);
+	}
+
+	/* ---------- 章节标题：明确的视觉锚点 ---------- */
+	.doc-h2 {
+		display: flex;
+		align-items: baseline;
+		gap: 0.6rem;
+		margin: 0 0 0.9rem;
+		font-size: 1.1875rem;
+		line-height: 1.5;
+		font-weight: 700;
+		letter-spacing: 0.01em;
+		color: var(--deep-text);
+	}
+	.doc-h2::before {
+		content: "";
+		flex: 0 0 auto;
+		width: 0.25rem;
+		height: 1em;
+		border-radius: 99px;
+		background: var(--primary);
+		transform: translateY(0.12em);
+	}
+
+	/* ---------- 列表：短横线前缀，项与项拉开 ---------- */
+	.doc-body .doc-list {
+		list-style: none;
+		margin: 0 0 1em;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+	.doc-list > li {
+		position: relative;
+		padding-left: 1.35rem;
+	}
+	.doc-list > li::before {
+		content: "—";
+		position: absolute;
+		left: 0;
+		top: 0;
+		color: color-mix(in oklab, var(--primary) 72%, transparent);
+		font-weight: 700;
+	}
+
+	/* ---------- 关键条款：琥珀色底块（只用于真正需要客户读到的条款） ---------- */
+	.doc-body li.doc-key {
+		padding: 0.5rem 0.85rem 0.5rem 2.2rem;
+		margin: 0.1rem 0;
+		border-left: 3px solid var(--sig-amber);
+		border-radius: 0 0.55rem 0.55rem 0;
+		background: var(--sig-amber-bg);
+		color: var(--deep-text);
+	}
+	.doc-body li.doc-key::before {
+		left: 1rem;
+		color: var(--sig-amber-ink);
+	}
+	.doc-body .doc-callout {
+		margin: 1.2em 0 0;
+		padding: 0.75rem 1rem;
+		border-left: 3px solid var(--sig-amber);
+		border-radius: 0 0.55rem 0.55rem 0;
+		background: color-mix(in oklab, var(--sig-amber) 8%, var(--card-bg));
+		color: var(--deep-text);
+		font-size: 0.90625rem;
+	}
+
+	/* ---------- 监测条款面板 ---------- */
+	.doc-panel {
+		border: 1px solid var(--sig-amber-line);
+		border-left: 3px solid var(--sig-amber);
+		border-radius: 0.9rem;
+		padding: 1.15rem 1.2rem;
+		background: linear-gradient(
+			180deg,
+			color-mix(in oklab, var(--sig-amber) 9%, var(--card-bg)),
+			color-mix(in oklab, var(--sig-amber) 3%, var(--card-bg))
+		);
+	}
+	.doc-body .doc-panel-heading {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		font-size: 0.9375rem;
+		font-weight: 700;
+		color: var(--deep-text);
+	}
+	.doc-body .doc-panel-heading::before {
+		content: "";
+		flex: none;
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 2px;
+		background: var(--sig-amber);
+	}
+	.doc-body .doc-panel-title {
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		margin: 1.15em 0 0.5em;
+		font-size: 0.8125rem;
+		font-weight: 700;
+		letter-spacing: 0.05em;
+		color: color-mix(in oklab, var(--sig-amber-ink) 72%, var(--deep-text));
+	}
+	.doc-body .doc-panel-title::before {
+		content: "";
+		flex: none;
+		width: 0.4rem;
+		height: 0.4rem;
+		background: var(--sig-amber);
+		transform: rotate(45deg);
+	}
+
+	/* ---------- 退款公式与页脚说明 ---------- */
+	.doc-formula {
+		border-left: 3px solid var(--primary);
+		border-radius: 0.75rem;
+		background: var(--btn-regular-bg);
+	}
+	.doc-formula .font-mono {
+		font-size: 0.8125rem;
+		letter-spacing: 0.01em;
+	}
+	.doc-body .doc-footnote {
+		border: 1px dashed var(--line-color);
+		border-radius: 0.75rem;
+		background: color-mix(in oklab, var(--btn-regular-bg) 28%, transparent);
+		font-size: 0.75rem;
+		line-height: 1.75;
+		color: var(--content-meta);
+	}
+
+	/* ---------- 桌面：侧栏吸顶目录 + 正文单列 ---------- */
+	@media (min-width: 1024px) {
+		.doc-layout {
+			display: grid;
+			grid-template-columns: 13.5rem minmax(0, 1fr);
+			gap: 2.75rem;
+			align-items: start;
+		}
+		.doc-toc {
+			position: sticky;
+			top: 1rem;
+			margin-bottom: 0;
+			max-height: calc(100vh - 2rem);
+			overflow: auto;
+		}
+	}
+
+	/* ---------- 移动：目录变成可横滑的锚点胶囊条 ---------- */
+	@media (max-width: 1023px) {
+		.doc-toc {
+			padding: 0.55rem 0.6rem;
+			margin-bottom: 1.5rem;
+		}
+		.doc-toc-title {
+			display: none;
+		}
+		.doc-toc ol {
+			flex-direction: row;
+			gap: 0.4rem;
+			overflow-x: auto;
+			overscroll-behavior-x: contain;
+			scrollbar-width: none;
+			padding-bottom: 0.1rem;
+		}
+		.doc-toc ol::-webkit-scrollbar {
+			display: none;
+		}
+		.doc-toc a {
+			white-space: nowrap;
+			padding: 0.28rem 0.7rem;
+			border-radius: 999px;
+			background: var(--btn-regular-bg);
+			color: var(--btn-content);
+			font-size: 0.78rem;
+		}
+		.doc-toc-sub a {
+			padding-left: 0.7rem;
+		}
+		.doc-toc-sub a::before,
+		.doc-toc-legend {
+			display: none;
+		}
+		.doc-body {
+			font-size: 0.90625rem;
+		}
+		.doc-h2 {
+			font-size: 1.0625rem;
+		}
+		.doc-section {
+			scroll-margin-top: 0.75rem;
+		}
+	}
+</style>
