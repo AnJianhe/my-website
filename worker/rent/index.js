@@ -25,7 +25,7 @@ import { applyPromo, checkPromo, consumePromo, getPromo, normalizeCode } from ".
 import { getStock, getStockFromSnapshot, STOCK_SOURCES } from "./stock.js";
 import { rotateTask, withRotatePending } from "./uu-rotate.js";
 import { handleRentConfig } from "./config-api.js";
-import { clearRustdeskCredentials, customerRustdeskCredential } from "./rustdesk.js";
+import { clearRustdeskCredentials, customerRustdeskCredential, normalizeRustdeskPassword } from "./rustdesk.js";
 import { handleEnroll } from "./enroll.js";
 import { hasHeartbeatD1, recordDeviceAlertD1, recordMetricsD1 } from "./heartbeat-d1.js";
 import { authenticateDeviceToken, readDeviceAuthState, writeDeviceTokenD1 } from "./device-auth.js";
@@ -307,6 +307,18 @@ async function handle(request, env) {
 		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
 		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
 		const rec = auth.rec;
+		// 管理员远程恢复：管理员把一次性临时 RustDesk 密码写进 recover:<设备号>，
+		// 仅对已通过设备 token 认证的本机心跳下发，由代理调用 root 助手写入 RustDesk。
+		// 这是交付之外的应急通道：不写订单、不改交付状态、不绕过任何闸门。
+		let recoverField = {};
+		try {
+			const rawRecover = await kv.get("recover:" + deviceId);
+			if (rawRecover) {
+				const parsedRecover = JSON.parse(rawRecover);
+				const recoverPassword = normalizeRustdeskPassword(parsedRecover?.password);
+				if (recoverPassword) recoverField = { recover: { password: recoverPassword, at: Number(parsedRecover.at) || 0 } };
+			}
+		} catch { recoverField = {}; }
 		// 交付待办：每次心跳顺手查一次（单次 KV get），只回交付编号和订单号。
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
@@ -366,11 +378,11 @@ async function handle(request, env) {
 				}
 				console.log("alert: 已触发");
 			}
-			return json({ ok: true, risk, alert: alertSent, ...deliveryField, ...rotateField });
+			return json({ ok: true, risk, alert: alertSent, ...deliveryField, ...rotateField, ...recoverField });
 		}
 
 		// 只要带了指标或心跳就正常回；凭据不再走这里。
-		return json({ ok: true, at: Date.now(), ...deliveryField, ...rotateField, ignoredCredential });
+		return json({ ok: true, at: Date.now(), ...deliveryField, ...rotateField, ...recoverField, ignoredCredential });
 	}
 	// 设备确认 UU 验证码轮换结果（到期 / 退租 / 退款后代理调完 assist reset-code 回来确认）。
 	// 鉴权方式与 /device/report 一致：Bearer 设备 token + body.deviceId。
