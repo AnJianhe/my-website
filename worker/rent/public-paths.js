@@ -32,6 +32,7 @@ export const PUBLIC_RENT_PATHS = [
 	"/rent/api/device/report",
 	"/rent/api/device/delivery",
 	"/rent/api/device/reset",
+	"/rent/api/device/reset-review",
 	// 换新凭据确认（到期 / 退租 / 退款后代理调完 assist reset-code 回来确认），
 	// 只控制入口不 404；设备 token 鉴权在接口内部做。
 	"/rent/api/device/rotate",

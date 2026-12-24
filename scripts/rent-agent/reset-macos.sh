@@ -9,9 +9,8 @@
 #     /Applications、系统日志、其他账户、系统级偏好等），不做整盘擦除，
 #     不碰 recovery 分区、SMC/NVRAM；
 #   · 不注销当前会话，不结束正在运行的浏览器/应用，也不重启/关机；
-#   · keychain 只删除条目、保留 ~/Library/Keychains 目录本身；删除是「部分」
-#     的：账户可能仍处于登录状态，登录态/keychain 可能被系统进程持有或部分
-#     恢复，不保证清干净；
+#   · 保留整个 ~/Library/Keychains，以免删除 UU 远程登录凭据；其他应用的
+#     凭据也可能因此保留，不得声称登录态已完全清除；
 #   · 永久保留 ~/.rent-agent（代理脚本、配置 rent-agent.env、日志）和
 #     ~/Library/LaunchAgents/com.cathe.rentagent.plist，以及脚本自身目录；
 #   · /Users/Shared 只删除其直接子项（保留目录本身）。其中 macOS 管理的
@@ -56,7 +55,7 @@ HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
 # 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
-RESET_VERSION="reset-2026-12-22-containers"
+RESET_VERSION="reset-2026-12-24-preserveremote"
 EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
@@ -151,7 +150,6 @@ json_recreated() {
 is_self_healing_path() {
 	local p="$1"
 	case "$p" in
-		"$HOME_NORM"/Library/Keychains/*) return 0 ;;
 		"$HOME_NORM"/Library/Containers/com.apple.Safari) return 0 ;;
 	esac
 	return 1
@@ -309,7 +307,13 @@ check_account() {
 add_candidate() {
 	local p="$1"
 	if [ -e "$p" ] || [ -L "$p" ]; then
-		CANDIDATES+=("$p")
+		if is_remote_path "$p"; then
+			SHARED_SKIPPED+=("$p")
+		elif contains_remote_path "$p"; then
+			SHARED_SKIPPED+=("$p")
+		else
+			CANDIDATES+=("$p")
+		fi
 	fi
 }
 
@@ -317,52 +321,22 @@ collect_candidates() {
 	local home="$1"
 	local base entry containers kc
 
-	# 浏览器 profile / 登录态
-	base="$home/Library/Application Support"
-	add_candidate "$base/Google"
-	add_candidate "$base/Chromium"
-	add_candidate "$base/Microsoft Edge"
-	add_candidate "$base/Firefox"
-	add_candidate "$base/BraveSoftware"
-	add_candidate "$base/Arc"
-	add_candidate "$base/Opera"
-	add_candidate "$base/Vivaldi"
+	# 远控登录可能共用浏览器 Cookie、WebKit 或浏览器 profile；整组保留。
+	# 因而其他浏览器账号也可能继续登录，不得声称隔离完成。
 
-	# Safari / WebKit / Cookies
-	add_candidate "$home/Library/Safari"
-	add_candidate "$home/Library/WebKit"
-	add_candidate "$home/Library/Cookies"
-
-	# Safari / Chrome / Edge / Firefox 等容器目录
-	containers="$home/Library/Containers"
-	for entry in \
-		com.apple.Safari \
-		com.apple.Safari.SafeBrowsing \
-		com.apple.SafariServices \
-		com.google.Chrome \
-		com.microsoft.edgemac \
-		org.mozilla.firefox \
-		com.brave.Browser \
-		company.thebrowser.Browser \
-		com.operasoftware.Opera \
-		com.vivaldi.Vivaldi; do
-		add_candidate "$containers/$entry"
-	done
-
-	# Keychain：只删目录里的条目，保留目录本身；目录是符号链接时不跟随、不枚举。
-	kc="$home/Library/Keychains"
-	if [ -d "$kc" ] && [ ! -L "$kc" ]; then
-		for entry in "$kc"/*; do
-			if [ -e "$entry" ] || [ -L "$entry" ]; then
-				CANDIDATES+=("$entry")
-			fi
-		done
-	fi
+	# UU 的登录凭据可能与其他凭据共存在同一 keychain 文件中；保留整个目录。
+	# 因此不能宣称其他应用的钥匙串凭据已清除。
 
 	# 整目录
 	add_candidate "$home/.ssh"
 	add_candidate "$home/.aws"
-	add_candidate "$home/.config"
+	# 不整删 .config：远控配置可能在其子目录。只处理非远控直接子项。
+	if [ -d "$home/.config" ] && [ ! -L "$home/.config" ]; then
+		for entry in "$home/.config"/* "$home/.config"/.[!.]* "$home/.config"/..?*; do
+			[ -e "$entry" ] || [ -L "$entry" ] || continue
+			add_candidate "$entry"
+		done
+	fi
 
 	# AI 工具：只清「登录态」和「本地会话」，其余配置/技能/插件一律保留（用户明确要求）。
 	# Codex：auth.json 是登录态，sessions 是会话；config.toml、skills、plugins 保留。
@@ -409,12 +383,13 @@ collect_candidates() {
 		local wipe_dir entry
 		for wipe_dir in "$home/Applications" "$home/Documents" "$home/Downloads" "$home/Desktop" "$home/Movies" "$home/Music" "$home/Pictures"; do
 			if [ -L "$wipe_dir" ] || { [ -e "$wipe_dir" ] && [ ! -d "$wipe_dir" ]; }; then
-				CANDIDATES+=("$wipe_dir")
+				# 无法证明链接目标不含远控数据，保守保留。
+				SHARED_SKIPPED+=("$wipe_dir")
 			elif [ -d "$wipe_dir" ]; then
 				WIPE_CONTAINERS+=("$wipe_dir")
 				for entry in "$wipe_dir"/* "$wipe_dir"/.[!.]* "$wipe_dir"/..?*; do
 					if [ -e "$entry" ] || [ -L "$entry" ]; then
-						CANDIDATES+=("$entry")
+						add_candidate "$entry"
 					fi
 				done
 			fi
@@ -427,6 +402,8 @@ collect_candidates() {
 			if [ ! -e "$entry" ] && [ ! -L "$entry" ]; then
 				continue
 			fi
+			if is_remote_path "$entry"; then SHARED_SKIPPED+=("$entry"); continue; fi
+			if contains_remote_path "$entry"; then SHARED_SKIPPED+=("$entry"); continue; fi
 			case "$(basename "$entry")" in
 				'SC Info') continue ;;
 				# 以点开头的是 macOS 自己写的标记文件（例如 .localized、.betamigrated），
@@ -457,10 +434,33 @@ collect_candidates() {
 	fi
 }
 
-# 硬性保护：代理脚本/配置/日志、LaunchAgent plist、脚本自身目录。
+# 远控相关的已知命名；匹配路径各组成部分，避免以祖先路径间接删除。
+is_remote_path() {
+	local lower
+	lower="$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')"
+	case "$lower" in *rustdesk*|*uuremote*|*uuyc*|*uu远程*) return 0 ;; esac
+	return 1
+}
+
+# 递归检查删除候选内的远控命名；无法检查时保守地跳过整项。
+contains_remote_path() {
+	local p="$1" found status tmp
+	is_remote_path "$p" && return 0
+	[ -d "$p" ] && [ ! -L "$p" ] || return 1
+	tmp="$(mktemp "${TMPDIR:-/tmp}/rent-protect.XXXXXX")" || return 0
+	find -P "$p" \( -iname '*rustdesk*' -o -iname '*uuremote*' -o -iname '*uuyc*' -o -iname '*uu远程*' \) -print >"$tmp" 2>/dev/null
+	status=$?
+	found="$(head -n 1 "$tmp" 2>/dev/null)"
+	rm -f "$tmp"
+	[ "$status" -ne 0 ] || [ -n "$found" ]
+}
+
+# 硬性保护：代理、远控和钥匙串。
 is_protected_path() {
 	local p="$1"
+	is_remote_path "$p" && return 0
 	case "$p" in
+		"$HOME_NORM/Library/Keychains" | "$HOME_NORM/Library/Keychains/"*) return 0 ;;
 		"$HOME_NORM/.rent-agent" | "$HOME_NORM/.rent-agent/"*) return 0 ;;
 		"$HOME_NORM/Library/LaunchAgents/com.cathe.rentagent.plist") return 0 ;;
 	esac
@@ -502,7 +502,7 @@ remove_candidate() {
 		/Users/Shared | /System/Volumes/Data/Users/Shared) ;;
 		*) return 1 ;;
 	esac
-	if is_protected_path "$p"; then
+	if is_protected_path "$p" || contains_remote_path "$p"; then
 		return 1
 	fi
 	if ! is_allowed_path "$p"; then
@@ -578,14 +578,15 @@ run_dry_run() {
 	else
 		printf '将会清理以下 %d 项：\n' "${#CANDIDATES[@]}"
 		local p
-		for p in "${CANDIDATES[@]}"; do
+		for p in "${CANDIDATES[@]:-}"; do
+			[ -n "$p" ] || continue
 			printf '  %s\n' "$p"
 		done
 	fi
 
 	print_protected
 	printf '\n备注：不会清理系统级路径、其他账户、recovery 分区；不整盘擦除；\n'
-	printf '%s\n' '      不注销会话、不结束运行中的浏览器/应用；keychain 只删条目、保留目录。'
+	printf '%s\n' '      不注销会话、不结束运行中的浏览器/应用；保留整个 keychain。'
 	printf '%s\n' '      本模式未删除任何文件。'
 	emit_result false "dry-run（未执行）"
 	exit 0
@@ -629,9 +630,9 @@ run_apply() {
 	collect_candidates "$HOME_NORM"
 	print_protected
 
-	if [ "${#CANDIDATES[@]}" -eq 0 ]; then
+	if [ "${#CANDIDATES[@]}" -eq 0 ] && [ "${#BLOCKED[@]}" -eq 0 ]; then
 		printf '\n没有发现需要清理的路径。\n'
-		emit_result true "清理完成（无待清理项）"
+		emit_result true "清理完成（无待清理项；保留浏览器与钥匙串）"
 		exit 0
 	fi
 
@@ -651,7 +652,8 @@ run_apply() {
 	removed=0
 	failed=0
 	del_ok=()
-	for p in "${CANDIDATES[@]}"; do
+	for p in "${CANDIDATES[@]:-}"; do
+			[ -n "$p" ] || continue
 		rc=0
 		remove_candidate "$p" || rc=$?
 		if [ "$rc" -eq 0 ]; then
@@ -673,7 +675,8 @@ run_apply() {
 	# 残留校验：原本存在（或本次应删）的路径必须已经不存在。
 	local residual
 	residual=0
-	for p in "${CANDIDATES[@]}"; do
+	for p in "${CANDIDATES[@]:-}"; do
+			[ -n "$p" ] || continue
 		if [ -e "$p" ] || [ -L "$p" ]; then
 			# 本次确实删掉了、随后又被系统重建的（空壳）：旧数据已清除，不算残留。
 			if is_self_healing_path "$p" && [ "${#del_ok[@]}" -gt 0 ]; then
@@ -717,13 +720,17 @@ run_apply() {
 			printf '受保护标准目录异常丢失或变为符号链接：%s\n' "$wipe_dir"
 			continue
 		fi
-		if ! remaining="$(find "$wipe_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)"; then
+		if ! find -P "$wipe_dir" -mindepth 1 -maxdepth 1 -print >/dev/null 2>&1; then
 			residual=$((residual + 1))
 			printf '标准目录无法检查残留：%s\n' "$wipe_dir"
-		elif [ -n "$remaining" ]; then
-			residual=$((residual + 1))
-			printf '标准目录仍有残留：%s\n' "$wipe_dir"
+			continue
 		fi
+		for remaining in "$wipe_dir"/* "$wipe_dir"/.[!.]* "$wipe_dir"/..?*; do
+			[ -e "$remaining" ] || [ -L "$remaining" ] || continue
+			if contains_remote_path "$remaining"; then continue; fi
+			residual=$((residual + 1))
+			printf '标准目录仍有残留：%s\n' "$remaining"
+		done
 	done
 
 	if [ "$failed" -gt 0 ]; then
@@ -736,8 +743,8 @@ run_apply() {
 	# 这样放行是可见的、写在 JSON 的 blocked 里，不会悄悄当成干净。
 	if [ "$residual" -gt 0 ]; then
 		if [ "$ALLOW_BLOCKED" -eq 1 ] && [ "${#BLOCKED[@]}" -gt 0 ]; then
-			printf '残留 %d 项全部为受系统保护项，按 --allow-blocked 放行。\n' "$residual"
-			emit_result true "已清理可控项；$residual 项受系统保护未能删除（见 blocked）"
+			printf '残留 %d 项全部为受系统保护项，保留登录态，仍需人工确认。\n' "$residual"
+			emit_result true "已清理可控项；保留的项目见 blocked，浏览器与钥匙串未清理"
 			exit 0
 		fi
 		printf '残留校验失败：失败 %d 项，残留 %d 项（其中 %d 项受系统保护）。\n' "$failed" "$residual" "${#BLOCKED[@]}"
@@ -750,7 +757,7 @@ run_apply() {
 	if [ "${#BLOCKED[@]}" -gt 0 ]; then
 		if [ "$ALLOW_BLOCKED" -eq 1 ]; then
 			printf '%d 项被跳过/受保护（见 blocked），按 --allow-blocked 放行。\n' "${#BLOCKED[@]}"
-			emit_result true "已清理可控项；${#BLOCKED[@]} 项被 blocked（受保护或共享目录属主不可删），已按 --allow-blocked 放行"
+			emit_result true "已清理可控项；保留的项目见 blocked，浏览器与钥匙串未清理"
 			exit 0
 		fi
 		printf '残留校验失败：%d 项被 blocked（受保护或共享目录属主不可删，见 blocked）。\n' "${#BLOCKED[@]}"
@@ -759,7 +766,7 @@ run_apply() {
 	fi
 
 	printf '残留校验通过：所有计划删除的路径均已清除。\n'
-	emit_result true "清理完成"
+	emit_result true "清理完成（保留浏览器与钥匙串）"
 	exit 0
 }
 

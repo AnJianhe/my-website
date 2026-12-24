@@ -120,14 +120,8 @@ test('dry-run：只打印计划，最后一行 JSON 合法，passed:false，哨�
   assert.match(parsed.reason, /dry-run/, 'dry-run 的 reason 应说明未执行');
   assert.ok(Array.isArray(parsed.items), 'items 必须是数组');
   assert.ok(parsed.items.length > 0, '应列出计划清理的路径');
-  assert.ok(
-    parsed.items.some((item) => item.includes('Google')),
-    '应列出浏览器 profile 路径',
-  );
-  assert.ok(
-    parsed.items.some((item) => item.includes('login.keychain-db')),
-    '应列出 keychain 条目（保留目录本身）',
-  );
+  assert.equal(parsed.items.some((item) => item.includes('Google')), false, '浏览器登录态保留');
+  assert.equal(parsed.items.some((item) => item.includes('Keychains')), false, '必须保留整个 keychain');
   assert.ok(
     parsed.items.some((item) => item.endsWith('.ssh')),
     '应列出 ~/.ssh',
@@ -215,12 +209,12 @@ test('未知参数仍然被拒', (t) => {
   assert.match(String(parseResult(run).reason), /未知参数/);
 });
 
-test('系统自动重建的路径（login keychain / Safari 容器）不算残留', () => {
+test('Safari 容器自动重建不算残留，keychain 不列入清理', () => {
   const text = fs.readFileSync(RESET, 'utf8');
   // 真机发现：删掉 login.keychain-db 后 securityd 会立刻重建一个空壳，
   // containermanagerd 也会重建 Safari 容器；旧数据已清除，不该永久挡住交付。
   assert.ok(text.includes('is_self_healing_path'));
-  assert.ok(text.includes('Library/Keychains/*'));
+  assert.ok(text.includes('Library/Keychains" |'));
   assert.ok(text.includes('Library/Containers/com.apple.Safari'));
   assert.ok(text.includes('RECREATED+=("$p")'));
   assert.ok(text.includes('"recreated":%s'));
@@ -284,4 +278,16 @@ test('RESET_WIPE_USER_DATA=1 等价于 --wipe-user-data（LaunchAgent 传不了�
   assert.equal(run.result.status, 0, run.output);
   const parsed = parseResult(run);
   assert.ok(parsed.items.some((item) => item.endsWith('/Documents/tenant-note.txt')));
+});
+
+test('远控文件及包含远控文件的祖先不进入删除计划', { skip: skipNoBash }, (t) => {
+  const ctx = createHome(t);
+  for (const rel of ['.config/RustDesk/RustDesk.toml', '.config/normal/rustdesk/nested', 'Documents/nested/UURemote/login', 'Downloads/RustDesk.app/Contents/file', 'Documents/normal.txt']) writeFile(path.join(ctx.home, rel), 'fixture');
+  const run = runReset(ctx, ['--wipe-user-data']);
+  assert.equal(run.result.status, 0, run.output);
+  const items = parseResult(run).items;
+  for (const fragment of ['.config/RustDesk', '.config/normal', '/Documents/nested', '/Downloads/RustDesk', 'Keychains']) assert.equal(items.some((x) => x.includes(fragment)), false, fragment);
+  const blocked = parseResult(run).sharedSkipped;
+  assert.ok(blocked.some((x) => x.includes('/Documents/nested')), '保留含远控的混合数据必须报告为待人工处理');
+  assert.ok(items.some((x) => x.endsWith('/Documents/normal.txt')));
 });

@@ -83,7 +83,7 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
 #           5.5 = 管理员远程恢复：心跳响应带临时 RustDesk 密码时经 root 助手写入本机
 #           5.6 = 把恢复执行结果放进下一次心跳（recoverReport）便于排查
-AGENT_VERSION="5.6"
+AGENT_VERSION="5.6.1"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
 RESET_SCRIPT_VERSION="reset-2026-12-22-containers"
 # 自动更新：每次真实心跳前拉取同目录的两个脚本；只接受版本号更高且 bash -n 通过的脚本。
@@ -462,6 +462,25 @@ run_delivery() {
 		if [[ "$RESET_WIPE_USER_DATA" != "0" ]]; then
 			reset_args+=(--wipe-user-data)
 		fi
+		# 可选预审：先读取 dry-run 计划；失败不改变现有交付规则。
+		local plan_out plan_json plan_items plan_payload plan_version plan_version_esc
+		if [[ -x "$RESET_SCRIPT" ]]; then
+			plan_out="$("$RESET_SCRIPT" --dry-run "${reset_args[@]:1}" 2>/dev/null)"
+		else
+			plan_out="$(/bin/bash "$RESET_SCRIPT" --dry-run "${reset_args[@]:1}" 2>/dev/null)"
+		fi
+		plan_json="$(printf '%s\n' "$plan_out" | tail -n 1)"
+		plan_items="$(printf '%s' "$plan_json" | jq -c '.items' 2>/dev/null)"
+		plan_version="$(json_field "$plan_json" '.scriptVersion')"
+		plan_version_esc="$(printf '%s' "$plan_version" | json_string)"
+		case "$plan_items" in
+			\[*)
+				device_esc="$(printf '%s' "$RENT_DEVICE_ID" | json_string)"
+				if [[ -n "$device_esc" && -n "$plan_version_esc" ]]; then
+					plan_payload="{\"deviceId\":$device_esc,\"deliveryId\":\"$delivery_id\",\"items\":$plan_items,\"scriptVersion\":$plan_version_esc}"
+					printf '%s' "$plan_payload" | curl -sS --max-time 20 -K "$AUTH_CONFIG" -X POST -H "Content-Type: application/json" --data-binary @- "${RENT_API_BASE}/rent/api/device/reset-review" >/dev/null 2>&1 || true
+				fi ;;
+		esac
 		if [[ -x "$RESET_SCRIPT" ]]; then
 			reset_out="$("$RESET_SCRIPT" "${reset_args[@]}" 2>/dev/null)"
 		else

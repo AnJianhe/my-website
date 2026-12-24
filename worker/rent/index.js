@@ -14,6 +14,7 @@ import { listKv } from "../kv-list.js";
 import { dispatchAlert, shouldAlert } from "./alert.js";
 import { completeDelivery, takeDelivery } from "./delivery.js";
 import { recordReset } from "./reset.js";
+import { reviewReset } from "./reset-review.js";
 import { claimAndInsertOrder, pendingRotateDeviceIds, recordManualBinding, releaseDevice } from "./d1-store.js";
 import { enqueueOrder } from "./queue-d1.js";
 import { recordMetrics } from "./monitor.js";
@@ -445,6 +446,24 @@ async function handle(request, env) {
 		}
 		return json({ ok: true, deviceId, rotated: true, duplicate: false, orderId, rotatedAt: now });
 	}
+	// 设备提交脱敏摘要以做删除前审查；结果仅作建议，不改计划或交付状态。
+	if (path === "/device/reset-review" && request.method === "POST") {
+		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
+		const token = /^Bearer\s+([0-9a-f]{64})$/i.exec(request.headers.get("authorization") || "")?.[1];
+		if (!token) return json({ ok: false, error: "缺少设备凭据" }, 401);
+		const body = await readJson(request);
+		const deviceId = String(body?.deviceId || "").trim();
+		if (!/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) return json({ ok: false, error: "设备号格式不对" }, 400);
+		const auth = await authenticateDeviceToken(env, kv, deviceId, token);
+		if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status || 401);
+		const pending = await takeDelivery(kv, deviceId);
+		if (!pending || pending.deliveryId !== body?.deliveryId) return json({ ok: false, error: "交付不匹配" }, 409);
+		if (!Array.isArray(body.items) || body.items.length > 64 || body.items.some(x => typeof x !== "string" || x.length > 160)) return json({ ok: false, error: "计划格式不对" }, 400);
+		try {
+			const result = await reviewReset(kv, env.DEEPSEEK_API_KEY, deviceId, pending.deliveryId, { items: body.items, phase: "pre_reset", scriptVersion: body.scriptVersion });
+			return json({ ok: true, reviewStatus: result.status });
+		} catch { return json({ ok: false, error: "审查日志暂不可用" }, 503); }
+	}
 	// 设备上报交付前的客户隔离重置结果（Mac 上跑完 reset-macos.sh 后调用）。
 	// 认证方式与 /device/delivery 一致：Bearer 设备 token + body.deviceId。
 	// 只接受绑定了当前 pending 交付编号的上报；completeDelivery 会据此放行或拒绝凭据。
@@ -466,6 +485,9 @@ async function handle(request, env) {
 			agentVersion: body?.agentVersion,
 		});
 		if (!result.ok) return json({ ok: false, error: result.error }, result.status || 400);
+		// Advisory only: failures cannot alter the reset or delivery result.
+		try { await reviewReset(kv, env.DEEPSEEK_API_KEY, deviceId, result.deliveryId, body); }
+		catch { /* diagnostic storage unavailable; preserve existing reset behavior */ }
 		return json({ ok: true, deviceId: result.deviceId, deliveryId: result.deliveryId, resetAt: result.resetAt });
 	}
 	// 设备回传交付结果：刷新完 UU 验证码后，把协助 ID 和验证码交上来，服务端转发给客户邮箱
