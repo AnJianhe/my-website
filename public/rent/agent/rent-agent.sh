@@ -81,7 +81,8 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 # 代理版本：5.0 = 交付前客户隔离重置 + 到期/退租/退款后换新 UU 验证码；
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
-AGENT_VERSION="5.4"
+#           5.5 = 管理员远程恢复：心跳响应带临时 RustDesk 密码时经 root 助手写入本机
+AGENT_VERSION="5.5"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
 RESET_SCRIPT_VERSION="reset-2026-12-22-containers"
 # 自动更新：每次真实心跳前拉取同目录的两个脚本；只接受版本号更高且 bash -n 通过的脚本。
@@ -794,6 +795,33 @@ run_rotate() {
 	return 0
 }
 
+# 管理员远程恢复：心跳响应里带一次性临时 RustDesk 密码（recover.password）时，经 root 助手写入本机。
+# 仅由已通过设备 token 认证的本机心跳触发；密码只进内存和 stdin，不写日志、不写文件。
+run_recover_rustdesk() {
+	local pw="$1"
+	case "$pw" in
+		''|*[!A-Za-z0-9]*) log "恢复：下发的临时密码格式无效，忽略"; return 0 ;;
+	esac
+	if [[ ${#pw} -lt 8 || ${#pw} -gt 64 ]]; then
+		log "恢复：下发的临时密码长度无效，忽略"
+		return 0
+	fi
+	if [[ "$REMOTE_PROVIDER" != "rustdesk" ]]; then
+		log "恢复：当前不是 RustDesk 模式，忽略临时密码"
+		return 0
+	fi
+	if [[ ! -x "$RUSTDESK_BIN" ]]; then
+		log "恢复：找不到 RustDesk，跳过"
+		return 0
+	fi
+	if set_rustdesk_password "$pw"; then
+		log "恢复：已设置管理员临时 RustDesk 密码"
+	else
+		log "恢复：设置管理员临时 RustDesk 密码失败"
+	fi
+	return 0
+}
+
 # ---------- 主流程 ----------
 metrics="$(collect_metrics)"
 
@@ -825,6 +853,10 @@ resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
 # 401 说明 token 失效，提示但 exit 2（launchd 由 KeepAlive 配置决定是否重启）。
 if printf '%s' "$resp" | grep -q '"ok":true'; then
 	log "上报结果：成功"
+	recover_pw="$(json_field "$resp" '.recover.password')"
+	if [[ -n "$recover_pw" ]]; then
+		run_recover_rustdesk "$recover_pw"
+	fi
 	# 心跳成功后才看交付待办与换新凭据待办；没有对应字段时行为和纯指标上报完全一致。
 	delivery_id="$(json_field "$resp" '.delivery.deliveryId')"
 	order_id="$(json_field "$resp" '.delivery.orderId')"
