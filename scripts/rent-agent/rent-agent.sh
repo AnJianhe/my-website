@@ -82,7 +82,8 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 #           以后按 5.1、5.2 小版本递增，不再跳到 6、7；4 = 只有交付前隔离重置；3 = 更早
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
 #           5.5 = 管理员远程恢复：心跳响应带临时 RustDesk 密码时经 root 助手写入本机
-AGENT_VERSION="5.5"
+#           5.6 = 把恢复执行结果放进下一次心跳（recoverReport）便于排查
+AGENT_VERSION="5.6"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
 RESET_SCRIPT_VERSION="reset-2026-12-22-containers"
 # 自动更新：每次真实心跳前拉取同目录的两个脚本；只接受版本号更高且 bash -n 通过的脚本。
@@ -795,29 +796,53 @@ run_rotate() {
 	return 0
 }
 
+record_recover_report() {
+	printf '%s' "$1" > "$SCRIPT_DIR/.recover-result.tmp" 2>/dev/null && mv -f "$SCRIPT_DIR/.recover-result.tmp" "$SCRIPT_DIR/recover-result" 2>/dev/null
+	return 0
+}
+
 # 管理员远程恢复：心跳响应里带一次性临时 RustDesk 密码（recover.password）时，经 root 助手写入本机。
 # 仅由已通过设备 token 认证的本机心跳触发；密码只进内存和 stdin，不写日志、不写文件。
+# 结果只记固定事件 + 简短状态串（不含密码），下一次心跳作为 recoverReport 上报。
 run_recover_rustdesk() {
-	local pw="$1"
+	local pw="$1" out rc clean
 	case "$pw" in
-		''|*[!A-Za-z0-9]*) log "恢复：下发的临时密码格式无效，忽略"; return 0 ;;
+		''|*[!A-Za-z0-9]*) log "恢复：下发的临时密码格式无效，忽略"; record_recover_report "fail:format"; return 0 ;;
 	esac
 	if [[ ${#pw} -lt 8 || ${#pw} -gt 64 ]]; then
 		log "恢复：下发的临时密码长度无效，忽略"
+		record_recover_report "fail:len"
 		return 0
 	fi
 	if [[ "$REMOTE_PROVIDER" != "rustdesk" ]]; then
 		log "恢复：当前不是 RustDesk 模式，忽略临时密码"
+		record_recover_report "fail:provider"
 		return 0
 	fi
 	if [[ ! -x "$RUSTDESK_BIN" ]]; then
 		log "恢复：找不到 RustDesk，跳过"
+		record_recover_report "fail:nobin"
 		return 0
 	fi
-	if set_rustdesk_password "$pw"; then
+	if [[ -n "$RUSTDESK_ADMIN_HELPER" ]]; then
+		if [[ ! -x "$RUSTDESK_ADMIN_HELPER" ]]; then
+			log "恢复：root 助手不可执行"
+			record_recover_report "fail:nohelper"
+			return 0
+		fi
+		out="$(printf '%s\n' "$pw" | "$RUSTDESK_ADMIN_HELPER" 2>&1)"
+		rc=$?
+	else
+		out="$("$RUSTDESK_BIN" --password "$pw" 2>&1)"
+		rc=$?
+	fi
+	clean="$(printf '%s' "$out" | tr -d '\r\n' | cut -c1-120)"
+	if [[ $rc -eq 0 && "$clean" == "Done!" ]]; then
 		log "恢复：已设置管理员临时 RustDesk 密码"
+		record_recover_report "ok"
 	else
 		log "恢复：设置管理员临时 RustDesk 密码失败"
+		record_recover_report "fail:rc=${rc}"
 	fi
 	return 0
 }
@@ -825,11 +850,24 @@ run_recover_rustdesk() {
 # ---------- 主流程 ----------
 metrics="$(collect_metrics)"
 
-payload="$(jq -n \
-	--arg deviceId "$RENT_DEVICE_ID" \
-	--arg agentVersion "$AGENT_VERSION" \
-	--argjson metrics "$metrics" \
-	'{deviceId:$deviceId, agentVersion:$agentVersion, metrics:$metrics}')"
+recover_report=""
+if [[ -f "$SCRIPT_DIR/recover-result" ]]; then
+	recover_report="$(head -c 180 "$SCRIPT_DIR/recover-result" 2>/dev/null | tr '\n' ' ')"
+fi
+if [[ -n "$recover_report" ]]; then
+	payload="$(jq -n \
+		--arg deviceId "$RENT_DEVICE_ID" \
+		--arg agentVersion "$AGENT_VERSION" \
+		--argjson metrics "$metrics" \
+		--arg recoverReport "$recover_report" \
+		'{deviceId:$deviceId, agentVersion:$agentVersion, metrics:$metrics, recoverReport:$recoverReport}')"
+else
+	payload="$(jq -n \
+		--arg deviceId "$RENT_DEVICE_ID" \
+		--arg agentVersion "$AGENT_VERSION" \
+		--argjson metrics "$metrics" \
+		'{deviceId:$deviceId, agentVersion:$agentVersion, metrics:$metrics}')"
+fi
 
 if [[ $DRY_RUN -eq 1 ]]; then
 	echo "$payload" | jq .
@@ -853,6 +891,7 @@ resp="$(printf '%s' "$payload" | curl -sS --max-time 30 \
 # 401 说明 token 失效，提示但 exit 2（launchd 由 KeepAlive 配置决定是否重启）。
 if printf '%s' "$resp" | grep -q '"ok":true'; then
 	log "上报结果：成功"
+	rm -f "$SCRIPT_DIR/recover-result" 2>/dev/null || true
 	recover_pw="$(json_field "$resp" '.recover.password')"
 	if [[ -n "$recover_pw" ]]; then
 		run_recover_rustdesk "$recover_pw"
