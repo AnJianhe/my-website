@@ -2,9 +2,16 @@
 import RentLayout from "@/layouts/RentLayout.astro";
 
 const title = "更新日志";
-const updated = "2026-12-24";
+const updated = "2026-12-24b";
 
 const entries = [
+	{
+		date: "2026-12-24",
+		tag: "协议",
+		items: [
+			"更正代订阅退费口径：服务交付后，非因用户违规而因第三方平台政策变化、服务调整或账号被封导致席位不可用的，代订阅部分不退费；协助迁移不保证成功。交付前未提供服务仍按未交付全额退款处理。新订单协议版本为 2026-12-24b。",
+		],
+	},
 	{
 		date: "2026-12-24",
 		tag: "协议",
@@ -120,7 +127,8 @@ const entries = [
                 <table class="ver-table">
                     <thead><tr><th>版本号</th><th>生效日期</th><th>主要改动</th></tr></thead>
                     <tbody>
-                        <tr><td class="ver-code">2026-12-24</td><td>2026-12-24</td><td>明确未交付退款、宽限期、监测及责任条款。</td></tr>
+                        <tr><td class="ver-code">2026-12-24b</td><td>2026-12-24</td><td>明确代订阅因平台原因不可用不退费。</td></tr>
+                        <tr><td class="ver-code"><a href="/rent/terms/2026-12-24/">2026-12-24</a></td><td>2026-12-24</td><td>明确未交付退款、宽限期、监测及责任条款；链接为代订阅口径更正前的原文归档。</td></tr>
                         <tr><td class="ver-code"><a href="/rent/terms/2026-12-21/">2026-12-21</a></td><td>2026-12-21</td><td>本人自用反向代理审批条款；链接为本次修订前已发布的页面快照。</td></tr>
                         <tr>
                             <td class="ver-code">2026-12-13</td>
