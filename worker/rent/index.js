@@ -319,6 +319,11 @@ async function handle(request, env) {
 				if (recoverPassword) recoverField = { recover: { password: recoverPassword, at: Number(parsedRecover.at) || 0 } };
 			}
 		} catch { recoverField = {}; }
+		// 代理回传的恢复执行结果（v5.6+）：只保存短的固定状态串，供排查恢复是否成功。
+		const recoverReport = typeof body?.recoverReport === "string" ? body.recoverReport.trim().slice(0, 200) : "";
+		if (recoverReport && /^[A-Za-z0-9:_.= -]+$/.test(recoverReport)) {
+			try { await kv.put("recoverreport:" + deviceId, JSON.stringify({ report: recoverReport, at: Date.now() })); } catch { /* 诊断记录失败不影响心跳 */ }
+		}
 		// 交付待办：每次心跳顺手查一次（单次 KV get），只回交付编号和订单号。
 		// 验证码只落在订单上，由管理员/客户邮件获取，绝不随心跳下发。
 		const pendingDelivery = await takeDelivery(kv, deviceId);
