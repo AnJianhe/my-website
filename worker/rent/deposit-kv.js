@@ -23,7 +23,7 @@ export async function handleDepositReceipt(request, kv, verifyTicket) {
 	if (!idOk(body?.orderNo) || body.stage !== "deposit") return Response.json({ ok: false, error: "请求格式错误" }, { status: 400 });
 	const raw = await kv.get("ord:" + body.orderNo);
 	let order; try { order = JSON.parse(raw); } catch { order = null; }
-	if (!order || order.id !== body.orderNo || !await verifyTicket(kv, order, body.ticket)) return Response.json({ ok: false, error: "验证失败，请重新验证邮箱" }, { status: 401 });
+	if (!order || order.id !== body.orderNo || !await verifyTicket(kv, order, body.ticket)) return Response.json({ ok: false, error: "验证失败，请重新登录并查询订单" }, { status: 401 });
 	if (typeof body.dataUrl !== "string" || body.dataUrl.length > 1800000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(body.dataUrl)) return Response.json({ ok: false, error: "截图格式或大小不正确" }, { status: 400 });
 	if (await readDeposit(kv, order.id)) return Response.json({ ok: false, error: "已提交，请联系客服核对，勿重复付款" }, { status: 409 });
 	const ref = crypto.randomUUID();

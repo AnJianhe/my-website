@@ -537,7 +537,7 @@ test("附言：不传/空白时交付邮件正文与旧版逐字一致；传入�
 		"RustDesk ID：RD-SYNTHETIC-01",
 		"验证码：" + NEW_PASSWORD,
 		"",
-		"也可以打开订单页 https://mycathe.cn/rent/ ，输入订单号并完成邮箱验证后，点「打开 RustDesk」唤起客户端。",
+		"也可以打开订单页 https://mycathe.cn/rent/ ，用租赁账号查询订单后，点「打开 RustDesk」唤起客户端。",
 		"",
 		"有问题直接回复这封邮件，或者微信找我。",
 		"",

@@ -1,0 +1,126 @@
+---
+import RentLayout from "@/layouts/RentLayout.astro";
+---
+
+<RentLayout title="我的机器 · CatHe 租赁" description="查看订单和机器交付状态，或重置租赁密码。">
+	<div id="rent-my" class="mx-auto max-w-2xl space-y-5 p-6">
+		<a href="/rent/">← 返回租赁页面</a>
+		<h1 class="text-2xl font-bold">我的机器</h1>
+		<p>登录后可查看租赁订单、交付状态和订单号。</p>
+		<form id="rent-my-login" class="space-y-2">
+			<label for="rent-my-email" class="block">租赁邮箱</label>
+			<input id="rent-my-email" type="email" required maxlength="120" autocomplete="username" class="block w-full rounded border p-2" />
+			<label for="rent-my-password" class="block">密码</label>
+			<input id="rent-my-password" type="password" required maxlength="128" autocomplete="current-password" class="block w-full rounded border p-2" />
+			<button class="rounded bg-blue-700 px-4 py-2 text-white" type="submit">登录</button>
+		</form>
+		<form id="rent-my-reset-request" class="space-y-2">
+			<p>旧订单或忘记密码？填写上面的邮箱，发送密码重置链接。</p>
+			<label for="rent-my-no" class="block">旧订单号（可选）</label>
+			<input id="rent-my-no" maxlength="16" autocomplete="off" class="block w-full rounded border p-2" />
+			<button class="rounded border px-4 py-2" type="submit">发送重置邮件</button>
+		</form>
+		<form id="rent-my-reset-confirm" class="space-y-2" hidden>
+			<label for="rent-my-new" class="block">新密码（12–128 字符）</label>
+			<input id="rent-my-new" type="password" required minlength="12" maxlength="128" autocomplete="new-password" class="block w-full rounded border p-2" />
+			<button class="rounded bg-blue-700 px-4 py-2 text-white" type="submit">保存新密码</button>
+		</form>
+		<p id="rent-my-msg" role="status" aria-live="polite"></p>
+		<section id="rent-my-results" hidden aria-label="租赁订单">
+			<button type="button" id="rent-my-logout" class="rounded border px-4 py-2">退出登录</button>
+			<ul id="rent-my-orders" class="my-3 space-y-3"></ul>
+			<button type="button" id="rent-my-more" class="rounded border px-4 py-2" hidden>加载更多</button>
+		</section>
+	</div>
+</RentLayout>
+
+<script is:inline>
+	(() => {
+		function mount() {
+			const root = document.getElementById("rent-my");
+			if (!root || root.dataset.bound) return;
+			root.dataset.bound = "1";
+			const get = (id) => root.querySelector("#rent-my-" + id);
+			let session = "";
+			let next = "";
+			const candidate = new URLSearchParams(location.hash.slice(1)).get("reset") || "";
+			let reset = /^[a-f0-9]{64}$/.test(candidate) ? candidate : "";
+			if (reset) history.replaceState(history.state, "", location.pathname + location.search);
+			const msg = (text) => { get("msg").textContent = text; };
+			function view() {
+				get("login").hidden = !!(session || reset);
+				get("reset-request").hidden = !!(session || reset);
+				get("reset-confirm").hidden = !reset;
+				get("results").hidden = !session;
+			}
+			view();
+			async function api(path, body) {
+				const headers = { "content-type": "application/json" };
+				if (session) headers.authorization = "Bearer " + session;
+				const response = await fetch(path, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, cache: "no-store", signal: AbortSignal.timeout(12000) });
+				const data = await response.json();
+				if (!response.ok || !data.ok) {
+					if (response.status === 401 && session) { session = ""; get("orders").replaceChildren(); view(); }
+					throw new Error(data.error || "请求失败，请重试。");
+				}
+				return data;
+			}
+			const states = { ready: "已交付", preparing: "准备中", expired: "已到期", ended: "已结束", reserved: "已预订", pending_payment: "待确认付款" };
+			async function load() {
+				const data = await api("/rent/api/account/orders" + (next ? "?before=" + encodeURIComponent(next) : ""));
+				for (const order of data.orders) {
+					const item = document.createElement("li");
+					const link = document.createElement("a");
+					link.href = "/rent/?renew=" + encodeURIComponent(order.orderNo) + "#payLater";
+					link.textContent = (order.planName || "租赁订单") + " · " + order.orderNo + " · " + (states[order.state] || "待确认");
+					link.className = "underline";
+					item.append(link);
+					get("orders").append(item);
+				}
+				next = data.next || "";
+				get("more").hidden = !next;
+				msg(get("orders").childElementCount ? "" : "暂未查询到订单。旧客户请先通过邮箱重置密码；已有订单号也可返回租赁页查询。");
+			}
+			function bind(id, event, action) {
+				const el = get(id);
+				const button = event === "submit" ? el.querySelector("button") : el;
+				el.addEventListener(event, async (e) => {
+					e.preventDefault();
+					if (button.disabled) return;
+					button.disabled = true;
+					msg("处理中…");
+					try { await action(); } catch (error) { msg(error.message || "网络错误，请重试。"); }
+					finally { button.disabled = false; }
+				});
+			}
+			bind("login", "submit", async () => {
+				const data = await api("/rent/api/account/login", { email: get("email").value, password: get("password").value });
+				session = data.token;
+				get("password").value = "";
+				next = "";
+				view();
+				await load();
+			});
+			bind("reset-request", "submit", async () => {
+				if (!get("email").reportValidity()) { msg("请填写租赁邮箱。"); return; }
+				const data = await api("/rent/api/account/reset/request", { email: get("email").value, no: get("no").value });
+				msg(data.message);
+			});
+			bind("reset-confirm", "submit", async () => {
+				await api("/rent/api/account/reset/confirm", { token: reset, password: get("new").value });
+				get("new").value = "";
+				reset = "";
+				view();
+				msg("密码已更新，请登录。");
+			});
+			bind("more", "click", load);
+			bind("logout", "click", async () => {
+				try { await api("/rent/api/account/logout", {}); }
+				finally { session = ""; get("orders").replaceChildren(); view(); msg("已退出登录。"); }
+			});
+		}
+		document.addEventListener("astro:page-load", mount);
+		document.addEventListener("swup:contentReplaced", mount);
+		mount();
+	})();
+</script>
