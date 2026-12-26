@@ -22,7 +22,7 @@ export function summarizeReset(payload) {
     const safeLeaf = /^(keychains|cookies|webkit|safari|chromium|firefox|google|microsoft edge|bravesoftware|arc|opera|vivaldi|\.ssh|\.aws|\.config|auth\.json|\.credentials\.json|\.credentials\.yaml|sessions|archived_sessions|history\.jsonl|session_index\.jsonl)$/.test(leaf) ? leaf : "redacted";
     classifiedItems.push({ category: key, target: safeLeaf });
   }
-  return { phase: payload.phase === "pre_reset" ? "pre_reset" : "post_reset", passed: payload.passed === true, categories: counts, classifiedItems,
+  return { phase: payload.phase === "pre_reset" ? "pre_reset" : "post_reset", passed: payload.phase === "pre_reset" ? null : payload.passed === true, categories: counts, classifiedItems,
     truncated: Array.isArray(payload.items) && payload.items.some(x => typeof x === "string" && /其余.*项省略/.test(x)),
     knownLimitations: payload.scriptVersion === "reset-2026-12-24-preserveremote"
       ? ["keychain_preserved", "browser_sessions_preserved", "remote_software_preserved", "unreported_paths_unknown"]
