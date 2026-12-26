@@ -14,6 +14,8 @@
 
 > **版本号约定**：代理从 `v5.0` 起按小版本递增（`5.1`、`5.2`……），不再每加一个功能就跳到 `v6`、`v7`。`AGENT_VERSION`、README 和测试会同步更新。
 
+> **新 Mac 一键装机 MVP**：`provision-cathe.sh` + `build-oneclick-app.sh` 负责新机报名、agent/reset 安装、RustDesk/helper/LaunchAgent 安装；不执行 reset/交付/换码，UU 登录、TCC、管理员初始密码为明确的人工步骤。详见 `docs/mac-oneclick-installer.md`。
+
 > **重置是「部分隔离」，不是「保证隔离 / 彻底清除」**：它只降低上一租客的用户级数据残留，见下文[「交付前客户隔离重置」](#交付前客户隔离重置部分隔离不是保证)。
 
 > **⚠️ 不可逆数据警告（代理交付默认连用户文件一起清）**：代理交付默认 `RESET_WIPE_USER_DATA=1`，会以租客账户执行 `reset-macos.sh --apply --wipe-user-data`，把 `Documents / Downloads / Desktop / Movies / Music / Pictures` 连同登录态、会话、凭据一起删除，**不可恢复**。只有在确认这台机器上确实只有租客数据时才使用；要退回「只清登录态/凭据」就在 `~/.rent-agent/rent-agent.env` 设 `RESET_WIPE_USER_DATA=0`。注意区分：**手动**运行 `reset-macos.sh` 默认是 dry-run（不删任何东西）；手动 `--apply` 默认**不**清这六个目录，必须显式加 `--wipe-user-data`（或 `RESET_WIPE_USER_DATA=1`）。
