@@ -486,7 +486,7 @@ async function handle(request, env) {
 		});
 		if (!result.ok) return json({ ok: false, error: result.error }, result.status || 400);
 		// Advisory only: failures cannot alter the reset or delivery result.
-		try { await reviewReset(kv, env.DEEPSEEK_API_KEY, deviceId, result.deliveryId, body); }
+		try { await reviewReset(kv, env.DEEPSEEK_API_KEY, deviceId, result.deliveryId, { ...body, phase: "post_reset" }); }
 		catch { /* diagnostic storage unavailable; preserve existing reset behavior */ }
 		return json({ ok: true, deviceId: result.deviceId, deliveryId: result.deliveryId, resetAt: result.resetAt });
 	}

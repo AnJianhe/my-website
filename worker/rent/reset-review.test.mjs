@@ -35,3 +35,5 @@ test('pre-reset summaries retain phase and omit item names', () => {
   assert.equal(summary.phase, "pre_reset");
   assert.equal(JSON.stringify(summary).includes("private-project"), false);
 });
+
+test('pre-reset result is unknown', () => { assert.equal(summarizeReset({ phase: 'pre_reset', passed: true }).passed, null); assert.equal(summarizeReset({ phase: 'post_reset', passed: true }).passed, true); });
