@@ -141,11 +141,8 @@ internal sealed class RentalForm : Form
         catch (InvalidOperationException ex) { status.Text = ex.Message; }
         catch (TaskCanceledException) { status.Text = "请求超时，请重试。"; }
         catch (Exception) { status.Text = "连接请求失败。请检查网络或 RustDesk 安装后重试。"; }
-        finally
-        {
-            if (session != null && Regex.IsMatch(session, @"\A[a-f0-9]{64}\z")) { try { await Post("logout", new { }, session); } catch { } }
-            if (!IsDisposed) connect.Enabled = email.Enabled = password.Enabled = order.Enabled = true;
-        }
+        if (session != null && Regex.IsMatch(session, @"\A[a-f0-9]{64}\z")) { try { await Post("logout", new { }, session); } catch { } }
+        if (!IsDisposed) connect.Enabled = email.Enabled = password.Enabled = order.Enabled = true;
     }
 
     static string TextValue(Dictionary<string, object> data, string key)
