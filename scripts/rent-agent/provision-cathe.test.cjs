@@ -290,7 +290,7 @@ test('preflight: 非 macOS 明确拒绝，不发请求、不写 env', { skip: sk
   assert.equal(readCalls(ctx), '');
 });
 
-test('完整成功流程（含 SN 读取/旧 env 保留/helper 自检/LaunchAgent/UU 与 TCC manual）', { skip: skipNoNode }, (t) => {
+test('完整成功流程（含 SN 读取/旧 env 保留/helper 安装/LaunchAgent/UU 与 TCC manual）', { skip: skipNoNode }, (t) => {
   const ctx = makeCtx(t);
   writeOldEnv(ctx);
   // 让 TCC.db 可读并返回两条模拟授权，验证探测是只读的、不会调用 tccutil。
@@ -374,13 +374,14 @@ test('完整成功流程（含 SN 读取/旧 env 保留/helper 自检/LaunchAgen
   assert.equal(fs.existsSync(path.join(ctx.appDir, 'RustDesk.app/Contents/MacOS/rustdesk')), true);
   assert.ok(!calls.includes('codesign'), '安装器不应声称/执行签名');
 
-  // 根 helper：安装命令包含 root:wheel 4755；普通用户 pipe 随机密码自检输出 Done!。
+  // 根 helper：安装 root:wheel 4755；不得用随机密码自检，否则会覆盖 RustDesk 永久密码。
   assert.match(calls, /SUDO install -o root -g wheel -m 4755 .*rustdesk-password-helper/);
   assert.match(calls, /SUDO chown root:wheel /);
   assert.match(calls, /SUDO chmod 4755 /);
   assert.equal(fs.existsSync(ctx.helperDest), true);
   if (!WIN) assert.ok((fs.statSync(ctx.helperDest).mode & 0o111) !== 0);
-  assert.match(out, /self-test|自检输出 Done!/);
+  assert.match(out, /未运行会覆盖永久密码的自检/);
+  assert.equal(out.includes('自检输出 Done!'), false);
   assert.ok(!out.includes('a1b2c3d4e5f6'), 'helper 随机密码不应出现在输出');
   assert.ok(!readCalls(ctx).includes('a1b2c3d4e5f6'), 'helper 随机密码不应进入调用记录');
 
@@ -595,13 +596,14 @@ test('RustDesk DMG 哈希不符：不挂载、不安装，helpers 仍可独立�
   assertNoTokenLeak(r, readCalls(ctx));
 });
 
-test('helper 自检不是恰好 Done! → FAILED，不假称完成；LaunchAgent 仍按独立结果报告', { skip: skipNoNode }, (t) => {
+test('helper 自检不会随机改 RustDesk 永久密码，旧 mock 输出不影响安装结果', { skip: skipNoNode }, (t) => {
   const ctx = makeCtx(t);
   const r = run(ctx, [], { MOCK_HELPER_OUTPUT: 'Done! extra' });
   const out = r.stdout + r.stderr;
-  assert.equal(r.status, 2, out);
-  assert.match(out, /helper\s+FAILED/);
-  assert.match(out, /未输出恰好 Done!/);
+  assert.equal(r.status, 0, out);
+  assert.match(out, /helper\s+passed/);
+  assert.match(out, /未运行会覆盖永久密码的自检/);
+  assert.equal(out.includes('自检输出 Done!'), false);
   assert.match(out, /launch_agent\s+passed/);
   assertNoTokenLeak(r, readCalls(ctx));
 });

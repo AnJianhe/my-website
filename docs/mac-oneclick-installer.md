@@ -2,7 +2,7 @@
 
 状态：**MVP 源码与 Windows 结构打包已实现；尚未在真实 Mac 上跑过安装，也未在真机验证签名/权限/UU 登录。** 本工具当前只做「新机装机」，不执行客户隔离 reset/wipe、不调用交付或换码接口、不写订单、不重启机器。
 
-当前修复版本：**0.1.1**（build 20261223）。安装器在主流程开始前重新确认 `ONECLICK_VERSION`，防止通过 Terminal 打开 `.command` 时因严格模式下的未绑定变量在预检前中止。
+当前修复版本：**0.1.2**（build 20261226）。同步线上 rent-agent v5.6.2 / reset-2026-12-24-preserveremote 的版本与固定哈希；安装器确认 `ONECLICK_VERSION`，并取消用随机密码调用 RustDesk helper 的自检，避免覆盖永久密码。
 
 ## 入口与产物
 
@@ -29,7 +29,7 @@ CATHE 一键装机.app/
       provision-cathe.sh
       provision-cathe.command             # 同一安装器的 .command 副本（Finder 拉起 Terminal 用）
       rent-agent.sh                     # v5.4
-      reset-macos.sh                    # reset-2026-12-22-containers
+      reset-macos.sh                    # reset-2026-12-24-preserveremote
       com.cathe.rentagent.plist
       rustdesk-password-helper
       jq-macos-arm64
@@ -43,7 +43,7 @@ BUILD-INFO.txt                          # 版本、源码 commit、实际签名�
 SHA256SUMS                              # 整个 app 内文件 + BUILD-INFO.txt
 ```
 
-zip 旁边写有 `CATHE-OneClick-arm64-0.1.1.zip.sha256`。签名结果只按实际记录：macOS 上尝试 `codesign --force --sign -` 并 `codesign --verify --strict`，成功也只写 **ad-hoc、无 Developer ID、未 notarize**；Windows/Linux 上明确写 `unsigned (built on non-macOS; codesign was NOT run)`，绝不宣称已签名。macOS 上用 ad-hoc 前仍建议先在本机跑构建脚本；从网络下载的未签名/ad-hoc 包可能需右键打开或去掉 quarantine。
+zip 旁边写有 `CATHE-OneClick-arm64-0.1.2.zip.sha256`。签名结果只按实际记录：macOS 上尝试 `codesign --force --sign -` 并 `codesign --verify --strict`，成功也只写 **ad-hoc、无 Developer ID、未 notarize**；Windows/Linux 上明确写 `unsigned (built on non-macOS; codesign was NOT run)`，绝不宣称已签名。macOS 上用 ad-hoc 前仍建议先在本机跑构建脚本；从网络下载的未签名/ad-hoc 包可能需右键打开或去掉 quarantine。
 
 ## 在真实 Mac 上构建与运行
 
@@ -53,7 +53,7 @@ zip 旁边写有 `CATHE-OneClick-arm64-0.1.1.zip.sha256`。签名结果只按实
 git fetch origin
 git switch feat/mac-oneclick-installer-20261222
 bash scripts/rent-agent/build-oneclick-app.sh
-# 产出：dist/CATHE-OneClick-arm64-0.1.1.zip 与同名 .sha256
+# 产出：dist/CATHE-OneClick-arm64-0.1.2.zip 与同名 .sha256
 ```
 
 查看本机构建结果里的 `signing=` 行或脚本输出；若 `codesign` 失败会如实标记 `unsigned`，不会阻止结构产物生成，但请先查明原因。只在本机生成/验签，不安装到 `/Applications`，也不请求管理员权限（构建阶段）。
@@ -61,7 +61,7 @@ bash scripts/rent-agent/build-oneclick-app.sh
 安装（在 `dist/` 解压后）：
 
 ```bash
-unzip CATHE-OneClick-arm64-0.1.1.zip
+unzip CATHE-OneClick-arm64-0.1.2.zip
 open "CATHE 一键装机.app"
 # 若 Finder 不自动弹 Terminal，可手动：
 /bin/bash "CATHE 一键装机.app/Contents/Resources/provision-cathe.sh"
@@ -96,10 +96,10 @@ open "CATHE 一键装机.app"
    RENT_API_BASE=https://mycathe.cn
    RUSTDESK_ADMIN_HELPER=/usr/local/libexec/cathe-rustdesk-password
    ```
-   不写 `REMOTE_PROVIDER=uu`（也不写其他 `REMOTE_PROVIDER`；v5.4 默认 rustdesk）。不复制 mac601 token；不读取/回传管理员密码密文。
-7. **agent/reset 脚本**：默认从 `https://mycathe.cn/rent/agent/{rent-agent.sh,reset-macos.sh}` 下载到临时目录，核对 `AGENT_VERSION="5.4"` / `RESET_VERSION="reset-2026-12-22-containers"` / 固定 SHA-256 / `bash -n`，再原子替换 `~/.rent-agent/` 下 0700 文件。失败不替换现有脚本。`--offline` 使用 App 内嵌、同样哈希校验的副本。
+   不写 `REMOTE_PROVIDER=uu`（也不写其他 `REMOTE_PROVIDER`；v5.6.2 默认 rustdesk）。不复制 mac601 token；不读取/回传管理员密码密文。
+7. **agent/reset 脚本**：默认从 `https://mycathe.cn/rent/agent/{rent-agent.sh,reset-macos.sh}` 下载到临时目录，核对 `AGENT_VERSION="5.6.2"` / `RESET_VERSION="reset-2026-12-24-preserveremote"` / 固定 SHA-256 / `bash -n`，再原子替换 `~/.rent-agent/` 下 0700 文件。失败不替换现有脚本。`--offline` 使用 App 内嵌、同样哈希校验的副本。
 8. **RustDesk**：官方 1.5.5 arm64 DMG（`https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-aarch64.dmg`）SHA-256 `9ba7e31579d205f8e45aa2701f476f0bd42800f816a98167adec51202c98eb0a`；挂载→复制→安装到 `/Applications/RustDesk.app`→启动→等待 `/tmp/RustDesk-service/ipc_service`（生产要求 Unix socket；测试模式允许普通文件）。若已是 1.5.5 则跳过下载/复制，仍检查 IPC。支持 `CATHE_RUSTDESK_DMG` 本地文件但同样验哈希。
-9. **root helper**：从内嵌资源读 `rustdesk-password-helper`，校验 SHA-256 `7c1adda01e72b607b36466a8c35efd7d06bdd2d0200fb428fce5b6dc52be4c80`；`sudo install` 到 `/usr/local/libexec/cathe-rustdesk-password`，root:wheel 4755，原子替换；非测试模式校验 `root:wheel:-rwsr-xr-x`。随后以普通用户生成 12 位小写 hex 随机密码（`openssl rand -hex 6`）经 stdin pipe 给 helper，要求 stdout **恰好** `Done!`（最多重试 3 次；不记录密码/输出正文）。helper 实测属主/行为仍需真机确认。
+9. **root helper**：从内嵌资源读 `rustdesk-password-helper`，校验 SHA-256 `7c1adda01e72b607b36466a8c35efd7d06bdd2d0200fb428fce5b6dc52be4c80`；`sudo install` 到 `/usr/local/libexec/cathe-rustdesk-password`，root:wheel 4755，原子替换；非测试模式校验 `root:wheel:-rwsr-xr-x`。随后不运行用随机密码调用 helper 的自检（`RustDesk --password` 会立即覆盖永久密码，随机值又未保存）；只核对 helper 的属主/权限和 RustDesk IPC。实际写入密码留给管理员在已知密码时验证。
 10. **UU Remote**：只读检测（见下），不安装、不登录、不抓密钥。
 11. **LaunchAgent**：渲染内嵌 `com.cathe.rentagent.plist`（label 固定 `com.cathe.rentagent`，`ProgramArguments=/bin/bash <HOME>/.rent-agent/rent-agent.sh`，`WorkingDirectory/StandardOutPath` 为 `<HOME>/.rent-agent`，`StartInterval=300`/`RunAtLoad=true`），PATH 注入 `<HOME>/.rent-agent/bin`；写入 `~/.rent-agent/com.cathe.rentagent.plist` 和 `~/Library/LaunchAgents/com.cathe.rentagent.plist`；`launchctl bootout`→`enable`→`bootstrap`→`kickstart -k`→`print` 核验。**不执行 shutdown/reboot**。安装器自身不调用 reset/交付/换码；但 launchd 的 RunAtLoad 会启动 v5.4 正常心跳，若服务端该设备恰好有待办，代理自身行为不在安装器控制内（新报名设备为 `pending_deployment`）。
 12. **结果汇总**：逐项列出 `passed` / `manual_required` / `FAILED`；必需自动步骤失败则退出码 2；报名失败退出码 4；预检/中止退出码 3。`manual_required` 不计为自动完成，但不会阻止其他步骤继续执行。
@@ -152,7 +152,7 @@ python -m py_compile scripts/rent-agent/oneclick-zip.py
 - 503→200：同码重试成功，curl 配置/请求体不含在 argv；不泄漏 token 到 stdout/stderr/调用日志；
 - 200 字段非法（错 token/deviceId）不写 env；
 - 脚本下载/摘要失败不覆盖旧脚本；bootstrap 失败如实记录；
-- 全流程：helper 校验/安装命令参数、自检 pipe `Done!`、RustDesk DMG 哈希/挂载/复制/IPC、UU 缺失 `manual_required`、TCC `manual_required`、管理员密码默认 `manual_required`、LaunchAgent 渲染 label/path；
+- 全流程：helper 校验/安装命令参数（不触发随机改密自检）、RustDesk DMG 哈希/挂载/复制/IPC、UU 缺失 `manual_required`、TCC `manual_required`、管理员密码默认 `manual_required`、LaunchAgent 渲染 label/path；
 - 构建：`CATHE 一键装机.app` 结构、Info.plist、主入口可执行、内嵌文件哈希、`BUILD-INFO.txt`、`SHA256SUMS`、zip 与 `.sha256`；非 macOS 明确 unsigned。
 
 **2026-12-22 真机构建/测试记录（Mac601）**：macOS 27.3 / arm64 / `/bin/bash` 3.2.57；从分支 `feat/mac-oneclick-installer-20261222` 拉取构建，`node --test` 17/17 通过（本次使用 Node 24；仅 mock 测试，未执行真实报名/安装）。`build-oneclick-app.sh` 产出 `CATHE-OneClick-arm64-0.1.1.zip`，`BUILD-INFO` 记录 `signing=ad-hoc (codesign --sign -; no Developer ID, not notarized)`；解压后 `codesign --verify --strict` 输出 `valid on disk` / `satisfies its Designated Requirement`（`flags=0x2(adhoc)`，TeamIdentifier 未设置）。**安装器端到端安装流程仍未在真机执行**。

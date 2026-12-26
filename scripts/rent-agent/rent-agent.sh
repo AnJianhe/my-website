@@ -69,6 +69,10 @@ RUSTDESK_BIN="${RUSTDESK_BIN:-/Applications/RustDesk.app/Contents/MacOS/rustdesk
 OPENSSL_BIN="${OPENSSL_BIN:-/usr/bin/openssl}"
 # 可选：由管理员安装的 root helper，从 stdin 读取新验证码并调用 RustDesk --password。
 RUSTDESK_ADMIN_HELPER="${RUSTDESK_ADMIN_HELPER:-}"
+# 可选：固定 RustDesk 永久密码（8–64 位字母数字，保存在 0600 env）。设置后交付只回传该值，
+# 到期/退租/退款只确认轮换待办而不改写本机密码，管理员恢复下发也不覆盖。留空时维持原来的
+# 随机生成 + 真实轮换行为。密码本身不进日志、请求之外的 argv。
+RUSTDESK_STATIC_PASSWORD="${RUSTDESK_STATIC_PASSWORD:-}"
 # 默认使用自有 RustDesk；仅在迁移/回退时显式设 REMOTE_PROVIDER=uu。
 REMOTE_PROVIDER="${REMOTE_PROVIDER:-rustdesk}"
 RESET_SCRIPT="${RESET_SCRIPT:-${SCRIPT_DIR}/reset-macos.sh}"
@@ -83,9 +87,10 @@ RESET_HANDOVER_NO_REBOOT="${RESET_HANDOVER_NO_REBOOT:-0}"
 #           5.2 = 设备 token 不进 curl argv（0600 -K 配置），心跳响应不再写日志
 #           5.5 = 管理员远程恢复：心跳响应带临时 RustDesk 密码时经 root 助手写入本机
 #           5.6 = 把恢复执行结果放进下一次心跳（recoverReport）便于排查
-AGENT_VERSION="5.6.1"
+#           5.6.2 = 可选 RUSTDESK_STATIC_PASSWORD：固定 RustDesk 永久密码，不再随机覆盖
+AGENT_VERSION="5.6.2"
 # 仅当 reset-macos.sh 没输出 scriptVersion 时兜底；必须与 reset-macos.sh 的 RESET_VERSION 一致。
-RESET_SCRIPT_VERSION="reset-2026-12-22-containers"
+RESET_SCRIPT_VERSION="reset-2026-12-24-preserveremote"
 # 自动更新：每次真实心跳前拉取同目录的两个脚本；只接受版本号更高且 bash -n 通过的脚本。
 RENT_AGENT_AUTO_UPDATE="${RENT_AGENT_AUTO_UPDATE:-1}"
 RENT_AGENT_UPDATE_BASE="${RENT_AGENT_UPDATE_BASE:-https://mycathe.cn/rent/agent}"
@@ -398,6 +403,11 @@ maybe_run_handover() {
 # 验证码只存在于当前进程内存；不打印、不写文件、不走日志。
 generate_rustdesk_password() {
 	local raw
+	if [[ -n "$RUSTDESK_STATIC_PASSWORD" ]]; then
+		[[ "$RUSTDESK_STATIC_PASSWORD" =~ ^[A-Za-z0-9]{8,64}$ ]] || return 1
+		printf '%s' "$RUSTDESK_STATIC_PASSWORD"
+		return 0
+	fi
 	raw="$("$OPENSSL_BIN" rand -hex 8 2>/dev/null)"
 	raw="${raw:0:12}"
 	[[ "$raw" =~ ^[a-f0-9]{12}$ ]] || return 1
@@ -584,7 +594,10 @@ run_delivery() {
 			log "交付：生成 RustDesk 验证码失败，跳过本次交付"
 			return 0
 		fi
-		if ! set_rustdesk_password "$code"; then
+		# 固定密码由管理员一次性设好；不在交付时重写，也不把固定密码交给只接受 12 位 hex 的 helper。
+		if [[ -n "$RUSTDESK_STATIC_PASSWORD" ]]; then
+			log "交付：使用配置的固定 RustDesk 密码，不重写本机"
+		elif ! set_rustdesk_password "$code"; then
 			log "交付：写入 RustDesk 验证码失败，跳过本次交付"
 			return 0
 		fi
@@ -671,7 +684,15 @@ run_rotate_rustdesk() {
 	[[ -n "$device_esc" ]] || { log "换新凭据：设备号编码失败，跳过"; return 0; }
 	ready=0
 	failure_reason=""
-	if [[ "$fresh" == "1" ]]; then
+	if [[ -n "$RUSTDESK_STATIC_PASSWORD" ]]; then
+		if [[ "$RUSTDESK_STATIC_PASSWORD" =~ ^[A-Za-z0-9]{8,64}$ ]]; then
+			# 用户明确要求永久密码保持不变：到期/退租/退款只确认服务端轮换待办，不改写本机。
+			ready=1
+			log "换新凭据：固定 RustDesk 密码保持不变"
+		else
+			failure_reason="rustdesk static password invalid"
+		fi
+	elif [[ "$fresh" == "1" ]]; then
 		ready=1
 		log "换新凭据：本轮交付已换新 RustDesk 验证码，直接上报"
 	else
@@ -708,7 +729,9 @@ run_rotate_rustdesk() {
 		[[ $attempt -lt 3 ]] && log "换新凭据：结果上报失败，重试"
 		attempt=$((attempt + 1))
 	done
-	if [[ $ready -eq 1 ]]; then log "换新凭据：RustDesk 新码已生效并上报"; else log "换新凭据：RustDesk 新码已生效，但结果上报失败，下次心跳重试"; fi
+	if [[ $ready -eq 1 ]]; then
+		if [[ -n "$RUSTDESK_STATIC_PASSWORD" ]]; then log "换新凭据：固定 RustDesk 密码保持不变并上报"; else log "换新凭据：RustDesk 新码已生效并上报"; fi
+	else log "换新凭据：RustDesk 新码已生效，但结果上报失败，下次心跳重试"; fi
 	return 0
 }
 
@@ -825,6 +848,12 @@ record_recover_report() {
 # 结果只记固定事件 + 简短状态串（不含密码），下一次心跳作为 recoverReport 上报。
 run_recover_rustdesk() {
 	local pw="$1" out rc clean
+	if [[ -n "$RUSTDESK_STATIC_PASSWORD" ]]; then
+		# 固定密码模式下管理员恢复不能覆盖永久密码；上报固定标记，下一次心跳会带回。
+		log "恢复：已配置固定 RustDesk 密码，保持现有密码不变"
+		record_recover_report "ignored:fixed"
+		return 0
+	fi
 	case "$pw" in
 		''|*[!A-Za-z0-9]*) log "恢复：下发的临时密码格式无效，忽略"; record_recover_report "fail:format"; return 0 ;;
 	esac

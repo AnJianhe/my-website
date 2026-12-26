@@ -580,7 +580,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '5.6.1');
+  assert.equal(body.agentVersion, '5.6.2');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -752,7 +752,7 @@ test('设备 token 只经 0600 -K 临时文件交给 curl，不在 argv 中，�
   assert.equal(call.args.includes('@-'), true, '心跳请求体应从 stdin 交给 curl');
   const body = JSON.parse(call.body);
   assert.equal(body.deviceId, DEVICE_ID);
-  assert.equal(body.agentVersion, '5.6.1');
+  assert.equal(body.agentVersion, '5.6.2');
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
 });
 
@@ -871,8 +871,8 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '5.6.1',
-    scriptVersion: 'reset-2026-12-22-containers',
+    agentVersion: '5.6.2',
+    scriptVersion: 'reset-2026-12-24-preserveremote',
   });
   assertCurlAuth(resets[0], '重置上报');
   assert.equal(resets[0].args.includes('--data-binary'), true);
@@ -898,8 +898,8 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '5.6.1');
-  assert.equal(body.scriptVersion, 'reset-2026-12-22-containers');
+  assert.equal(body.agentVersion, '5.6.2');
+  assert.equal(body.scriptVersion, 'reset-2026-12-24-preserveremote');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
   assert.equal(deliveryCalls(ctx).length, 0, '重置未通过不应回传凭据');
@@ -959,8 +959,8 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '5.6.1',
-    scriptVersion: 'reset-2026-12-22-containers',
+    agentVersion: '5.6.2',
+    scriptVersion: 'reset-2026-12-24-preserveremote',
   });
 });
 
@@ -1341,4 +1341,60 @@ test('自有远控轮换：到期/退租时改本机RustDesk密码并确认rotat
   const rotates = rotateCalls(ctx);
   assert.equal(rotates.length, 1);
   assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, provider: 'rustdesk', rotated: true });
+});
+
+test('固定 RustDesk 密码交付：回传配置值、不随机改本机密码', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
+  const fixed = 'FixedPass2026';
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk', RUSTDESK_STATIC_PASSWORD: fixed });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes(fixed), false, '固定密码不能出现在日志');
+  const rustdeskLog = fs.existsSync(ctx.files.rustdeskLog) ? fs.readFileSync(ctx.files.rustdeskLog, 'utf8') : '';
+  assert.match(rustdeskLog, /--get-id/);
+  assert.equal(rustdeskLog.includes('--password'), false, '固定密码模式不能在交付时重写本机密码');
+  assert.equal(fs.existsSync(ctx.files.rustdeskPasswordLog), false, '不能调用只接受随机格式的密码写入');
+  const sent = deliveryCalls(ctx);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0].body), {
+    deviceId: DEVICE_ID, deliveryId: '0123456789abcdef', provider: 'rustdesk',
+    rustdeskId: '123456789', rustdeskPassword: fixed,
+  });
+});
+
+test('固定 RustDesk 密码轮换：确认待办但密码保持不变', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, rotate: { orderId: 'fedcba9876543210', reason: 'expired' } });
+  const fixed = 'FixedPass2026';
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk', RUSTDESK_STATIC_PASSWORD: fixed });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes(fixed), false);
+  const rustdeskLog = fs.existsSync(ctx.files.rustdeskLog) ? fs.readFileSync(ctx.files.rustdeskLog, 'utf8') : '';
+  assert.equal(rustdeskLog.includes('--password'), false, '轮换不能覆盖固定永久密码');
+  assert.equal(fs.existsSync(ctx.files.rustdeskPasswordLog), false);
+  const rotates = rotateCalls(ctx);
+  assert.equal(rotates.length, 1);
+  assert.deepEqual(JSON.parse(rotates[0].body), { deviceId: DEVICE_ID, provider: 'rustdesk', rotated: true });
+});
+
+test('固定 RustDesk 密码格式非法：交付不生成随机密码也不回传', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  setReport(ctx, { ok: true, delivery: { deliveryId: '0123456789abcdef', orderId: 'fedcba9876543210' } });
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk', RUSTDESK_STATIC_PASSWORD: 'bad-pass' });
+  assert.equal(result.status, 0, output);
+  assert.equal(deliveryCalls(ctx).length, 0);
+  const rustdeskLog = fs.existsSync(ctx.files.rustdeskLog) ? fs.readFileSync(ctx.files.rustdeskLog, 'utf8') : '';
+  assert.equal(rustdeskLog.includes('--password'), false);
+});
+
+test('固定 RustDesk 密码恢复：忽略管理员临时密码，保持现有永久密码', { skip: skipNoBash }, (t) => {
+  const ctx = createSandbox(t);
+  const fixed = 'FixedPass2026';
+  setReport(ctx, { ok: true, recover: { password: 'RecoverPass2026' } });
+  const { result, output } = runAgent(ctx, [], { REMOTE_PROVIDER: 'rustdesk', RUSTDESK_STATIC_PASSWORD: fixed });
+  assert.equal(result.status, 0, output);
+  assert.equal(output.includes(fixed), false);
+  assert.equal(output.includes('RecoverPass2026'), false);
+  const rustdeskLog = fs.existsSync(ctx.files.rustdeskLog) ? fs.readFileSync(ctx.files.rustdeskLog, 'utf8') : '';
+  assert.equal(rustdeskLog.includes('--password'), false, '固定密码模式下恢复下发不能覆盖永久密码');
 });

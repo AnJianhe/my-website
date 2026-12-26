@@ -64,7 +64,7 @@ rm -f /tmp/rent-agent.sh /tmp/reset-macos.sh /tmp/handover-macos.sh
 launchctl kickstart -k gui/$(id -u)/com.cathe.rentagent
 ```
 
-装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.6.1**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.2 = 设备 token 不再进 curl argv、心跳响应原文不写日志；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
+装完 5 分钟内，后台设备台账的「最后心跳」下面会出现 **代理 v5.6.2**（`agentVersion` 字段就是脚本里的 `AGENT_VERSION`；v5.2 = 设备 token 不再进 curl argv、心跳响应原文不写日志；v5.1 = 重置脚本版本兜底和 `~/Applications` 用户应用清理，仍包含 v5.0 的交付前隔离重置和到期 / 退租 / 退款后换新 UU 验证码；v4 = 只有交付前隔离重置）；一直没出现说明还是在跑旧脚本。
 
 > 终端里粘贴时如果报 `zsh: bad pattern: '[200~curl`，说明粘贴带了 bracketed-paste 控制字符，先手动输入 `unset zle_bracketed_paste` 再粘贴。
 
@@ -81,6 +81,8 @@ chmod 600 ~/.rent-agent/rent-agent.env
 
 > token 从后台 `/rent/admin/` 的设备台账「下发 token」拿到，只显示一次。
 > 这个文件权限必须是 600，否则任何本地账户都能读到。
+> **可选固定 RustDesk 永久密码（v5.6.2）**：先以管理员权限把 RustDesk 本机永久密码设置好，再在 `rent-agent.env`（600）加 `RUSTDESK_STATIC_PASSWORD=<8–64 位字母数字>`。设置后交付只回传该值，到期/退租/退款只确认轮换待办、不改写本机密码，管理员恢复下发也不覆盖；留空时保持随机生成和真实轮换。**固定密码意味着旧客户仍持有同一密码，旧凭据不会失效**，仅在明确接受该风险时使用；不要把真实密码写进脚本或仓库。
+
 
 ### 4. 先手动跑一次
 

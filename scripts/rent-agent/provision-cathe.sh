@@ -21,17 +21,17 @@ set -uo pipefail
 set +o history 2>/dev/null || true
 HISTFILE=/dev/null
 
-ONECLICK_VERSION="0.1.1"
+ONECLICK_VERSION="0.1.2"
 API_BASE="https://mycathe.cn"
 AGENT_BASE="https://mycathe.cn/rent/agent"
 RUSTDESK_VERSION="1.5.5"
 RUSTDESK_FILE="rustdesk-1.5.5-aarch64.dmg"
 RUSTDESK_URL="https://github.com/rustdesk/rustdesk/releases/download/1.5.5/rustdesk-1.5.5-aarch64.dmg"
 RUSTDESK_SHA256="9ba7e31579d205f8e45aa2701f476f0bd42800f816a98167adec51202c98eb0a"
-RENT_AGENT_VERSION="5.4"
-RESET_VERSION="reset-2026-12-22-containers"
-RENT_AGENT_SHA256="f27c8acebb9355ea4b36107cc7d1f9c6f8bf38e058f6389b93f149f7be5935d2"
-RESET_SHA256="eecca08f9662015069cdc9f52a59ab1dff1a4c7982a0545d9fcb940a93f6e3db"
+RENT_AGENT_VERSION="5.6.2"
+RESET_VERSION="reset-2026-12-24-preserveremote"
+RENT_AGENT_SHA256="724172e610a2f96c41bce30816e0f086da39827a8050b148e27a94d7e1b8ff12"
+RESET_SHA256="730e8d96ee6698266487e35f9a7b2a720cc2c5f08f115061af58e8cf2a64036e"
 HELPER_SHA256="7c1adda01e72b607b36466a8c35efd7d06bdd2d0200fb428fce5b6dc52be4c80"
 JQ_SHA256="0bbe619e663e0de2c550be2fe0d240d076799d6f8a652b70fa04aea8a8362e8a"
 
@@ -69,7 +69,7 @@ MANUAL_COUNT=0
 
 usage() {
 	cat <<'EOF'
-CATHE 一键装机（macOS arm64，MVP 0.1.1）
+CATHE 一键装机（macOS arm64，MVP 0.1.2）
 
 用法：
   bash provision-cathe.sh [--yes] [--offline] [--new-machine]
@@ -77,7 +77,7 @@ CATHE 一键装机（macOS arm64，MVP 0.1.1）
 选项：
   -y, --yes         跳过硬件序列号确认（装机码仍需隐藏输入或 CATHE_ENROLL_CODE）
       --offline     跳过从 mycathe.cn 下载 agent/reset 脚本，改用 App 内嵌、同样按
-                    固定 SHA-256 校验的 v5.4 / reset-2026-12-22-containers 副本
+                    固定 SHA-256 校验的 v5.6.2 / reset-2026-12-24-preserveremote 副本
       --new-machine 允许交互调用 macOS 官方 sysadminctl（-newPassword -）设置当前
                     管理员账号初始密码；脚本不读取/记录该密码，未自动核验，默认不调用
   -h, --help        显示本帮助
@@ -767,37 +767,9 @@ helper_install() {
 		fi
 	fi
 
-	# 普通用户自检：pipe 随机 12 位小写 hex，stdout 必须恰好 Done!；不记录密码。
-	local pw out attempt=1 max="${CATHE_HELPER_TEST_ATTEMPTS:-3}" test_ok=0
-	if ! command -v openssl >/dev/null 2>&1; then
-		record_fail "helper" "helper 已安装，但缺少 openssl，无法做随机密码自检"
-		return 1
-	fi
-	while [[ "$attempt" -le "$max" ]]; do
-		pw="$(openssl rand -hex 6 2>/dev/null | tr -d '\r\n' | tr '[:upper:]' '[:lower:]')"
-		if [[ ! "$pw" =~ ^[0-9a-f]{12}$ ]]; then
-			record_fail "helper" "helper 已安装，但无法生成合法随机密码做自检"
-			return 1
-		fi
-		out="$(printf '%s\n' "$pw" | "$dest" 2>/dev/null)" || out="__HELPER_EXIT_NONZERO__"
-		unset pw
-		if [[ "$out" == "Done!" ]]; then
-			test_ok=1
-			break
-		fi
-		if [[ "$attempt" -lt "$max" ]]; then
-			sleep 1
-		fi
-		attempt=$((attempt + 1))
-	done
-	if [[ "$test_ok" != "1" ]]; then
-		local shown
-		shown="$(printf '%s' "${out:-}" | cut -c1-120)"
-		if [[ "$shown" == "__HELPER_EXIT_NONZERO__" ]]; then shown="exit non-zero"; fi
-		record_fail "helper" "helper 已安装，但普通用户自检未输出恰好 Done!（实际：${shown:-<空>}）；请确认 RustDesk 空闲/新机且已启动"
-		return 1
-	fi
-	record_pass "helper" "root:wheel 4755 helper 已安装到 $dest；普通用户 pipe 随机密码自检输出 Done!"
+	# 不运行会改密码的 helper 自检：RustDesk --password 会立即覆盖永久密码，随机值又未保存。
+	# 上面已核对 helper 的安装属主/权限和 RustDesk IPC；实际写入密码留给管理员在已知密码时验证。
+	record_pass "helper" "root:wheel 4755 helper 已安装到 $dest；未运行会覆盖永久密码的自检"
 	return 0
 }
 
@@ -980,7 +952,7 @@ handle_admin_password() {
 # ---------- 主流程 ----------
 # Terminal-launched copies have reached this line without the top-level value;
 # re-assert it here so strict mode cannot stop the installer before preflight.
-ONECLICK_VERSION="${ONECLICK_VERSION:-0.1.1}"
+ONECLICK_VERSION="${ONECLICK_VERSION:-0.1.2}"
 section "CATHE 一键装机 $ONECLICK_VERSION（macOS arm64）"
 say "仅执行报名、agent/RustDesk/helper/LaunchAgent 安装；不执行 reset/wipe、不触发交付/换码、不重启机器。"
 say "提示：请把一次性装机码当作密码；输入时不回显、不写 shell 历史。"

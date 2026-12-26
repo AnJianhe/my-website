@@ -6,19 +6,19 @@
 #   · 非 macOS 上生成的 app 主入口是 bash 脚本；到 Mac 后建议重新在本机运行本脚本以做 ad-hoc 签名。
 #   · 不执行安装，不访问生产接口，不需要任何真实装机码/token。
 #
-# 用法：bash build-oneclick-app.sh [--output /path/to/CATHE-OneClick-arm64-0.1.1.zip]
+# 用法：bash build-oneclick-app.sh [--output /path/to/CATHE-OneClick-arm64-0.1.2.zip]
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
-VERSION="0.1.1"
-BUILD_ID="20261223"
+VERSION="0.1.2"
+BUILD_ID="20261226"
 APP_NAME="CATHE 一键装机.app"
 EXE_NAME="cathe-oneclick"
 OUTPUT="$REPO_ROOT/dist/CATHE-OneClick-arm64-$VERSION.zip"
 
-RENT_AGENT_SHA256="f27c8acebb9355ea4b36107cc7d1f9c6f8bf38e058f6389b93f149f7be5935d2"
-RESET_SHA256="eecca08f9662015069cdc9f52a59ab1dff1a4c7982a0545d9fcb940a93f6e3db"
+RENT_AGENT_SHA256="724172e610a2f96c41bce30816e0f086da39827a8050b148e27a94d7e1b8ff12"
+RESET_SHA256="730e8d96ee6698266487e35f9a7b2a720cc2c5f08f115061af58e8cf2a64036e"
 HELPER_SHA256="7c1adda01e72b607b36466a8c35efd7d06bdd2d0200fb428fce5b6dc52be4c80"
 JQ_SHA256="0bbe619e663e0de2c550be2fe0d240d076799d6f8a652b70fa04aea8a8362e8a"
 
@@ -83,8 +83,8 @@ verify_src "$SCRIPT_DIR/rent-agent.sh" "$RENT_AGENT_SHA256" "rent-agent.sh"
 verify_src "$SCRIPT_DIR/reset-macos.sh" "$RESET_SHA256" "reset-macos.sh"
 verify_src "$SCRIPT_DIR/vendor/rustdesk-password-helper" "$HELPER_SHA256" "rustdesk-password-helper"
 verify_src "$SCRIPT_DIR/vendor/jq-macos-arm64" "$JQ_SHA256" "jq-macos-arm64"
-grep -q '^AGENT_VERSION="5.4"$' "$SCRIPT_DIR/rent-agent.sh" || die "rent-agent.sh 版本标记不是 v5.4"
-grep -q '^RESET_VERSION="reset-2026-12-22-containers"$' "$SCRIPT_DIR/reset-macos.sh" || die "reset-macos.sh 版本标记不符"
+grep -q '^AGENT_VERSION="5.6.2"$' "$SCRIPT_DIR/rent-agent.sh" || die "rent-agent.sh 版本标记不是 v5.4"
+grep -q '^RESET_VERSION="reset-2026-12-24-preserveremote"$' "$SCRIPT_DIR/reset-macos.sh" || die "reset-macos.sh 版本标记不符"
 grep -q '<string>com.cathe.rentagent</string>' "$SCRIPT_DIR/com.cathe.rentagent.plist" || die "LaunchAgent 模板缺少固定 label"
 bash -n "$SCRIPT_DIR/provision-cathe.sh" || die "provision-cathe.sh 未通过 bash -n"
 bash -n "$SCRIPT_DIR/rent-agent.sh" || die "rent-agent.sh 未通过 bash -n"
@@ -200,8 +200,8 @@ version=$VERSION
 build=$BUILD_ID
 bundle_id=cn.mycathe.cathe-oneclick
 entry=Contents/MacOS/$EXE_NAME (bash wrapper)
-rent_agent_version=5.4
-reset_version=reset-2026-12-22-containers
+rent_agent_version=5.6.2
+reset_version=reset-2026-12-24-preserveremote
 rustdesk_version=1.5.5
 source_commit=$SOURCE_COMMIT
 rent_agent_sha256=$RENT_AGENT_SHA256
@@ -254,8 +254,8 @@ source_commit=$SOURCE_COMMIT
 host_os=$(uname -s 2>/dev/null || printf unknown)
 host_arch=$(uname -m 2>/dev/null || printf unknown)
 signing=$SIGNING
-rent_agent_version=5.4
-reset_version=reset-2026-12-22-containers
+rent_agent_version=5.6.2
+reset_version=reset-2026-12-24-preserveremote
 rustdesk_version=1.5.5
 rustdesk_sha256=9ba7e31579d205f8e45aa2701f476f0bd42800f816a98167adec51202c98eb0a
 rent_agent_sha256=$RENT_AGENT_SHA256
