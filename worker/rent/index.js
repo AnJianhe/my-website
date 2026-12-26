@@ -1,3 +1,4 @@
+import { accountsEnabled, checkoutRentalAccount, handleRentalAccount, linkRentalOrder, rentalOwnsOrder, rentalSession } from "./account.js";
 import { listKv } from "../kv-list.js";
 /**
  * 租赁接口。KV 是最终一致存储，不支持原子检查/写入或跨区域读后写一致性。
@@ -289,6 +290,37 @@ function publicOrder(order) {
 
 async function handle(request, env) {
 	const url = new URL(request.url), path = innerPath(url.pathname), kv = env.KV;
+	const accounts = accountsEnabled(env);
+	const customerDetails = async (o, checked, { showRemote }) => {
+		const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_QUERY);
+		// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
+		const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
+		const showCredential = showRemote && o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
+		// 补偿天数 / 退款资格只对「还在履约中的已付款订单」展示：
+		// 订单已退款（status="refunded"）或已取消之后，refundEligibleAt 还留在订单上，
+		// 客户页会同时显示「已退款」和「按协议你可以要求退款」，自相矛盾；
+		// 补偿天数同理（退款之后这 N 天使用时间已经没有意义），一并按 status==="paid" 收口。
+		const showAdjustment = o.status === "paid";
+		// 定金抵扣展示：已确认（或被抵扣）的定金从应付里扣掉，给出「尾款」；
+		// 只认人工核对过的 confirmed/applied，pending_review 的截图不算数。
+		let depositRecord = null;
+		try { depositRecord = await readDeposit(kv, o.id); } catch { depositRecord = null; }
+		const depositConfirmed = depositRecord && (depositRecord.status === "confirmed" || depositRecord.status === "applied")
+			? Number(depositRecord.amount) || 0 : 0;
+		const balanceDue = ["paid", "refunded", "cancelled"].includes(o.status) ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
+		const payload = { ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 };
+		// Only a caller that has authenticated the order may opt in to credentials.
+		const remote = showRemote ? customerRustdeskCredential(o) : null;
+		if (remote) payload.remote = remote;
+		return json(payload);
+	};
+	const verifyCustomerTicket = (store, order, token) => accounts
+		? rentalSession(env, token).then((account) => rentalOwnsOrder(account, order))
+		: verifyTicket(store, order, token);
+	if (path.startsWith("/account/")) return handleRentalAccount(request, env, path, { readJson, getOrder, customerDetails });
+	if (accounts && ["/order/otp", "/order/otp-verify", "/order/find"].includes(path)) {
+		return json({ ok: false, error: "请使用租赁账号登录，或前往「我的机器」重置密码。" }, 410);
+	}
 	if (path === "/health") return json({ ok: true, kvBound: !!kv, combos: allPrices().length });
 	// 一键装机报名：只支持 POST + x-enroll-code；一码一兑由 D1 原子核销，详见 enroll.js。
 	if (path === "/enroll") return handleEnroll(request, env);
@@ -539,7 +571,7 @@ async function handle(request, env) {
 		if (!detail || detail.length > 500) return json({ ok: false, error: "请填写 1~500 字的说明" }, 400);
 		const o = await getOrder(kv, no);
 		if (!o || o.id !== no) return json({ ok: false, error: "验证失败，请核对订单号或重新验证邮箱。" }, 401);
-		if (!(await verifyTicket(kv, o, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		if (!(await verifyCustomerTicket(kv, o, body?.ticket))) return json({ ok: false, error: "验证失败，请重新登录并查询订单。" }, 401);
 		const at = Date.now();
 		// 只追加独立的请求记录，不改订单本体（KV 读改写会覆盖并发写入）。
 		await kv.put("req:" + no + ":" + at, JSON.stringify({ orderId: no, kind, detail, at }), { expirationTtl: 180 * 24 * 3600 });
@@ -550,6 +582,7 @@ async function handle(request, env) {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 500);
 		const no = String(url.searchParams.get("no") || "").trim();
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "订单号是 16 位字母数字，请核对" }, 400);
+		if (accounts) return json({ ok: false, error: "请登录租赁账号后查询订单。" }, 401);
 		const o = await getOrder(kv, no);
 		if (!o || o.id !== no) return json({ ok: false, error: "没有这个订单，请核对订单号" }, 404);
 		const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_QUERY);
@@ -610,29 +643,7 @@ async function handle(request, env) {
 			}
 			const checked = await verifyCode(kv, o, body?.code);
 			if (!checked.ok) return json({ ok: false, error: "验证失败，请核对信息或重新获取验证码。" }, 400);
-			const stock = await stockForOrder(kv, STOCK_SOURCES.ORDER_QUERY);
-			// 连接凭据只在「已到账 + 已实际交付」后返回；只付定金或待交付时一律不给。
-			const delivered = Number(o.deliveredAt) > 0 && o.deliveredAt <= Date.now();
-			const showCredential = o.status === "paid" && delivered && !!(o.uuCode || o.uuPass);
-			// 补偿天数 / 退款资格只对「还在履约中的已付款订单」展示：
-			// 订单已退款（status="refunded"）或已取消之后，refundEligibleAt 还留在订单上，
-			// 客户页会同时显示「已退款」和「按协议你可以要求退款」，自相矛盾；
-			// 补偿天数同理（退款之后这 N 天使用时间已经没有意义），一并按 status==="paid" 收口。
-			const showAdjustment = o.status === "paid";
-			// 定金抵扣展示：已确认（或被抵扣）的定金从应付里扣掉，给出「尾款」；
-			// 只认人工核对过的 confirmed/applied，pending_review 的截图不算数。
-			let depositRecord = null;
-			try { depositRecord = await readDeposit(kv, o.id); } catch { depositRecord = null; }
-			const depositConfirmed = depositRecord && (depositRecord.status === "confirmed" || depositRecord.status === "applied")
-				? Number(depositRecord.amount) || 0 : 0;
-			const balanceDue = ["paid", "refunded", "cancelled"].includes(o.status) ? 0 : Math.max(0, Number(o.amount || 0) - depositConfirmed);
-			const payload = { ok: true, ticket: checked.ticket, ticketExp: checked.ticketExp, orderNo: o.id, planName: o.planName || "", amount: o.amount || 0, discount: o.discount || 0, status: o.status || "", reserved: o.status === "reserved", paid: o.status === "paid", startDate: o.startDate || "", receiptAt: o.receiptAt || 0, deposit: depositFor(o.amount), depositRecord: customerDeposit(depositRecord), depositConfirmed: depositConfirmed, balanceDue: balanceDue, nextFreeAt: stock.stale === true ? 0 : stock.nextFreeAt, stockUnverified: o.stockUnverified === true || stock.stale === true, fullReceiptSubmitted: !!(await kv.get("rcpt:" + o.id)), createdAt: o.createdAt || 0, paidAt: o.paidAt || 0, deliveredAt: o.deliveredAt || 0, expiresAt: o.expiresAt || 0, deviceId: o.deviceId || "", hasCredential: !!(o.uuCode || o.uuPass), uuCode: showCredential ? o.uuCode || "" : undefined, uuPass: showCredential ? o.uuPass || "" : undefined, compensationDays: showAdjustment ? Number(o.compensation?.days) || 0 : 0, refundEligible: showAdjustment && !!o.refundEligibleAt, resetPending: o.resetPending === true, releasedAt: o.releasedAt || 0, finishedAt: o.finishedAt || 0 };
-			// RustDesk 远程入口：与 UU 独立判断、独立字段。只有本次 otp-verify 已通过、
-			// 订单 paid 且已实际交付、且未被终结/清理时才附带 remote；其它情况不下发任何 RustDesk 字段。
-			// 公开 GET /order、发码响应、OTP 失败响应都绝不包含这里的数据。
-			const remote = customerRustdeskCredential(o);
-			if (remote) payload.remote = remote;
-			return json(payload);
+			return await customerDetails(o, checked, { showRemote: true });
 		} catch { return json({ ok: false, error: "验证服务暂不可用" }, 503); }
 	}
 	// 用邮箱找回订单号：把订单号寄到该邮箱，接口本身不返回任何订单数据（避免按邮箱枚举）。
@@ -722,12 +733,14 @@ async function handle(request, env) {
 		// 幂等：同一个 requestId 只建一单。客户端在「提交」时生成、网络失败重试时复用，
 		// 服务端把它映射到订单号（24 小时），重复请求直接返回原来那单，不再占第二台设备。
 		const requestId = typeof body.requestId === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(body.requestId) ? body.requestId : "";
+		const checkout = accounts ? await checkoutRentalAccount(env, request, email, body.password) : null;
+		if (checkout?.response) return checkout.response;
 		if (requestId) {
 			let seen = null;
 			try { seen = JSON.parse((await kv.get("req:" + requestId)) || "null"); } catch { seen = null; }
 			if (seen && typeof seen.orderNo === "string") {
 				const prev = await getOrder(kv, seen.orderNo);
-				if (prev) {
+				if (prev && (!checkout || rentalOwnsOrder(checkout.account, prev))) {
 					return json({
 						ok: true, duplicate: true, orderNo: prev.id,
 						amount: prev.amount || 0, discount: prev.discount || 0,
@@ -769,6 +782,10 @@ async function handle(request, env) {
 		try { refHost = refHeader ? new URL(refHeader).hostname : ""; } catch { refHost = ""; }
 		order.geo = { city: cfProps.city || "", region: cfProps.region || "", country: cfProps.country || "" };
 		order.refHost = refHost.slice(0, 80);
+		if (checkout) {
+			order.rentalAccountId = checkout.account.id;
+			await linkRentalOrder(env, checkout.account, order);
+		}
 		// D1 是「有没有货」的权威：在事务里认领一台设备，抢不到就是预定单。
 		// 没绑定 RENT_DB（本地/预览）时返回 null，退回纯 KV 判断。
 		let reserved = reservedByStock;
@@ -864,7 +881,7 @@ async function handle(request, env) {
 		if (!/^[a-f0-9]{16}$/.test(no)) return json({ ok: false, error: "请核对订单号" }, 400);
 		const initial = await getOrder(kv, no);
 		if (!initial || initial.id !== no) return json({ ok: false, error: "验证失败，请核对信息或联系客服。" }, 400);
-		if (!(await verifyTicket(kv, initial, body?.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱。" }, 401);
+		if (!(await verifyCustomerTicket(kv, initial, body?.ticket))) return json({ ok: false, error: "验证失败，请重新登录并查询订单。" }, 401);
 		// 验证期间管理员可能已经确认到账 / 绑定设备 / 退款 / 续期 / 加备注。
 		// 退租只写自己拥有的字段，且必须以「写前重读」的最新订单为准：拿请求开头的旧对象整单写回
 		// 会把管理员刚写进去的 status/deviceId/expiresAt/... 全部回滚（lost update），
@@ -960,12 +977,12 @@ async function handle(request, env) {
 		if (!kv) return json({ ok: false, error: "服务端未配置存储" }, 503);
 		let receiptBody;
 		try { receiptBody = await request.clone().json(); } catch { return json({ ok: false, error: "请求格式错误" }, 400); }
-		if (receiptBody?.stage === "deposit") return handleDepositReceipt(request, kv, verifyTicket);
+		if (receiptBody?.stage === "deposit") return handleDepositReceipt(request, kv, verifyCustomerTicket);
 		// 全款/尾款截图：独立存储，不写定金台账，也绝不改动订单支付状态。
 		if (receiptBody?.stage !== "full" || typeof receiptBody.orderNo !== "string" || !/^[a-f0-9]{16}$/.test(receiptBody.orderNo)) return json({ ok: false, error: "请求格式错误" }, 400);
 		let receiptOrder = null;
 		try { receiptOrder = JSON.parse(await kv.get("ord:" + receiptBody.orderNo)); } catch { receiptOrder = null; }
-		if (!receiptOrder || receiptOrder.id !== receiptBody.orderNo || !(await verifyTicket(kv, receiptOrder, receiptBody.ticket))) return json({ ok: false, error: "验证失败，请重新验证邮箱" }, 401);
+		if (!receiptOrder || receiptOrder.id !== receiptBody.orderNo || !(await verifyCustomerTicket(kv, receiptOrder, receiptBody.ticket))) return json({ ok: false, error: "验证失败，请重新登录并查询订单" }, 401);
 		if (typeof receiptBody.dataUrl !== "string" || receiptBody.dataUrl.length > 1800000 || !/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(receiptBody.dataUrl)) return json({ ok: false, error: "截图格式或大小不正确" }, 400);
 		if (receiptOrder.status === "paid" || receiptOrder.status === "cancelled" || receiptOrder.status === "refunded") return json({ ok: false, error: "订单状态不允许提交，请联系客服核对，勿重复付款" }, 409);
 		if (await kv.get("rcpt:" + receiptOrder.id)) return json({ ok: false, error: "已提交过全款截图，请联系客服核对，勿重复付款" }, 409);

@@ -185,7 +185,7 @@ const rateText = RATE.toFixed(2);
             <div class="card-base pad">
                 <header class="sec-head">
                     <h2 class="sec-title">已经下过单？</h2>
-                    <p class="sec-lead">验证订单号和邮箱后，可支付定金、尾款或全款；付款需人工核对，不保证锁位。</p>
+                    <p class="sec-lead">用租赁邮箱和密码查询订单后，可支付定金、尾款或全款；付款需人工核对，不保证锁位。</p>
                 </header>
 
                 <div class="row-inline">
@@ -195,36 +195,25 @@ const rateText = RATE.toFixed(2);
                             class="input input--mono" />
                     </div>
                     <div class="field">
-                        <label class="label" for="lookupEmail">下单时填的邮箱<span class="label-soft">（自助服务需要）</span></label>
+                        <label class="label" for="lookupEmail">租赁邮箱</label>
                         <input id="lookupEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
                     </div>
-                    <button id="sendCodeBtn" type="button" class="btn btn-soft row-cta">发送验证码</button>
                     <div class="field">
-                        <label class="label" for="lookupCode">邮箱验证码<span class="label-soft">（6 位，5 分钟有效）</span></label>
-                        <input id="lookupCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" class="input input--mono" />
+                        <label class="label" for="lookupPassword">租赁密码</label>
+                        <input id="lookupPassword" type="password" maxlength="128" autocomplete="current-password" class="input" />
                     </div>
                     <button id="lookupBtn" type="button" class="btn btn-outline row-cta">查询订单</button>
                 </div>
                 <span id="lookupMsg" role="status" aria-live="polite"></span>
 
-                <div class="subpanel">
-                    <h3 class="sub-title">订单号丢了？<span class="sub-soft">用下单时的邮箱找回来</span></h3>
-                    <div class="row-inline">
-                        <div class="field">
-                            <label class="label" for="findEmail">下单邮箱</label>
-                            <input id="findEmail" type="email" placeholder="name@example.com" autocomplete="email" class="input" />
-                        </div>
-                        <button id="findBtn" type="button" class="btn btn-soft row-cta">找回订单</button>
-                    </div>
-                    <span id="findMsg" role="status" aria-live="polite"></span>
-                </div>
+                <p class="hint"><a href="/rent/my/">我的机器 · 找订单号 · 重置密码</a></p>
 
                 <div id="lookupResult" class="hidden result">
                     <span class="label">订单编号</span>
                     <div id="lkNo" class="result-no num">--</div>
                     <div id="lkInfo" class="result-info"></div>
                     <div id="lkProgress" class="result-progress"></div>
-                    <!-- RustDesk 远程入口（优先展示）：只有 OTP 验证通过、已到账且已交付、且后端返回 remote 时才填充 -->
+                    <!-- RustDesk 远程入口（优先展示）：只有 订单归属验证通过、已到账且已交付、且后端返回 remote 时才填充 -->
                     <div id="lkRustdesk" class="hidden"></div>
                     <div id="lkCredential" class="hidden credential"></div>
                     <div id="lkService" class="hidden mt-3"></div>
@@ -395,9 +384,14 @@ const rateText = RATE.toFixed(2);
                         <input id="email" type="email" required placeholder="name@example.com" autocomplete="email"
                             class="input input--amber" />
                         <p class="amber-note">
-                            我们确认好你的付款之后，机器信息和连接凭据会<span class="amber-strong">自动通过邮件发送到这个邮箱</span>。
-                            邮箱填错就收不到，请仔细核对。
+                            邮箱是你的租赁账号，用于查订单、重置密码和接收重要通知，请仔细核对。
                         </p>
+                    </div>
+
+                    <div class="field">
+                        <label class="label" for="rentPassword">租赁密码（必填）</label>
+                        <input id="rentPassword" type="password" required minlength="12" maxlength="128" autocomplete="new-password" class="input" />
+                        <p class="hint">首次下单请设置 12–128 字符的密码。已有账号请填写原密码。</p>
                     </div>
 
                     <h3 class="sub-title sub-title--group">租期与套餐</h3>
@@ -2479,7 +2473,7 @@ const rateText = RATE.toFixed(2);
 
             /**
              * RustDesk 远程入口卡片。
-             * 只有后端 otp-verify 成功响应里带了 remote（已邮箱验证 + 已到账 + 已实际交付 + 已配置）
+             * 只有后端登录查单成功响应里带了 remote（已确认订单归属 + 已到账 + 已实际交付 + 已配置）
              * 才渲染；未配置 / 未到账 / 未交付时清空并隐藏，绝不显示空卡片，也不影响下面的 UU 凭据。
              * 所有动态内容用 createElement + textContent，避免把管理员录入的 ID 拼进 innerHTML。
              */
@@ -2632,7 +2626,7 @@ const rateText = RATE.toFixed(2);
             }
 
             /**
-             * 自助开票 / 报障：后端 /rent/api/order/request 已实现，必须带该订单的邮箱验证票据，
+             * 自助开票 / 报障：后端 /rent/api/order/request 已实现，必须带该订单的租赁会话票据，
              * 所以只在拿到 ticket 之后显示入口（以前写「暂不可用」跟后端事实矛盾）。
              * 面板全部用 createElement/textContent 组装，避免把用户输入拼进 innerHTML。
              */
@@ -2691,7 +2685,7 @@ const rateText = RATE.toFixed(2);
                         return;
                     }
                     if (!lkOrder || !lkTicket) {
-                        msg.textContent = "验证已过期，请重新点「发送验证码」查询订单";
+                        msg.textContent = "登录已过期，请重新查询订单";
                         msg.className = "text-sm ml-2 text-red-500";
                         return;
                     }
@@ -2734,63 +2728,8 @@ const rateText = RATE.toFixed(2);
                 var btn = document.getElementById("lookupBtn");
                 if (!noEl || !btn) return;
                 noEl.value = renewNo.toLowerCase();
-                setTimeout(function () { btn.click(); }, 400);
+                document.getElementById("payLater").scrollIntoView({ block: "start" });
             })();
-
-            // 邮箱找回订单：后端 /rent/api/order/find 只回统一话术（防按邮箱枚举），
-            // 从不返回 count/orders，所以只能把 d.message 原样反馈给客户。
-            // 按钮加 busy 态 + 60 秒前端冷却，避免连点触发多次发信。
-            var FIND_COOLDOWN_MS = 60000;
-            var findBtn = document.getElementById("findBtn");
-            if (findBtn) {
-                var findBusy = false;
-                var findCooldownUntil = 0;
-                findBtn.addEventListener("click", function () {
-                    var msg = document.getElementById("findMsg");
-                    var setMsg = function (text, cls) {
-                        if (!msg) return;
-                        msg.textContent = text;
-                        msg.className = "text-sm min-h-4 " + (cls || "text-75");
-                    };
-                    if (findBusy) return;
-                    var waitMs = findCooldownUntil - Date.now();
-                    if (waitMs > 0) {
-                        setMsg("刚发过一封，请 " + Math.ceil(waitMs / 1000) + " 秒后再试", "text-75");
-                        return;
-                    }
-                    var email = (document.getElementById("findEmail").value || "").trim();
-                    if (!email) { setMsg("请填写邮箱", "text-red-500"); return; }
-                    findBusy = true;
-                    findBtn.disabled = true;
-                    findBtn.textContent = "发送中…";
-                    setMsg("查询中…", "text-75");
-                    var done = function () {
-                        findBusy = false;
-                        findBtn.disabled = false;
-                        findBtn.textContent = "找回订单";
-                    };
-                    rentFetch("/rent/api/order/find", {
-                        method: "POST",
-                        headers: { "content-type": "application/json" },
-                        body: JSON.stringify({ email: email }),
-                    })
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) {
-                            done();
-                            if (!d || !d.ok) {
-                                setMsg((d && d.error) || "查询失败", "text-red-500");
-                                return;
-                            }
-                            // 只有请求成功才计冷却：参数校验失败（400）后端不会发信。
-                            findCooldownUntil = Date.now() + FIND_COOLDOWN_MS;
-                            setMsg(d.message || "如果这个邮箱有订单，订单号已发到该邮箱，请连同垃圾邮件箱一起查看。", "text-(--primary)");
-                        })
-                        .catch(function () {
-                            done();
-                            setMsg("查询失败，请稍后重试", "text-red-500");
-                        });
-                });
-            }
 
             // ---- 停留时长埋点：只在真的看了（>3 秒）才上报，离开页面时发一次 ----
             (function () {
@@ -2816,35 +2755,6 @@ const rateText = RATE.toFixed(2);
                 });
             })();
 
-            // 发送验证码：只发到下单邮箱，证明邮箱所有权后再给订单详情与凭据
-            var sendCodeBtn = document.getElementById("sendCodeBtn");
-            if (sendCodeBtn) {
-                sendCodeBtn.addEventListener("click", function () {
-                    var no = (document.getElementById("lookupNo").value || "").trim().toLowerCase();
-                    if (!/^[a-f0-9]{16}$/.test(no)) { lkMsg("订单号是 16 位，请核对后再试", "text-red-500"); return; }
-                    var email = (document.getElementById("lookupEmail").value || "").trim();
-                    if (!email || email.indexOf("@") < 0) { lkMsg("请填写下单邮箱。", "text-red-500"); return; }
-                    sendCodeBtn.disabled = true;
-                    lkMsg("正在发送验证码…", "text-75");
-                    rentFetch("/rent/api/order/otp", {
-                        method: "POST",
-                        headers: { "content-type": "application/json" },
-                        body: JSON.stringify({ no: no, email: email }),
-                    })
-                        .then(function (r) { return r.json(); })
-                        .then(function (d) {
-                            sendCodeBtn.disabled = false;
-                            if (d && d.ok) {
-                                lkMsg(d.message || "验证码已发到下单邮箱。", "text-(--primary)");
-                                var codeEl = document.getElementById("lookupCode");
-                                if (codeEl) codeEl.focus();
-                            } else {
-                                lkMsg((d && d.error) || "发送失败，请稍后再试", "text-red-500");
-                            }
-                        })
-                        .catch(function () { sendCodeBtn.disabled = false; lkMsg("发送失败，请检查网络", "text-red-500"); });
-                });
-            }
             var lookupBtn = document.getElementById("lookupBtn");
             if (lookupBtn) {
                 lookupBtn.addEventListener("click", function () {
@@ -2853,10 +2763,9 @@ const rateText = RATE.toFixed(2);
                         lkMsg("订单号是 16 位，请核对后再试", "text-red-500");
                         return;
                     }
-                    var codeEl = document.getElementById("lookupCode");
-                    var codeVal = (codeEl.value || "").replace(/\D/g, "");
-                    if (!/^\d{6}$/.test(codeVal)) { lkMsg("先点「发送验证码」，再把收到的 6 位数字填进来。", "text-red-500"); return; }
-                    // 查询期间禁用按钮，避免连点重复验证；成功后才清空验证码输入。
+                    var email = document.getElementById("lookupEmail").value.trim();
+                    var passwordEl = document.getElementById("lookupPassword");
+                    if (!email || !passwordEl.value) { lkMsg("请输入租赁邮箱和密码。", "text-red-500"); return; }
                     lookupBtn.disabled = true;
                     lookupBtn.textContent = "查询中…";
                     lkMsg("查询中…", "text-75");
@@ -2877,10 +2786,19 @@ const rateText = RATE.toFixed(2);
                         var uuBox = document.getElementById("lkCredential");
                         if (uuBox) { uuBox.classList.add("hidden"); uuBox.textContent = ""; }
                     };
-                    rentFetch("/rent/api/order/otp-verify", {
+                    clearLookup();
+                    rentFetch("/rent/api/account/login", {
                         method: "POST",
                         headers: { "content-type": "application/json" },
-                        body: JSON.stringify({ no: no, code: codeVal }),
+                        body: JSON.stringify({ email: email, password: passwordEl.value }),
+                    }).then(function (r) { return r.json(); }).then(function (session) {
+                        if (!session.ok) return Response.json(session);
+                        passwordEl.value = "";
+                        return rentFetch("/rent/api/account/order", {
+                            method: "POST",
+                            headers: { "content-type": "application/json", authorization: "Bearer " + session.token },
+                            body: JSON.stringify({ no: no }),
+                        });
                     })
                         .then(function (r) { return r.json(); })
                         .then(function (d) {
@@ -2893,7 +2811,6 @@ const rateText = RATE.toFixed(2);
                             lkOrder = d;
                             lkTicket = d.ticket || "";
                             lkStage = "full";
-                            if (codeEl) codeEl.value = "";
                             document.getElementById("lookupResult").classList.remove("hidden");
                             document.getElementById("lkNo").textContent = d.orderNo;
                             var closed = d.status === "refunded" ? "已退款" : d.status === "cancelled" ? "已取消" : d.finishedAt ? "已退租" : "";
@@ -3008,7 +2925,7 @@ const rateText = RATE.toFixed(2);
 
                 document.getElementById("finishRent").addEventListener("click", function () {
                     if (!lkOrder) return;
-                    if (!lkTicket) { lkMsg("请先点「发送验证码」验证邮箱，再操作退租。", "text-red-500"); return; }
+                    if (!lkTicket) { lkMsg("请先登录查询订单，再操作退租。", "text-red-500"); return; }
                     // 确认框换行必须是真正的 \n；之前源码里写成了字面量 \\n，弹窗里会显示反斜杠 n
                     var tip = "确认已经用完这台机器了吗？\n确认后：机器会释放回池子、验证码立即失效、下次交付前会清空机器上的数据。\n数据清空后无法恢复，请先备份。";
                     if (!window.confirm(tip)) return;
@@ -3102,10 +3019,10 @@ const rateText = RATE.toFixed(2);
                     var file = this.files && this.files[0];
                     if (!file || !lkOrder) return;
                     // 服务端要校验下单邮箱，这里问一次
-                    // 已通过邮箱验证码拿到门票，直接用门票上传，不再问邮箱
+                    // 已登录，用租赁会话上传
                     if (!lkTicket) {
                         var m0 = document.getElementById("lkReceiptMsg");
-                        if (m0) { m0.textContent = "请先点「发送验证码」验证邮箱，再传付款截图。"; m0.className = "text-sm min-h-4 text-red-500"; }
+                        if (m0) { m0.textContent = "请先登录查询订单，再传付款截图。"; m0.className = "text-sm min-h-4 text-red-500"; }
                         this.value = "";
                         return;
                     }
@@ -3188,6 +3105,7 @@ const rateText = RATE.toFixed(2);
                 var payload = {
                     name: document.getElementById("name").value,
                     requestId: window.__rentSubmitId,
+                    password: document.getElementById("rentPassword").value,
                     contact: document.getElementById("contact").value,
                     email: (document.getElementById("email").value || "").trim(),
                     platform: combo.p,
@@ -3219,6 +3137,7 @@ const rateText = RATE.toFixed(2);
                         }
 
                         window.__rentSubmitId = null;
+                        document.getElementById("rentPassword").value = "";
                         currentOrderNo = d.orderNo;
                         currentOrderEmail = (document.getElementById("email") && document.getElementById("email").value || "").trim().toLowerCase();
                         document.getElementById("orderNo").textContent = d.orderNo;

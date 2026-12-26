@@ -11,23 +11,11 @@ const inline = PAGE.match(/<script is:inline>([\s\S]*?)<\/script>/);
 assert.ok(inline, "rent.astro 里应该有 <script is:inline> 客户脚本");
 const SCRIPT = inline[1];
 
-test("找回订单只用后端 message，不再读后端从不返回的 count/orders", () => {
-	assert.match(SCRIPT, /\/rent\/api\/order\/find/);
-	// 后端 /order/find 只回统一话术（防邮箱枚举），前端只能把 message 原样反馈
-	assert.match(SCRIPT, /setMsg\(d\.message \|\|/);
-	assert.doesNotMatch(SCRIPT, /d\.count/);
-	assert.doesNotMatch(SCRIPT, /d\.orders/);
-	assert.doesNotMatch(SCRIPT, /findResult/, "findResult 的渲染死代码应已删除");
-	assert.doesNotMatch(PAGE, /id="findResult"/, "页面里不该再留 #findResult 容器");
-});
-
-test("找回订单按钮有 busy 态和 60 秒冷却，避免连点重复发信", () => {
-	assert.match(SCRIPT, /var FIND_COOLDOWN_MS = 60000;/);
-	assert.match(SCRIPT, /if \(findBusy\) return;/);
-	assert.match(SCRIPT, /findBtn\.disabled = true;/);
-	assert.match(SCRIPT, /findBtn\.textContent = "发送中…";/);
-	assert.match(SCRIPT, /findCooldownUntil = Date\.now\(\) \+ FIND_COOLDOWN_MS;/);
-	assert.match(SCRIPT, /waitMs > 0/);
+test("查单使用租赁密码而不是邮箱验证码", () => {
+	assert.match(SCRIPT, /\/rent\/api\/account\/login/);
+	assert.match(SCRIPT, /\/rent\/api\/account\/order/);
+	assert.match(SCRIPT, /authorization: "Bearer " \+ session.token/);
+	assert.doesNotMatch(SCRIPT, /\/rent\/api\/order\/(otp|find)/);
 });
 
 test("退租确认框换行是真正的 \\n，不是字面量反斜杠 n", () => {
@@ -51,14 +39,14 @@ test("下单成功后锁死提交按钮，并提示「未付款可继续用本�
 	assert.match(SCRIPT, /if \(btn && btn\.disabled\) return;/);
 });
 
-test("查询订单有 busy 态，成功后清空验证码，失败时清掉上一次结果", () => {
+test("查询订单有 busy 态，成功后清空密码，失败时清掉上一次结果", () => {
 	assert.match(SCRIPT, /lookupBtn\.disabled = true;/);
 	assert.match(SCRIPT, /lookupBtn\.textContent = "查询中…";/);
 	assert.match(SCRIPT, /lookupBtn\.textContent = "查询订单";/);
 	assert.match(SCRIPT, /var clearLookup = function \(\)/);
 	assert.match(SCRIPT, /box\.classList\.add\("hidden"\)/);
 	assert.match(SCRIPT, /clearLookup\(\);\s*\n\s+lkMsg\(\(d && d\.error\) \|\| "查询失败"/);
-	assert.match(SCRIPT, /if \(codeEl\) codeEl\.value = "";/);
+	assert.match(SCRIPT, /passwordEl\.value = "";/);
 });
 
 test("自助开票/报障已接上 /rent/api/order/request（需邮箱票据）", () => {

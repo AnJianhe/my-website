@@ -135,7 +135,7 @@ export async function sendCustomerMail(env, order) {
 				...header,
 				...rustdeskConnectionLines(order, { assistId: order.uuCode || "", code: order.uuPass || "", uuLabel: "UU 设备码" }),
 				"",
-				"也可以打开订单页 https://mycathe.cn/rent/ ，输入订单号并完成邮箱验证后查看当前连接信息。",
+				"也可以打开订单页 https://mycathe.cn/rent/ ，用租赁账号查询订单后查看当前连接信息。",
 				...footer,
 			]
 		: [
@@ -238,7 +238,7 @@ export async function sendDeliveryCodeMail(env, order, credentials = {}, options
 				...header,
 				...rustdeskConnectionLines(order, { assistId, code, uuLabel: "协助 ID" }),
 				"",
-				"也可以打开订单页 https://mycathe.cn/rent/ ，输入订单号并完成邮箱验证后，点「打开 RustDesk」唤起客户端。",
+				"也可以打开订单页 https://mycathe.cn/rent/ ，用租赁账号查询订单后，点「打开 RustDesk」唤起客户端。",
 				...footer,
 			]
 		: [

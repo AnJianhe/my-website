@@ -3,6 +3,7 @@
 	"main": "./worker/index.js",
 	"compatibility_date": "2025-01-01",
 	"compatibility_flags": ["nodejs_compat"],
+	"vars": { "RENT_ACCOUNTS_V1": "1" },
 	"triggers": {
 		"crons": ["*/15 * * * *"]
 	},

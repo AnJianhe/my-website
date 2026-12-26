@@ -15,6 +15,13 @@
 export const PUBLIC_RENT_PATHS = [
 	"/rent/api/track",
 	"/rent/api/order",
+	"/rent/api/account/login",
+	"/rent/api/account/logout",
+	"/rent/api/account/orders",
+	"/rent/api/account/order",
+	"/rent/api/account/connect",
+	"/rent/api/account/reset/request",
+	"/rent/api/account/reset/confirm",
 	"/rent/api/order/find",
 	"/rent/api/order/finish",
 	"/rent/api/order/otp",

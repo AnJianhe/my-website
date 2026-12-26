@@ -27,6 +27,7 @@ import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js"
 import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
+import { pruneRentalAccounts } from "./rent/account.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
 import { PUBLIC_RENT_PATHS } from "./rent/public-paths.js";
@@ -276,6 +277,7 @@ async function readKvInBatches(kv, keys) {
  *   · 每 4 小时：文章同步 GitHub、到期提醒、催款、数据快照
  */
 export async function scheduled(event, env, ctx) {
+	if (env.RENT_ACCOUNTS_V1 === "1") ctx.waitUntil(pruneRentalAccounts(env).catch(() => console.error("rental account cleanup failed")));
 	// —— 每 15 分钟：一次性定时交付邮件（D1 排期，仅在 due_at 起 60 分钟宽限内发送）——
 	// 必须放在 isFourHourSlot 之前：10:00 北京时间 = 02:00 UTC；无论 scheduledTime 落在哪个 slot，
 	// 每次 cron 都要检查，不能因为不是 4 小时档就跳过。
