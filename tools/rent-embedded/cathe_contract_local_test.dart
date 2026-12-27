@@ -1,5 +1,6 @@
 import "dart:io";
 import "package:flutter_test/flutter_test.dart";
+import "package:flutter/material.dart";
 import "package:http/http.dart" as http;
 import "package:flutter_hbb/cathe_rental.dart";
 class LocalClient extends http.BaseClient {
@@ -12,6 +13,8 @@ class LocalClient extends http.BaseClient {
   @override void close() => inner.close();
 }
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   test("worker rejects incorrect password", () async {
     final client = LocalClient();
     await expectLater(RentalApi(client).authorize("tenant@example.test", "incorrect-password", Platform.environment["CATHE_TEST_ORDER"]!), throwsA(isA<RentalError>()));
@@ -30,6 +33,24 @@ void main() {
     expect(target.id, "123456789");
     expect(target.password, "FakeDesk123");
     client.close();
+  });
+  testWidgets("form authorizes through isolated real worker", (tester) async {
+    final opened = <RentalTarget>[];
+    await tester.pumpWidget(MaterialApp(home: CatheRentalPage(clientFactory: LocalClient.new, openDesktop: (target) async { opened.add(target); })));
+    await tester.enterText(find.byType(TextField).at(0), "tenant@example.test");
+    await tester.enterText(find.byType(TextField).at(1), "a-long-test-password");
+    await tester.enterText(find.byType(TextField).at(2), Platform.environment["CATHE_TEST_ORDER"]!);
+    await tester.runAsync(() async {
+      await tester.tap(find.text("登录并连接"));
+      for (var i = 0; i < 150 && opened.isEmpty; i++) {
+        await tester.pump();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    });
+    await tester.pump();
+    expect(opened, hasLength(1));
+    expect(opened.single.id, "123456789");
+    expect(find.text("已发起连接，请查看远程桌面窗口。"), findsOneWidget);
   });
   test("expired local order is rejected by real worker", () async {
     final port = Platform.environment["CATHE_TEST_PORT"]!;
