@@ -14,6 +14,10 @@ try {
   try {
     & flutter pub get --enforce-lockfile
     if ($LASTEXITCODE -ne 0) { throw "Flutter dependencies failed." }
+    New-Item -ItemType Directory -Force -Path test | Out-Null
+    Copy-Item (Join-Path $PSScriptRoot "cathe_rental_api_test.dart") test/cathe_rental_api_test.dart -Force
+    & flutter test test/cathe_rental_api_test.dart --no-pub
+    if ($LASTEXITCODE -ne 0) { throw "Rental API tests failed." }
     & dart analyze lib/cathe_rental.dart
     if ($LASTEXITCODE -ne 0) { throw "CATHE Dart analysis failed." }
   } finally { Pop-Location }
