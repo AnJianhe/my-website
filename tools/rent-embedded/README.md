@@ -14,3 +14,7 @@
 当前是开发版，未经过远程连接端到端验收。CATHE 的登录、订单号和远程界面由同一程序提供，RustDesk 的原生库作为程序组件加载。
 Mac 被控端仍需兼容该协议；此改动不安装或修改任何 Mac。N1 中转和 IPv6 直连尚未接入，默认使用引擎现有的连接配置。
 客户端源代码和修改以 AGPL-3.0 提供；上游内核源码与许可见 [对应版本](https://github.com/rustdesk/rustdesk/tree/c8fcee54fa301850cbe22190e0c2dc38ba4f67bf)。发布二进制时应一并提供对应完整源码和第三方许可。
+
+## 本机隔离联调
+
+Node.js 需支持 `node:sqlite`（建议 Node 24），RustDesk 源码目录需已应用覆盖层并完成 Flutter 依赖准备。执行 `./tools/rent-embedded/Test-Contract.ps1 -Engine <源码目录>`；测试仅绑定 127.0.0.1，使用内存数据库和虚构订单，不连接真实租赁服务或远程设备。覆盖有效订单、错误密码、错误订单和过期订单。此测试不验证远程桌面画面或输入。

@@ -1,0 +1,42 @@
+import "dart:io";
+import "package:flutter_test/flutter_test.dart";
+import "package:http/http.dart" as http;
+import "package:flutter_hbb/cathe_rental.dart";
+class LocalClient extends http.BaseClient {
+  final http.Client inner = http.Client();
+  @override Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final uri = Uri.parse("http://127.0.0.1:${Platform.environment['CATHE_TEST_PORT']}${request.url.path}");
+    final local = http.Request(request.method, uri)..headers.addAll(request.headers)..bodyBytes = (request as http.Request).bodyBytes;
+    return inner.send(local);
+  }
+  @override void close() => inner.close();
+}
+void main() {
+  test("worker rejects incorrect password", () async {
+    final client = LocalClient();
+    await expectLater(RentalApi(client).authorize("tenant@example.test", "incorrect-password", Platform.environment["CATHE_TEST_ORDER"]!), throwsA(isA<RentalError>()));
+    client.close();
+  });
+  test("worker rejects another or nonexistent order", () async {
+    final client = LocalClient();
+    final actual = Platform.environment["CATHE_TEST_ORDER"]!;
+    final fake = actual == "0000000000000000" ? "1111111111111111" : "0000000000000000";
+    await expectLater(RentalApi(client).authorize("tenant@example.test", "a-long-test-password", fake), throwsA(isA<RentalError>()));
+    client.close();
+  });
+  test("Dart client authorizes against isolated real worker", () async {
+    final client = LocalClient();
+    final target = await RentalApi(client).authorize("tenant@example.test", "a-long-test-password", Platform.environment["CATHE_TEST_ORDER"]!);
+    expect(target.id, "123456789");
+    expect(target.password, "FakeDesk123");
+    client.close();
+  });
+  test("expired local order is rejected by real worker", () async {
+    final port = Platform.environment["CATHE_TEST_PORT"]!;
+    final expired = await http.post(Uri.parse("http://127.0.0.1:$port/test/expire"));
+    expect(expired.statusCode, 204);
+    final client = LocalClient();
+    await expectLater(RentalApi(client).authorize("tenant@example.test", "a-long-test-password", Platform.environment["CATHE_TEST_ORDER"]!), throwsA(isA<RentalError>()));
+    client.close();
+  });
+}
