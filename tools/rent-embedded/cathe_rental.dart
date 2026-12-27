@@ -8,6 +8,7 @@ import 'common.dart';
 import 'consts.dart';
 import 'common/shared_state.dart';
 import 'utils/multi_window_manager.dart';
+import 'utils/platform_channel.dart';
 
 class RentalTarget {
   final String id;
@@ -111,6 +112,15 @@ class _CatheRentalPageState extends State<CatheRentalPage> {
         await rustDeskWinManager.registerActiveWindow(call.arguments['id']);
       } else if (call.method == kWindowEventHide) {
         await rustDeskWinManager.unregisterActiveWindow(call.arguments['id']);
+      } else if (call.method == kWindowBumpMouse) {
+        return RdPlatformChannel.instance.bumpMouse(
+          dx: call.arguments['dx'], dy: call.arguments['dy']);
+      } else if (call.method == kWindowEventRemoteWindowCoords) {
+        final windowId = int.tryParse(call.arguments.toString());
+        if (windowId != null) {
+          return jsonEncode(
+              await rustDeskWinManager.getOtherRemoteWindowCoords(windowId));
+        }
       } else if (call.method == kWindowMainWindowOnTop) {
         windowOnTop(null);
       } else if (call.method == kWindowActionRebuild) {
