@@ -47,4 +47,43 @@ void main() {
     await expectLater(RentalApi(client).authorize('test@example.invalid', 'dummy', '0000000000000000'), throwsA(isA<RentalError>()));
     expect(routes, ['login', 'connect', 'logout']); client.close();
   });
+  test("rejects invalid login token without requesting connect", () async {
+    final routes = <String>[];
+    final client = MockClient((request) async {
+      routes.add(request.url.pathSegments.last);
+      return http.Response(jsonEncode({"ok": true, "token": "not-a-valid-token"}), 200, headers: {"content-type": "application/json"});
+    });
+    await expectLater(RentalApi(client).authorize("test@example.invalid", "dummy", "0000000000000000"), throwsA(isA<RentalError>()));
+    expect(routes, ["login"]); client.close();
+  });
+  test("rejects redirect and does not forward credentials", () async {
+    final routes = <String>[];
+    final client = MockClient((request) async {
+      routes.add(request.url.pathSegments.last);
+      expect(request.followRedirects, false);
+      return http.Response(jsonEncode({"ok": false}), 302, headers: {"content-type": "application/json", "location": "https://example.invalid/"});
+    });
+    await expectLater(RentalApi(client).authorize("test@example.invalid", "dummy", "0000000000000000"), throwsA(isA<RentalError>()));
+    expect(routes, ["login"]); client.close();
+  });
+  test("rejects non-JSON login response", () async {
+    final routes = <String>[];
+    final client = MockClient((request) async {
+      routes.add(request.url.pathSegments.last);
+      return http.Response("not json", 200, headers: {"content-type": "text/html"});
+    });
+    await expectLater(RentalApi(client).authorize("test@example.invalid", "dummy", "0000000000000000"), throwsA(isA<RentalError>()));
+    expect(routes, ["login"]); client.close();
+  });
+  test("oversized connect response is rejected and session logged out", () async {
+    final routes = <String>[];
+    final client = MockClient((request) async {
+      final route = request.url.pathSegments.last; routes.add(route);
+      if (route == "login") return http.Response(jsonEncode({"ok": true, "token": "a" * 64}), 200, headers: {"content-type": "application/json"});
+      if (route == "connect") return http.Response(jsonEncode({"ok": true, "padding": "x" * 40000}), 200, headers: {"content-type": "application/json"});
+      return http.Response(jsonEncode({"ok": true}), 200, headers: {"content-type": "application/json"});
+    });
+    await expectLater(RentalApi(client).authorize("test@example.invalid", "dummy", "0000000000000000"), throwsA(isA<RentalError>()));
+    expect(routes, ["login", "connect", "logout"]); client.close();
+  });
 }
