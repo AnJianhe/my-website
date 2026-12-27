@@ -89,7 +89,8 @@ class RentalApi {
 
 class CatheRentalPage extends StatefulWidget {
   final Future<void> Function(RentalTarget) openDesktop;
-  const CatheRentalPage({super.key, required this.openDesktop});
+  final http.Client Function()? clientFactory;
+  const CatheRentalPage({super.key, required this.openDesktop, this.clientFactory});
 
   @override
   State<CatheRentalPage> createState() => _CatheRentalPageState();
@@ -149,7 +150,7 @@ class _CatheRentalPageState extends State<CatheRentalPage> {
     final password = _password.text;
     _password.clear();
     setState(() { _busy = true; _status = '正在验证订单…'; });
-    final client = http.Client();
+    final client = widget.clientFactory?.call() ?? http.Client();
     try {
       final target = await RentalApi(client).authorize(email, password, order);
       if (!mounted) return;
