@@ -5,6 +5,11 @@ param(
 $ErrorActionPreference = "Stop"
 $enginePath = (Resolve-Path $Engine).Path
 $destination = [System.IO.Path]::GetFullPath($OutDir)
+$stage = Join-Path $destination "CATHE-Rental-Windows-x64"
+$bundle = Join-Path $destination "CATHE-Rental-Windows-x64.zip"
+if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $bundle)) {
+  throw "Output already exists. Choose a fresh output directory to avoid stale files or overwriting existing data."
+}
 $overlay = Join-Path $PSScriptRoot "apply_overlay.py"
 & python $overlay $enginePath
 if ($LASTEXITCODE -ne 0) { throw "Cannot apply engine overlay." }
@@ -28,12 +33,10 @@ try {
   $native = Join-Path $built "librustdesk.dll"
   if (!(Test-Path $exe) -or !(Test-Path $native)) { throw "Native output missing." }
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
-  $stage = Join-Path $destination "CATHE-Rental-Windows-x64"
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
   Copy-Item "$built/*" $stage -Recurse -Force
   Copy-Item LICENCE (Join-Path $stage "LICENSE-RustDesk-AGPL-3.0.txt")
   Copy-Item (Join-Path $PSScriptRoot "README-client.txt") $stage
-  $bundle = Join-Path $destination "CATHE-Rental-Windows-x64.zip"
   Compress-Archive -Path "$stage/*" -DestinationPath $bundle -Force
   Get-FileHash -Algorithm SHA256 $bundle
 } finally { Pop-Location }
