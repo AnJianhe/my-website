@@ -6,7 +6,7 @@
 
 1. 检出 RustDesk 源码 `c8fcee54fa301850cbe22190e0c2dc38ba4f67bf`，递归初始化子模块。
 2. 安装上游所需 Windows x64 编译环境：Visual Studio C++、Rust 1.75、Flutter 3.24.5、LLVM 15.0.6，以及上游 vcpkg 固定版本依赖；按上游流程生成 Flutter/Rust 桥接文件。
-3. 运行 `./tools/rent-embedded/Build.ps1 -Engine <源码目录> -OutDir <输出目录>`。脚本校验源码版本、hbb_common 子模块版本及其已跟踪文件是否修改，并预检覆盖层锚点和目标文件，然后编译内核和 Flutter UI。为避免混入旧文件或覆盖已有数据，输出目录中若已有同名暂存目录或 ZIP，脚本会拒绝运行，请使用新的输出目录。
+3. 运行 `./tools/rent-embedded/Build.ps1 -Engine <源码目录> -OutDir <输出目录>`。脚本校验源码版本及主仓库已跟踪文件是否修改、hbb_common 子模块版本及其已跟踪文件是否修改，并预检覆盖层锚点和目标文件，然后编译内核和 Flutter UI。为避免混入旧文件或覆盖已有数据，输出目录中若已有同名暂存目录或 ZIP，脚本会拒绝运行，请使用新的输出目录。
 4. 输出 ZIP 是解压运行的多文件包，不是安装器。`.github/workflows/rent-embedded.yml` 记录可复现的 CI 尝试。
 
 ## 状态与限制
