@@ -7,6 +7,12 @@ PIN = "c8fcee54fa301850cbe22190e0c2dc38ba4f67bf"
 root = pathlib.Path(sys.argv[1]).resolve()
 if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != PIN:
     raise SystemExit("Unexpected RustDesk source revision")
+root_dirty = subprocess.check_output(
+    ["git", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"],
+    cwd=root, text=True,
+).strip()
+if root_dirty:
+    raise SystemExit("RustDesk engine has modified tracked files; use a clean checkout")
 
 # The pinned root commit alone does not prove the checked-out submodule contents.
 SUBMODULE_PIN = "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae"
