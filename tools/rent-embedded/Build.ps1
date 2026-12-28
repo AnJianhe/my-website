@@ -20,10 +20,17 @@ try {
     & flutter pub get --enforce-lockfile
     if ($LASTEXITCODE -ne 0) { throw "Flutter dependencies failed." }
     New-Item -ItemType Directory -Force -Path test | Out-Null
-    Copy-Item (Join-Path $PSScriptRoot "cathe_rental_api_test.dart") test/cathe_rental_api_test.dart -Force
-    Copy-Item (Join-Path $PSScriptRoot "cathe_rental_widget_test.dart") test/cathe_rental_widget_test.dart -Force
-    & flutter test test/cathe_rental_api_test.dart test/cathe_rental_widget_test.dart --no-pub
-    if ($LASTEXITCODE -ne 0) { throw "Rental client tests failed." }
+    $testId = [guid]::NewGuid().ToString("N")
+    $apiTest = "test/cathe_rental_api_${testId}_test.dart"
+    $widgetTest = "test/cathe_rental_widget_${testId}_test.dart"
+    try {
+      Copy-Item (Join-Path $PSScriptRoot "cathe_rental_api_test.dart") $apiTest
+      Copy-Item (Join-Path $PSScriptRoot "cathe_rental_widget_test.dart") $widgetTest
+      & flutter test $apiTest $widgetTest --no-pub
+      if ($LASTEXITCODE -ne 0) { throw "Rental client tests failed." }
+    } finally {
+      Remove-Item -LiteralPath $apiTest, $widgetTest -Force -ErrorAction SilentlyContinue
+    }
     & dart analyze lib/cathe_rental.dart
     if ($LASTEXITCODE -ne 0) { throw "CATHE Dart analysis failed." }
   } finally { Pop-Location }
