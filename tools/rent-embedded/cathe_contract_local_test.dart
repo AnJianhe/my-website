@@ -12,6 +12,30 @@ class LocalClient extends http.BaseClient {
   }
   @override void close() => inner.close();
 }
+Future<void> verifyDeniedForm(WidgetTester tester, String password, String order) async {
+  var opened = 0;
+  await tester.pumpWidget(MaterialApp(home: CatheRentalPage(clientFactory: LocalClient.new, openDesktop: (_) async { opened++; })));
+  await tester.enterText(find.byType(TextField).at(0), "tenant@example.test");
+  await tester.enterText(find.byType(TextField).at(1), password);
+  await tester.enterText(find.byType(TextField).at(2), order);
+  var sawBusy = false;
+  await tester.runAsync(() async {
+    await tester.tap(find.text("登录并连接"));
+    await tester.pump();
+    sawBusy = tester.widget<FilledButton>(find.byType(FilledButton)).onPressed == null;
+    for (var i = 0; i < 150; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await tester.pump();
+      if (tester.widget<FilledButton>(find.byType(FilledButton)).onPressed != null) break;
+    }
+  });
+  expect(sawBusy, isTrue);
+  expect(tester.widget<FilledButton>(find.byType(FilledButton)).onPressed, isNotNull);
+  expect(tester.widget<TextField>(find.byType(TextField).at(1)).controller!.text, isEmpty);
+  expect(opened, 0);
+  expect(find.text("已发起连接，请查看远程桌面窗口。"), findsNothing);
+  expect(find.text("正在验证订单…"), findsNothing);
+}
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   HttpOverrides.global = null;
@@ -52,6 +76,14 @@ void main() {
     expect(opened.single.id, "123456789");
     expect(find.text("已发起连接，请查看远程桌面窗口。"), findsOneWidget);
   });
+  testWidgets("form rejects incorrect password via real worker", (tester) async {
+    await verifyDeniedForm(tester, "incorrect-password", Platform.environment["CATHE_TEST_ORDER"]!);
+  });
+  testWidgets("form rejects wrong order via real worker", (tester) async {
+    final actual = Platform.environment["CATHE_TEST_ORDER"]!;
+    final fake = actual == "0000000000000000" ? "1111111111111111" : "0000000000000000";
+    await verifyDeniedForm(tester, "a-long-test-password", fake);
+  });
   test("expired local order is rejected by real worker", () async {
     final port = Platform.environment["CATHE_TEST_PORT"]!;
     final expired = await http.post(Uri.parse("http://127.0.0.1:$port/test/expire"));
@@ -59,5 +91,8 @@ void main() {
     final client = LocalClient();
     await expectLater(RentalApi(client).authorize("tenant@example.test", "a-long-test-password", Platform.environment["CATHE_TEST_ORDER"]!), throwsA(isA<RentalError>()));
     client.close();
+  });
+  testWidgets("form rejects expired order via real worker", (tester) async {
+    await verifyDeniedForm(tester, "a-long-test-password", Platform.environment["CATHE_TEST_ORDER"]!);
   });
 }
