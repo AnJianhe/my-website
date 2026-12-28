@@ -8,6 +8,17 @@ root = pathlib.Path(sys.argv[1]).resolve()
 if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != PIN:
     raise SystemExit("Unexpected RustDesk source revision")
 
+# The pinned root commit alone does not prove the checked-out submodule contents.
+SUBMODULE_PIN = "4aa4ed26519b15ede45ca3fa5b955c687b4cd3ae"
+submodule = root / "libs/hbb_common"
+try:
+    sub_head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=submodule, text=True, stderr=subprocess.DEVNULL).strip()
+    dirty = subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=no"], cwd=submodule, text=True, stderr=subprocess.DEVNULL).strip()
+except (OSError, subprocess.CalledProcessError):
+    raise SystemExit("RustDesk hbb_common submodule is not initialized")
+if sub_head != SUBMODULE_PIN or dirty:
+    raise SystemExit("RustDesk hbb_common submodule is wrong or modified")
+
 pending = {}
 
 def change(name, old, new):
