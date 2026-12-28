@@ -1,6 +1,5 @@
 """Apply the CATHE Windows client overlay to the pinned engine checkout."""
 import pathlib
-import shutil
 import subprocess
 import sys
 
@@ -9,13 +8,16 @@ root = pathlib.Path(sys.argv[1]).resolve()
 if subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip() != PIN:
     raise SystemExit("Unexpected RustDesk source revision")
 
+pending = {}
+
 def change(name, old, new):
     path = root / name
-    raw = path.read_bytes()
-    text = raw.decode("utf-8").replace("\r\n", "\n")
+    text = pending.get(path)
+    if text is None:
+        text = path.read_bytes().decode("utf-8").replace("\r\n", "\n")
     if text.count(old) != 1:
         raise SystemExit(f"Overlay anchor mismatch: {name}: {old[:70]!r}")
-    path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
+    pending[path] = text.replace(old, new, 1)
 
 change("src/core_main.rs", "pub fn core_main() -> Option<CoreMainAction> {",
        """pub fn core_main() -> Option<CoreMainAction> {
@@ -66,4 +68,10 @@ change("flutter/lib/main.dart", "  // main window\n", """  if (isWindows && (arg
 """)
 change("flutter/lib/main.dart", "    int type = argument['type'] ?? -1;",
        "    int type = argument['type'] ?? -1;\n    if (isWindows && type.windowType != WindowType.RemoteDesktop) return;")
-shutil.copyfile(pathlib.Path(__file__).with_name("cathe_rental.dart"), root / "flutter/lib/cathe_rental.dart")
+target = root / "flutter/lib/cathe_rental.dart"
+if target.exists():
+    raise SystemExit("CATHE client source already exists; use a clean engine checkout")
+client = pathlib.Path(__file__).with_name("cathe_rental.dart").read_bytes()
+for path, text in pending.items():
+    path.write_bytes(text.encode("utf-8"))
+target.write_bytes(client)
