@@ -34,12 +34,23 @@ try {
     & dart analyze lib/cathe_rental.dart
     if ($LASTEXITCODE -ne 0) { throw "CATHE Dart analysis failed." }
   } finally { Pop-Location }
+  # Upstream Flutter and build.py read engine/target even when Cargo is configured elsewhere.
+  # Refuse a stale or missing library rather than package a different DLL.
+  $metadata = (& cargo metadata --format-version 1 --no-deps | Out-String)
+  if ($LASTEXITCODE -ne 0) { throw "Cannot determine Cargo target directory." }
+  $cargoTarget = ($metadata | ConvertFrom-Json).target_directory
+  if (!$cargoTarget) { throw "Cargo target directory missing from metadata." }
   & python ./build.py --portable --flutter --skip-portable-pack --hwcodec
   if ($LASTEXITCODE -ne 0) { throw "Native engine build failed." }
   $built = Join-Path $enginePath "flutter/build/windows/x64/runner/Release"
   $exe = Join-Path $built "CatheRental.exe"
   $native = Join-Path $built "librustdesk.dll"
   if (!(Test-Path $exe) -or !(Test-Path $native)) { throw "Native output missing." }
+  $cargoNative = Join-Path $cargoTarget "release/librustdesk.dll"
+  if (!(Test-Path -LiteralPath $cargoNative)) { throw "Cargo native library missing." }
+  if ((Get-FileHash -Algorithm SHA256 -LiteralPath $native).Hash -ne (Get-FileHash -Algorithm SHA256 -LiteralPath $cargoNative).Hash) {
+    throw "Packaged native library differs from Cargo output; check target directory mapping."
+  }
   New-Item -ItemType Directory -Force -Path $destination | Out-Null
   New-Item -ItemType Directory -Force -Path $stage | Out-Null
   Copy-Item "$built/*" $stage -Recurse -Force
