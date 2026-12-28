@@ -9,9 +9,8 @@
 #     /Applications、系统日志、其他账户、系统级偏好等），不做整盘擦除，
 #     不碰 recovery 分区、SMC/NVRAM；
 #   · 不注销当前会话，不结束正在运行的浏览器/应用，也不重启/关机；
-#   · keychain 只删除条目、保留 ~/Library/Keychains 目录本身；删除是「部分」
-#     的：账户可能仍处于登录状态，登录态/keychain 可能被系统进程持有或部分
-#     恢复，不保证清干净；
+#   · 不删除 Keychains、Cookies、WebKit，因为它们可能保存 UU Remote / RustDesk
+#     的登录态；任何路径名与 UU Remote / RustDesk 或其服务相关的数据均保留；
 #   · 永久保留 ~/.rent-agent（代理脚本、配置 rent-agent.env、日志）和
 #     ~/Library/LaunchAgents/com.cathe.rentagent.plist，以及脚本自身目录；
 #   · /Users/Shared 只删除其直接子项（保留目录本身）。其中 macOS 管理的
@@ -56,7 +55,7 @@ HOME_NORM=""
 HOME_RESOLVED=""
 MODE="dry-run"
 # 脚本自身版本：写进输出 JSON，方便从后台确认某台机器装的是哪一版
-RESET_VERSION="reset-2026-12-22-containers"
+RESET_VERSION="reset-2026-12-24-protect-remote"
 EMITTED=0
 # 受系统保护（TCC / 属主不符 / 只读卷）未能删除的路径；默认仍判失败，--allow-blocked 才放行
 BLOCKED=()
@@ -306,8 +305,21 @@ check_account() {
 
 # ---------- 计划 / 清理范围 ----------
 # 每项只在存在（含悬空符号链接）时加入候选；不存在就静默跳过。
+# UU Remote / RustDesk 的数据永不进入候选，也不参与残留判定。
+is_remote_preserved_path() {
+	local lower
+	lower="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+	case "$lower" in
+		*rustdesk*|*com.carriez*|*uuremote*|*uu-remote*|*uu_remote*|*uu远程*|*uu\ 远程*|*gameviewer*|*com.netease.uuremote*) return 0 ;;
+	esac
+	return 1
+}
+
 add_candidate() {
 	local p="$1"
+	if is_remote_preserved_path "$p"; then
+		return 0
+	fi
 	if [ -e "$p" ] || [ -L "$p" ]; then
 		CANDIDATES+=("$p")
 	fi
@@ -328,10 +340,8 @@ collect_candidates() {
 	add_candidate "$base/Opera"
 	add_candidate "$base/Vivaldi"
 
-	# Safari / WebKit / Cookies
+	# Safari；WebKit / Cookies 可能保存 UU Remote / RustDesk 登录态，整目录保留，不加入候选。
 	add_candidate "$home/Library/Safari"
-	add_candidate "$home/Library/WebKit"
-	add_candidate "$home/Library/Cookies"
 
 	# Safari / Chrome / Edge / Firefox 等容器目录
 	containers="$home/Library/Containers"
@@ -349,20 +359,21 @@ collect_candidates() {
 		add_candidate "$containers/$entry"
 	done
 
-	# Keychain：只删目录里的条目，保留目录本身；目录是符号链接时不跟随、不枚举。
-	kc="$home/Library/Keychains"
-	if [ -d "$kc" ] && [ ! -L "$kc" ]; then
-		for entry in "$kc"/*; do
-			if [ -e "$entry" ] || [ -L "$entry" ]; then
-				CANDIDATES+=("$entry")
-			fi
-		done
-	fi
+	# Keychain 条目可能被 UU Remote / RustDesk 用于保存登录态，整目录不清理。
 
 	# 整目录
 	add_candidate "$home/.ssh"
 	add_candidate "$home/.aws"
-	add_candidate "$home/.config"
+	# .config 下可能存有 rustdesk / UURemote 的配置；逐项判断，避免整目录误删远控状态。
+	if [ -L "$home/.config" ] || { [ -e "$home/.config" ] && [ ! -d "$home/.config" ]; }; then
+		add_candidate "$home/.config"
+	elif [ -d "$home/.config" ]; then
+		for entry in "$home/.config"/* "$home/.config"/.[!.]* "$home/.config"/..?*; do
+			if [ -e "$entry" ] || [ -L "$entry" ]; then
+				add_candidate "$entry"
+			fi
+		done
+	fi
 
 	# AI 工具：只清「登录态」和「本地会话」，其余配置/技能/插件一律保留（用户明确要求）。
 	# Codex：auth.json 是登录态，sessions 是会话；config.toml、skills、plugins 保留。
@@ -409,12 +420,12 @@ collect_candidates() {
 		local wipe_dir entry
 		for wipe_dir in "$home/Applications" "$home/Documents" "$home/Downloads" "$home/Desktop" "$home/Movies" "$home/Music" "$home/Pictures"; do
 			if [ -L "$wipe_dir" ] || { [ -e "$wipe_dir" ] && [ ! -d "$wipe_dir" ]; }; then
-				CANDIDATES+=("$wipe_dir")
+				add_candidate "$wipe_dir"
 			elif [ -d "$wipe_dir" ]; then
 				WIPE_CONTAINERS+=("$wipe_dir")
 				for entry in "$wipe_dir"/* "$wipe_dir"/.[!.]* "$wipe_dir"/..?*; do
 					if [ -e "$entry" ] || [ -L "$entry" ]; then
-						CANDIDATES+=("$entry")
+						add_candidate "$entry"
 					fi
 				done
 			fi
@@ -433,6 +444,10 @@ collect_candidates() {
 				# 属主是 root、删了也没意义：不是租客数据，租客账户也无权删除。
 				.*) continue ;;
 			esac
+			if is_remote_preserved_path "$entry"; then
+				printf '保留 UU Remote / RustDesk 数据：%s\n' "$entry"
+				continue
+			fi
 			# 属主不是当前账户的条目删不掉（/Users/Shared 有 sticky 位），
 			# 直接归入「受系统保护」，由 blocked 列出，避免每轮都白撞一次。
 			owner="$(stat -f %Su "$entry" 2>/dev/null)"
@@ -505,6 +520,9 @@ remove_candidate() {
 	if is_protected_path "$p"; then
 		return 1
 	fi
+	if is_remote_preserved_path "$p"; then
+		return 1
+	fi
 	if ! is_allowed_path "$p"; then
 		return 1
 	fi
@@ -538,7 +556,7 @@ print_banner() {
 	printf '%s\n' "模式：$mode_label"
 	printf '%s\n' "租客账户（期望）：$TARGET_USER"
 	if [ -n "$HOME_RESOLVED" ] && [ "$HOME_RESOLVED" != "$HOME_NORM" ]; then
-		printf '%s\n' "主目录：$HOME_NORM（解析为 $HOME_RESOLVED）"
+		printf '%s\n' "主目录：${HOME_NORM}（解析为 ${HOME_RESOLVED}）"
 	else
 		printf '%s\n' "主目录：$HOME_NORM"
 	fi
@@ -552,6 +570,7 @@ print_protected() {
 	if [ -n "$SCRIPT_DIR" ]; then
 		printf '  %s\n' "$SCRIPT_DIR"
 	fi
+	printf '%s\n' '  UU Remote / RustDesk 的配置、凭据、登录态、共享数据（含 Keychains / Cookies / WebKit）'
 }
 
 # ---------- 主流程 ----------
@@ -585,7 +604,7 @@ run_dry_run() {
 
 	print_protected
 	printf '\n备注：不会清理系统级路径、其他账户、recovery 分区；不整盘擦除；\n'
-	printf '%s\n' '      不注销会话、不结束运行中的浏览器/应用；keychain 只删条目、保留目录。'
+	printf '%s\n' '      不注销会话、不结束运行中的浏览器/应用；Keychains、Cookies、WebKit 因可能含远控登录态而保留。'
 	printf '%s\n' '      本模式未删除任何文件。'
 	emit_result false "dry-run（未执行）"
 	exit 0
@@ -709,7 +728,7 @@ run_apply() {
 	fi
 	# Standard home folders are intentionally kept (ACL deny-delete). Verify
 	# every one that existed before is still a real directory and is empty.
-	local wipe_dir remaining
+	local wipe_dir remaining remaining_all entry
 	for wipe_dir in "${WIPE_CONTAINERS[@]:-}"; do
 		[ -n "$wipe_dir" ] || continue
 		if [ ! -d "$wipe_dir" ] || [ -L "$wipe_dir" ]; then
@@ -717,12 +736,21 @@ run_apply() {
 			printf '受保护标准目录异常丢失或变为符号链接：%s\n' "$wipe_dir"
 			continue
 		fi
-		if ! remaining="$(find "$wipe_dir" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)"; then
+		if ! remaining_all="$(find "$wipe_dir" -mindepth 1 -maxdepth 1 -print 2>/dev/null)"; then
 			residual=$((residual + 1))
 			printf '标准目录无法检查残留：%s\n' "$wipe_dir"
-		elif [ -n "$remaining" ]; then
-			residual=$((residual + 1))
-			printf '标准目录仍有残留：%s\n' "$wipe_dir"
+		else
+			remaining=""
+			while IFS= read -r entry; do
+				[ -n "$entry" ] || continue
+				is_remote_preserved_path "$entry" && continue
+				remaining="$entry"
+				break
+			done <<< "$remaining_all"
+			if [ -n "$remaining" ]; then
+				residual=$((residual + 1))
+				printf '标准目录仍有残留：%s\n' "$wipe_dir"
+			fi
 		fi
 	done
 

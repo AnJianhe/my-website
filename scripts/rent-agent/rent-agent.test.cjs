@@ -580,7 +580,7 @@ test('心跳没有 delivery 时只上报指标，不调用 uuyc-cli、不跑重�
 
   const body = JSON.parse(reports[0].body);
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
-  assert.equal(body.agentVersion, '5.6');
+  assert.equal(body.agentVersion, '5.6.1');
   assert.equal(body.deviceId, DEVICE_ID);
   assert.deepEqual(
     Object.keys(body.metrics).sort(),
@@ -752,7 +752,7 @@ test('设备 token 只经 0600 -K 临时文件交给 curl，不在 argv 中，�
   assert.equal(call.args.includes('@-'), true, '心跳请求体应从 stdin 交给 curl');
   const body = JSON.parse(call.body);
   assert.equal(body.deviceId, DEVICE_ID);
-  assert.equal(body.agentVersion, '5.6');
+  assert.equal(body.agentVersion, '5.6.1');
   assert.deepEqual(Object.keys(body).sort(), ['agentVersion', 'deviceId', 'metrics']);
 });
 
@@ -869,8 +869,8 @@ test('交付前先执行客户隔离重置并上报，通过后才按顺序碰 U
     passed: true,
     items: RESET_ITEMS,
     reason: RESET_REASON_OK,
-    agentVersion: '5.6',
-    scriptVersion: 'reset-2026-12-22-containers',
+    agentVersion: '5.6.1',
+    scriptVersion: 'reset-2026-12-24-protect-remote',
   });
   assertCurlAuth(resets[0], '重置上报');
   assert.equal(resets[0].args.includes('--data-binary'), true);
@@ -896,8 +896,8 @@ test('重置未通过时仍上报结果，但不碰 UU 凭据、不回传，退�
   assert.equal(body.passed, false);
   assert.equal(body.reason, '残留校验失败');
   assert.deepEqual(body.items, []);
-  assert.equal(body.agentVersion, '5.6');
-  assert.equal(body.scriptVersion, 'reset-2026-12-22-containers');
+  assert.equal(body.agentVersion, '5.6.1');
+  assert.equal(body.scriptVersion, 'reset-2026-12-24-protect-remote');
 
   assert.deepEqual(uuycInvocations(ctx), [], '重置未通过不应碰 UU 凭据');
   assert.equal(deliveryCalls(ctx).length, 0, '重置未通过不应回传凭据');
@@ -955,8 +955,8 @@ test('找不到重置脚本时记固定事件、上报合成失败结果并放�
     passed: false,
     items: [],
     reason: 'reset script missing',
-    agentVersion: '5.6',
-    scriptVersion: 'reset-2026-12-22-containers',
+    agentVersion: '5.6.1',
+    scriptVersion: 'reset-2026-12-24-protect-remote',
   });
 });
 

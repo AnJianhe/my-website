@@ -124,9 +124,10 @@ test('dry-run：只打印计划，最后一行 JSON 合法，passed:false，哨�
     parsed.items.some((item) => item.includes('Google')),
     '应列出浏览器 profile 路径',
   );
-  assert.ok(
+  assert.equal(
     parsed.items.some((item) => item.includes('login.keychain-db')),
-    '应列出 keychain 条目（保留目录本身）',
+    false,
+    'Keychains 可能保存 UU Remote / RustDesk 登录态，不应列为清理项',
   );
   assert.ok(
     parsed.items.some((item) => item.endsWith('.ssh')),
