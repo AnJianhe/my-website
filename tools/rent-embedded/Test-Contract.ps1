@@ -21,12 +21,16 @@ try {
   if (!(Test-Path $output)) { throw "Fixture server timed out" }
   $config = Get-Content $output -Raw | ConvertFrom-Json
   $env:CATHE_TEST_PORT = [string]$config.port
-$env:CATHE_TEST_ORDER = $config.orderNo
+  $env:CATHE_TEST_ORDER = $config.orderNo
   $flutter = Join-Path $enginePath "flutter"
   New-Item -ItemType Directory -Force -Path (Join-Path $flutter "test") | Out-Null
-  Copy-Item (Join-Path $PSScriptRoot "cathe_contract_local_test.dart") (Join-Path $flutter "test/cathe_contract_local_test.dart") -Force
-  Push-Location $flutter
-  try { & flutter test test/cathe_contract_local_test.dart --no-pub; if ($LASTEXITCODE -ne 0) { throw "Contract test failed" } } finally { Pop-Location }
+  $testName = "cathe_contract_" + [guid]::NewGuid().ToString("N") + "_test.dart"
+  $testFile = Join-Path $flutter "test/$testName"
+  Copy-Item (Join-Path $PSScriptRoot "cathe_contract_local_test.dart") $testFile
+  try {
+    Push-Location $flutter
+    try { & flutter test "test/$testName" --no-pub; if ($LASTEXITCODE -ne 0) { throw "Contract test failed" } } finally { Pop-Location }
+  } finally { Remove-Item -LiteralPath $testFile -Force -ErrorAction SilentlyContinue }
 } finally {
   if ($server) { $server.Refresh(); if (!$server.HasExited) { Stop-Process -Id $server.Id -Force } }
   $env:CATHE_FIXTURE_OUTPUT = $oldOutput; $env:CATHE_TEST_PORT = $oldPort; $env:CATHE_TEST_ORDER = $oldOrder
