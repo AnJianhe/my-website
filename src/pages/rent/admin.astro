@@ -285,7 +285,8 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
 
                             <div class="rent-dialog-actions">
                                 <button value="cancel" class="admin-btn admin-btn--ghost">取消</button>
-                                <button value="ok" id="bind-ok" class="admin-btn admin-btn--primary">确认绑定</button>
+                                <button type="button" id="bind-existing" class="admin-btn admin-btn--primary">绑定已登记设备</button>
+                                <button value="ok" id="bind-ok" class="admin-btn admin-btn--ghost">新设备（生成凭据）</button>
                             </div>
                         </form>
                     </dialog>
@@ -3791,6 +3792,21 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
             } finally {
                 okBtn.disabled = false;
             }
+        });
+
+        document.getElementById('bind-existing').addEventListener('click', async () => {
+            const msg = document.getElementById('bind-msg');
+            const deviceId = document.getElementById('bind-device').value.trim();
+            if (!bindOrder || !/^[A-Za-z0-9_-]{6,64}$/.test(deviceId)) { msg.textContent = '请填写有效设备编号。'; return; }
+            if (!confirm('绑定已登记设备 ' + deviceId + '？将沿用现有设备凭据，以当前时间起租，并尝试发起交付。请确认订单已全额到账。')) return;
+            const btn = document.getElementById('bind-existing'); btn.disabled = true; msg.textContent = '提交中…';
+            try {
+                const result = await api('delivery-bind', {orderId: bindOrder.id, deviceId});
+                bindDialog.close();
+                await load();
+                toast(result.deliveryStarted ? '已绑定设备并发起交付。' : '已绑定设备，但交付未发起，请人工处理。', result.deliveryStarted ? 'ok' : 'warn');
+            } catch (error) { msg.textContent = '绑定失败：' + error.message; }
+            finally { btn.disabled = false; }
         });
 
         // ---- 订单工具栏 ----
