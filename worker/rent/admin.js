@@ -1021,6 +1021,23 @@ export async function handleRentAdmin(request, env) {
 			try { await kv.put(key, JSON.stringify(old)); } catch (error) { if (!hasD1) throw error; }
 			return json({ ok: true, device: { ...old, status: "unknown" }, notice: NOTICE });
 		}
+		// 修改已有故障：以时间戳及原描述双重匹配，避免按变化的数组下标误改。
+		if (path === "fault-update") {
+			const deviceId = body.deviceId;
+			if (!deviceOk(deviceId) || !Number.isSafeInteger(body.at) || typeof body.originalNote !== "string" || typeof body.note !== "string" || typeof body.resolved !== "boolean") return fail("故障参数不合法");
+			const note = body.note.trim();
+			if (!note || note.length > 300) return fail("故障描述须为 1–300 字");
+			const key = "rent:inventory:" + deviceId;
+			const rec = await read(kv, key);
+			if (!rec || !Array.isArray(rec.faults)) return fail("故障记录不存在", 404);
+			const matches = rec.faults.map((f, i) => f?.at === body.at && f?.note === body.originalNote ? i : -1).filter(i => i >= 0);
+			if (matches.length !== 1) return fail("故障记录已变化或不唯一，请刷新后重试", 409);
+			const index = matches[0];
+			rec.faults[index] = { ...rec.faults[index], note, resolved: body.resolved, updatedAt: Date.now(), updatedBy: String(me.name || me.email || "admin").slice(0,100) };
+			rec.updatedAt = Date.now();
+			await kv.put(key, JSON.stringify(rec));
+			return json({ ok: true, notice: NOTICE });
+		}
 		// 设备故障记录：追加一条，用于判断机器稳定性
 		if (path === "fault") {
 			const deviceId = body.deviceId;

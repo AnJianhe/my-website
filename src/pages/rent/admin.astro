@@ -2821,6 +2821,7 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                         + '<button type="button" data-action="device" data-id="' + escape(d.deviceId) + '">编辑</button>'
                         + '<button type="button" data-action="device-cost" data-id="' + escape(d.deviceId) + '">成本</button>'
                         + '<button type="button" data-action="device-fault" data-id="' + escape(d.deviceId) + '">记故障</button>'
+                        + '<button type="button" data-action="device-faults" data-id="' + escape(d.deviceId) + '">故障详情</button>'
                         + '<button type="button" data-action="device-token" data-id="' + escape(d.deviceId) + '">下发 token</button>'
                         + '</div></td></tr>';
                 }).join('') || '<tr><td colspan="7">没有设备记录</td></tr>';
@@ -3409,6 +3410,28 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                 if (!Number.isFinite(cost) || cost < 0) { status.textContent = '采购成本不合法。'; return; }
                 path = 'device';
                 body = { deviceId: id, cost };
+            } else if (button.dataset.action === 'device-faults') {
+                const device = devices.find(d => d.deviceId === id);
+                const faults = Array.isArray(device?.faults) ? device.faults : [];
+                if (!faults.length) { toast('暂无故障记录', 'info'); return; }
+                const dialog = document.createElement('dialog'); dialog.className = 'rent-dialog';
+                const title = document.createElement('h3'); title.textContent = '故障详情 · ' + id; dialog.appendChild(title);
+                faults.forEach(f => {
+                    const row = document.createElement('div'); row.style.cssText = 'padding:12px 0;border-bottom:1px solid #ddd';
+                    const detail = document.createElement('p'); detail.textContent = date(f.at) + ' · ' + (f.resolved ? '已解决' : '未解决') + ' · ' + (f.note || '');
+                    const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = '编辑描述';
+                    const resolve = document.createElement('button'); resolve.type = 'button'; resolve.textContent = f.resolved ? '标记未解决' : '标记已解决';
+                    const update = async (note, resolved) => {
+                        edit.disabled = resolve.disabled = true;
+                        try { await api('fault-update', {deviceId:id, at:f.at, originalNote:f.note, note, resolved}); dialog.close(); await load(); toast('故障记录已更新', 'ok'); }
+                        catch (error) { toast('更新失败：' + error.message, 'error'); edit.disabled = resolve.disabled = false; }
+                    };
+                    edit.onclick = () => { const note = prompt('修改故障原因或处理情况（1–300 字）', f.note || ''); if (note !== null && note.trim()) update(note.trim(), !!f.resolved); };
+                    resolve.onclick = () => { if (confirm('确认将该故障标记为' + (f.resolved ? '未解决' : '已解决') + '？')) update(f.note, !f.resolved); };
+                    row.append(detail, edit, resolve); dialog.appendChild(row);
+                });
+                const close = document.createElement('button'); close.type = 'button'; close.textContent = '关闭'; close.onclick = () => dialog.close(); dialog.appendChild(close);
+                dialog.onclose = () => dialog.remove(); document.body.appendChild(dialog); dialog.showModal(); return;
             } else if (button.dataset.action === 'device-fault') {
                 const note = prompt('故障描述（例如：风扇异响，已联系维修）');
                 if (note === null) return;
