@@ -99,3 +99,16 @@ test("确认到账时自动分配失败（列表不可用）不影响到账结�
 	assert.equal(JSON.parse(e.KV.data.get("ord:" + ORDER)).status, "paid");
 	assert.notEqual(body.autoDelivered, true);
 });
+
+test('新设备绑定遇已登记设备时提示使用已有设备入口，不改订单或凭据', async () => {
+  const e = env(); seedOrder(e.KV);
+  e.KV.data.set('rent:inventory:' + DEVICE, JSON.stringify({deviceId: DEVICE, deploymentStatus: 'ready'}));
+  e.KV.data.set('dev:' + DEVICE, JSON.stringify({tokenHash: 'fixed-hash', orderId: ''}));
+  const before = e.KV.data.get('ord:' + ORDER);
+  const response = await post(e, 'bind', {id: ORDER, deviceId: DEVICE, deliveredAt: new Date(Date.now() - 1000).toISOString()});
+  const result = await response.json();
+  assert.equal(response.status, 409);
+  assert.match(result.error, /绑定已登记设备/);
+  assert.equal(e.KV.data.get('ord:' + ORDER), before);
+  assert.equal(JSON.parse(e.KV.data.get('dev:' + DEVICE)).tokenHash, 'fixed-hash');
+});

@@ -1474,7 +1474,10 @@ export async function handleRentAdmin(request, env) {
 				if (!state.ok && state.status === 503) return fail("设备记录读取失败，请稍后重试", 503);
 				existingDevice = state.ok ? state.rec : null;
 			}
-			if (order.isTest === true || order.status !== "paid" || order.deviceId || order.deviceTokenHash || await kv.get("dev:" + deviceId) || (hasD1 && (existingDevice?.tokenHash || existingDevice?.orderId))) return fail("订单或设备不能绑定，请人工核对", 409);
+			if (order.isTest === true) return fail("测试单不参与交付绑定", 409);
+			if (order.status !== "paid") return fail("订单尚未全额确认到账", 409);
+			if (order.deviceId || order.deviceTokenHash) return fail("订单已有绑定设备或凭据，请人工核对", 409);
+			if (await kv.get("dev:" + deviceId) || (hasD1 && (existingDevice?.tokenHash || existingDevice?.orderId))) return fail("设备已有登记凭据或占用：请使用绑定已登记设备，并核对设备是否空闲", 409);
 			const expiresAt = addMonths(deliveredAt, months); if (expiresAt === null) return fail("到期时间超出范围");
 			if (order.plan === "custom") order.months = months;
 			const bytes = crypto.getRandomValues(new Uint8Array(32));
