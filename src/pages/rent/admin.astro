@@ -1202,6 +1202,17 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
         :global(.rent-dialog-actions > button) { flex: 0 0 auto; min-width: 6rem; }
     }
 
+    /* 动态弹窗挂载到 body，不能依赖局部主题变量。 */
+    :global(.rent-fault-dialog) { width:min(34rem, calc(100vw - 2rem)); box-sizing:border-box; padding:24px; border:1px solid #d8dee7; border-radius:14px; background:#fff; color:#172033; box-shadow:0 24px 48px -12px rgba(16,24,40,.28); overflow:auto; }
+    :global(.rent-fault-dialog::backdrop) { background:rgba(15,23,42,.55); }
+    :global(.rent-fault-title) { margin:0 0 16px; font-size:20px; font-weight:700; line-height:1.4; overflow-wrap:anywhere; }
+    :global(.rent-fault-row) { padding:14px 0; border-bottom:1px solid #e2e8f0; }
+    :global(.rent-fault-detail) { margin:0 0 12px; line-height:1.6; white-space:pre-wrap; overflow-wrap:anywhere; }
+    :global(.rent-fault-actions) { display:flex; flex-wrap:wrap; gap:8px; }
+    :global(.rent-fault-button) { min-height:38px; padding:8px 14px; border:1px solid #cbd5e1; border-radius:8px; background:#fff; color:#172033; font:inherit; cursor:pointer; }
+    :global(.rent-fault-button:disabled) { opacity:.55; cursor:progress; }
+    :global(.rent-fault-close) { margin-top:16px; }
+
     /* ---------- RustDesk 设置对话框（动态创建，全部走 :global） ---------- */
     :global(.rent-rd-dialog) { width: min(34rem, calc(100vw - 2rem)); }
     :global(.rent-rd-lead) {
@@ -3414,13 +3425,13 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                 const device = devices.find(d => d.deviceId === id);
                 const faults = Array.isArray(device?.faults) ? device.faults : [];
                 if (!faults.length) { toast('暂无故障记录', 'info'); return; }
-                const dialog = document.createElement('dialog'); dialog.className = 'rent-dialog';
-                const title = document.createElement('h3'); title.textContent = '故障详情 · ' + id; dialog.appendChild(title);
+                const dialog = document.createElement('dialog'); dialog.className = 'rent-dialog rent-fault-dialog';
+                const title = document.createElement('h3'); title.className = 'rent-fault-title'; title.textContent = '故障详情 · ' + id; dialog.appendChild(title);
                 faults.forEach(f => {
-                    const row = document.createElement('div'); row.style.cssText = 'padding:12px 0;border-bottom:1px solid #ddd';
-                    const detail = document.createElement('p'); detail.textContent = date(f.at) + ' · ' + (f.resolved ? '已解决' : '未解决') + ' · ' + (f.note || '');
-                    const edit = document.createElement('button'); edit.type = 'button'; edit.textContent = '编辑描述';
-                    const resolve = document.createElement('button'); resolve.type = 'button'; resolve.textContent = f.resolved ? '标记未解决' : '标记已解决';
+                    const row = document.createElement('div'); row.className = 'rent-fault-row';
+                    const detail = document.createElement('p'); detail.className = 'rent-fault-detail'; detail.textContent = date(f.at) + ' · ' + (f.resolved ? '已解决' : '未解决') + ' · ' + (f.note || '');
+                    const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'rent-fault-button'; edit.textContent = '编辑描述';
+                    const resolve = document.createElement('button'); resolve.type = 'button'; resolve.className = 'rent-fault-button'; resolve.textContent = f.resolved ? '标记未解决' : '标记已解决';
                     const update = async (note, resolved) => {
                         edit.disabled = resolve.disabled = true;
                         try { await api('fault-update', {deviceId:id, at:f.at, originalNote:f.note, note, resolved}); dialog.close(); await load(); toast('故障记录已更新', 'ok'); }
@@ -3428,9 +3439,9 @@ import { RUSTDESK_DOWNLOAD_URL } from "../../../worker/rent/rustdesk.js";
                     };
                     edit.onclick = () => { const note = prompt('修改故障原因或处理情况（1–300 字）', f.note || ''); if (note !== null && note.trim()) update(note.trim(), !!f.resolved); };
                     resolve.onclick = () => { if (confirm('确认将该故障标记为' + (f.resolved ? '未解决' : '已解决') + '？')) update(f.note, !f.resolved); };
-                    row.append(detail, edit, resolve); dialog.appendChild(row);
+                    const actions = document.createElement('div'); actions.className = 'rent-fault-actions'; actions.append(edit, resolve); row.append(detail, actions); dialog.appendChild(row);
                 });
-                const close = document.createElement('button'); close.type = 'button'; close.textContent = '关闭'; close.onclick = () => dialog.close(); dialog.appendChild(close);
+                const close = document.createElement('button'); close.type = 'button'; close.className = 'rent-fault-button rent-fault-close'; close.textContent = '关闭'; close.onclick = () => dialog.close(); dialog.appendChild(close);
                 dialog.onclose = () => dialog.remove(); document.body.appendChild(dialog); dialog.showModal(); return;
             } else if (button.dataset.action === 'device-fault') {
                 const note = prompt('故障描述（例如：风扇异响，已联系维修）');
