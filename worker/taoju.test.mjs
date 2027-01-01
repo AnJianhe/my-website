@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-	handleTaojuApi,
-	normalizeTaojuUrl,
-	parseMasterPlaylist,
-	parseMediaPlaylist,
-	parseTaojuPage,
-	signHosts,
-	verifyHosts,
-} from "./taoju.js";
+import { handleTaojuApi, normalizeTaojuUrl, parseTaojuPage } from "./taoju.js";
+import { parseMasterPlaylist, parseMediaPlaylist } from "../public/taoju/hls-parse.js";
 
 const player = {
 	flag: "play",
@@ -89,14 +82,6 @@ test("AES 加密的 media playlist 会被标记出来", () => {
 	assert.equal(parseMediaPlaylist("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:2,\na.ts", "https://x/i.m3u8").encrypted, false);
 });
 
-test("主机名 token 能签能验，改一个字符就失效", async () => {
-	const token = await signHosts(["yyv15.qwe132456.cc", "Snv15.tscjzy.com"]);
-	assert.deepEqual(await verifyHosts(token), ["snv15.tscjzy.com", "yyv15.qwe132456.cc"]);
-	assert.equal(await verifyHosts(token + "x"), null);
-	assert.equal(await verifyHosts("bad"), null);
-	assert.equal(await verifyHosts(""), null);
-});
-
 test("非淘剧网链接的 resolve 请求直接报错，不会去 fetch", async () => {
 	const response = await handleTaojuApi(
 		new Request("https://mycathe.cn/api/taoju/resolve?url=" + encodeURIComponent("https://example.com/vodplay/1.html")),
@@ -105,4 +90,28 @@ test("非淘剧网链接的 resolve 请求直接报错，不会去 fetch", async
 	const body = await response.json();
 	assert.equal(body.ok, false);
 	assert.match(body.error, /taoju2026/);
+});
+
+test("resolve 返回标题与 playlistUrl，不替浏览器去读 CDN", async (t) => {
+	const html = [
+		"<html><head><title>《她是龙的传人》</title></head><body>",
+		"<script>var vod_name = '她是龙的传人';",
+		"var player_aaaa=" + JSON.stringify(player) + "</script>",
+		"</body></html>",
+	].join("");
+	const calls = [];
+	t.mock.method(globalThis, "fetch", async (url) => {
+		calls.push(String(url));
+		return new Response(html, { status: 200, headers: { "content-type": "text/html" } });
+	});
+	const response = await handleTaojuApi(
+		new Request("https://mycathe.cn/api/taoju/resolve?url=" + encodeURIComponent("https://taoju2026.com/vodplay/109364-1-1.html")),
+	);
+	assert.equal(response.status, 200);
+	const body = await response.json();
+	assert.equal(body.ok, true);
+	assert.equal(body.title, "她是龙的传人");
+	assert.equal(body.playlistUrl, player.url);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0], "https://taoju2026.com/vodplay/109364-1-1.html");
 });

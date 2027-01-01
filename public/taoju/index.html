@@ -210,7 +210,9 @@ h1 .hl::after{content:"";position:absolute;left:1%;right:-2%;bottom:.05em;height
 
 <noscript><p style="padding:20px;text-align:center">这个下载器要在浏览器里跑，请打开 JavaScript。</p></noscript>
 
-<script>
+<script type="module">
+import { parseMasterPlaylist, parseMediaPlaylist } from "./hls-parse.js";
+
 (function () {
 	"use strict";
 
@@ -362,7 +364,7 @@ h1 .hl::after{content:"";position:absolute;left:1%;right:-2%;bottom:.05em;height
 		var lastErr = null;
 		for (var attempt = 0; attempt < 4; attempt++) {
 			try {
-				var resp = await fetch("/api/taoju/seg?u=" + encodeURIComponent(job.segments[i]) + "&t=" + encodeURIComponent(job.token), { signal: signal });
+				var resp = await fetch(job.segments[i], { signal: signal, mode: "cors", credentials: "omit" });
 				if (!resp.ok) {
 					var msg = "HTTP " + resp.status;
 					try { var jr = await resp.json(); if (jr && jr.error) msg = jr.error; } catch (e) {}
@@ -406,6 +408,42 @@ h1 .hl::after{content:"";position:absolute;left:1%;right:-2%;bottom:.05em;height
 			try { await writer.abort(); } catch (e2) {}
 			throw err;
 		}
+	}
+
+	async function fetchPlaylistText(url) {
+		var lastErr = null;
+		for (var attempt = 0; attempt < 3; attempt++) {
+			try {
+				var resp = await fetch(url, { cache: "no-store" });
+				if (!resp.ok) throw new Error("HTTP " + resp.status);
+				return await resp.text();
+			} catch (err) {
+				lastErr = err;
+				if (attempt < 2) await sleep(500 * (attempt + 1));
+			}
+		}
+		throw new Error("读不到播放列表（" + (lastErr && lastErr.message ? lastErr.message : "网络错误") + "）");
+	}
+
+	async function resolveMedia(data) {
+		if (!data.playlistUrl) throw new Error("没有拿到播放地址");
+		var playlistUrl = data.playlistUrl;
+		var text = await fetchPlaylistText(playlistUrl);
+		var master = parseMasterPlaylist(text, playlistUrl);
+		if (master) {
+			playlistUrl = master.url;
+			text = await fetchPlaylistText(playlistUrl);
+		}
+		var media = parseMediaPlaylist(text, playlistUrl);
+		if (media.encrypted) throw new Error("这个视频是加密流，网页版暂时不支持");
+		if (!media.segments.length) throw new Error("播放列表是空的");
+		return {
+			title: data.title || "未命名视频",
+			pageUrl: data.pageUrl || "",
+			duration: Math.round(media.duration * 10) / 10,
+			count: media.segments.length,
+			segments: media.segments.map(function (s) { return s.url; })
+		};
 	}
 
 	async function pickAndDownload() {
@@ -474,9 +512,10 @@ h1 .hl::after{content:"";position:absolute;left:1%;right:-2%;bottom:.05em;height
 			var data = null;
 			try { data = await res.json(); } catch (e) {}
 			if (!res.ok || !data || !data.ok) throw new Error((data && data.error) || ("解析失败（HTTP " + res.status + "）"));
-			if (!data.segments || !data.segments.length || !data.token) throw new Error("这个视频没有可下载的分片");
-			state.job = data;
-			renderResolved(data);
+			setStage("正在解析", data.title || "正在看这个链接…", "正在读播放列表…", "···");
+			var job = await resolveMedia(data);
+			state.job = job;
+			renderResolved(job);
 			state.phase = "ready";
 			submitBtn.disabled = false;
 			submitLabel.textContent = "选择保存位置并下载";
