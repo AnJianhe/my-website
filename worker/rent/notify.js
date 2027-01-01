@@ -1,5 +1,6 @@
 import { listKv } from "../kv-list.js";
 import { RUSTDESK_DOWNLOAD_URL, rustdeskConfigured } from "./rustdesk.js";
+import { paidEvidenceAt } from "./late-confirm.js";
 /**
  * 租赁邮件通知。
  *
@@ -411,6 +412,8 @@ export async function notifyPendingOrders(env) {
 			let order;
 			try { order = JSON.parse(value); } catch { continue; }
 			if (!order || order.status !== "pending" || order.isTest === true) continue;
+			// 已有付款证据的订单归入待确认提醒，不能再当作未付款催款。
+			if (paidEvidenceAt(order)) continue;
 			const age = now - (order.createdAt || 0);
 			if (age < 24 * 3600000) continue;
 			stale.push({ order, hours: Math.floor(age / 3600000) });
