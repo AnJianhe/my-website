@@ -1,5 +1,6 @@
 import { listKv } from "../kv-list.js";
 import { sendOwnerMail } from "./notify.js";
+import { paidEvidenceAt } from "./late-confirm.js";
 /**
  * 「说好 12 小时内确认收款，快到点了还没确认」的提醒。
  *
@@ -17,12 +18,6 @@ import { sendOwnerMail } from "./notify.js";
 export const UNCONFIRMED_NOTICE_MS = 10 * 60 * 60 * 1000;
 const MARKER_TTL = 60 * 60 * 24 * 90;
 
-function evidenceAt(order) {
-	const candidates = [Number(order.paidClaimedAt) || 0, Number(order.fullReceiptAt) || 0, Number(order.receiptAt) || 0]
-		.filter((ts) => Number.isFinite(ts) && ts > 0);
-	return candidates.length ? Math.min(...candidates) : 0;
-}
-
 export async function notifyUnconfirmedPayments(env, { now = Date.now(), noticeMs = UNCONFIRMED_NOTICE_MS } = {}) {
 	const kv = env.KV || env.STATS;
 	if (!kv || !env.EMAIL) return { checked: 0, sent: 0 };
@@ -37,7 +32,7 @@ export async function notifyUnconfirmedPayments(env, { now = Date.now(), noticeM
 			try { order = JSON.parse(value); } catch { continue; }
 			if (!order || !order.id || order.isTest === true) continue;
 			if (order.status !== "reserved" && order.status !== "pending") continue;
-			const at = evidenceAt(order);
+			const at = paidEvidenceAt(order);
 			if (!at) continue;
 			const waitedMs = now - at;
 			if (waitedMs < noticeMs) continue;

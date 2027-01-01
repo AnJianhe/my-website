@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { notifyUnconfirmedPayments, UNCONFIRMED_NOTICE_MS } from "./unconfirmed-payment.js";
+import { notifyPendingOrders } from "./notify.js";
 
 // 协议承诺「付款后 12 小时内确认收款」，但以前只有催客户付钱的邮件，
 // 没有任何东西提醒自己「这单快到 12 小时了」。
@@ -100,4 +101,53 @@ test("没有 EMAIL 绑定时安静跳过", async () => {
 	const result = await notifyUnconfirmedPayments(env, { now: NOW });
 	assert.equal(result.sent, 0);
 	assert.equal(UNCONFIRMED_NOTICE_MS, 10 * HOUR);
+});
+
+
+test("待付款汇总与待确认汇总互斥：三种付款证据均不再催款", async (t) => {
+	t.mock.method(Date, "now", () => NOW);
+	const orders = [
+		baseOrder({ id: "1111111111111111", status: "pending", createdAt: NOW - 30 * HOUR, paidClaimedAt: NOW - 25 * HOUR }),
+		baseOrder({ id: "2222222222222222", status: "pending", createdAt: NOW - 30 * HOUR, fullReceiptAt: NOW - 25 * HOUR }),
+		baseOrder({ id: "3333333333333333", status: "pending", createdAt: NOW - 30 * HOUR, receiptAt: String(NOW - 25 * HOUR) }),
+	];
+	const { env, mails } = makeEnv(orders);
+	assert.deepEqual(await notifyPendingOrders(env), { checked: 0, sent: 0 });
+	assert.equal(mails.length, 0);
+	assert.equal((await notifyUnconfirmedPayments(env, { now: NOW })).orders, 3);
+	assert.equal(mails.length, 1);
+	assert.match(mails[0].subject, /收款待确认/);
+	for (const order of orders) assert.ok(mails[0].text.includes(order.id));
+});
+
+test("混合批次只催真正没有付款证据的超时待付款单", async (t) => {
+	t.mock.method(Date, "now", () => NOW);
+	const orders = [
+		baseOrder({ id: "1111111111111111", status: "pending", createdAt: NOW - 30 * HOUR }),
+		baseOrder({ id: "2222222222222222", status: "pending", createdAt: NOW - 30 * HOUR, paidClaimedAt: 0, fullReceiptAt: -1, receiptAt: "invalid" }),
+		baseOrder({ id: "3333333333333333", status: "pending", createdAt: NOW - 30 * HOUR, paidClaimedAt: NOW - 25 * HOUR }),
+		baseOrder({ id: "4444444444444444", status: "pending", createdAt: NOW - 23 * HOUR }),
+		baseOrder({ id: "5555555555555555", status: "paid", createdAt: NOW - 30 * HOUR }),
+		baseOrder({ id: "6666666666666666", status: "cancelled", createdAt: NOW - 30 * HOUR }),
+		baseOrder({ id: "7777777777777777", status: "pending", createdAt: NOW - 30 * HOUR, isTest: true }),
+	];
+	const { env, mails } = makeEnv(orders);
+	assert.deepEqual(await notifyPendingOrders(env), { checked: 2, sent: 1 });
+	assert.equal(mails.length, 1);
+	assert.match(mails[0].subject, /催款提醒：2 单待付款/);
+	for (const order of orders.slice(0, 2)) assert.ok(mails[0].text.includes(order.id));
+	for (const order of orders.slice(2)) assert.ok(!mails[0].text.includes(order.id));
+	assert.match(mails[0].text, /¥2,920/);
+	assert.equal((await notifyPendingOrders(env)).sent, 0, "原有每天只发一次的规则保持不变");
+	assert.equal((await notifyUnconfirmedPayments(env, { now: NOW })).orders, 1);
+	assert.equal(mails.length, 2);
+	assert.ok(mails[1].text.includes(orders[2].id));
+});
+
+test("刚留下付款证据、还未到待确认提醒阈值，也不应收到催款提醒", async (t) => {
+	t.mock.method(Date, "now", () => NOW);
+	const { env, mails } = makeEnv([baseOrder({ status: "pending", createdAt: NOW - 30 * HOUR, paidClaimedAt: NOW - HOUR })]);
+	assert.equal((await notifyPendingOrders(env)).sent, 0);
+	assert.equal((await notifyUnconfirmedPayments(env, { now: NOW })).sent, 0);
+	assert.equal(mails.length, 0);
 });
