@@ -27,6 +27,7 @@ import { adminPage, errorPage, listPage, postPage, writePage } from "./pages.js"
 import { canViewPost } from "./post-visibility.js";
 import { syncPostsToGitHub } from "./sync.js";
 import { handleExamApi } from "./exam/index.js";
+import { handleTaojuApi } from "./taoju.js";
 import { pruneRentalAccounts } from "./rent/account.js";
 import { handleRentApi } from "./rent/index.js";
 import { handleRentAdmin } from "./rent/admin.js";
@@ -149,6 +150,10 @@ async function route(request, env, ctx) {
 			if (!examAdminToken) examAdminToken = (await env.STATS.get("config:token")) || "";
 			return handleExamApi(request, { KV: env.STATS, ADMIN_TOKEN: examAdminToken });
 		}
+
+		// ---------- 淘剧网网页版一键下载 ----------
+		if (path.startsWith("/api/taoju/")) return handleTaojuApi(request);
+		if (path === "/taoju") return Response.redirect(url.origin + "/taoju/", 301);
 
 		// ---------- 统计 ----------
 		if (path === "/_stats") return handleStats(request, env);
