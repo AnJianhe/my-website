@@ -1,0 +1,90 @@
+---
+const technicalNoteUrl = "/posts/cathe-pro-7-2-delay-engineering-note/";
+---
+
+<aside class="cathe-delay-bar" aria-label="CatHe Pro 7.2 DEV 发布状态">
+  <a href={technicalNoteUrl}>
+    <span class="cathe-delay-dot" aria-hidden="true"></span>
+    <strong>CatHe Pro 7.2 DEV 暂缓发布</strong>
+    <span class="cathe-delay-copy">Pro 7.1 继续稳定服务；Flash 7.2 发布计划单独评估。</span>
+    <span class="cathe-delay-link">查看技术说明 →</span>
+  </a>
+</aside>
+
+<style>
+  .cathe-delay-bar {
+    position: sticky;
+    top: 0;
+    z-index: 90;
+    height: 36px;
+    overflow: hidden;
+    background: linear-gradient(90deg, #341a08, #74340b 45%, #341a08);
+    color: #fff4df;
+    font-size: 12px;
+    line-height: 1.6;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .cathe-delay-bar a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 100%;
+    color: inherit;
+    text-decoration: none;
+    padding: 0 16px;
+    transition: opacity 0.2s ease;
+  }
+
+  .cathe-delay-bar a:hover {
+    color: inherit;
+    opacity: 0.88;
+  }
+
+  .cathe-delay-dot {
+    width: 6px;
+    height: 6px;
+    flex: 0 0 auto;
+    border-radius: 999px;
+    background: #ffc76a;
+    box-shadow: 0 0 0 3px rgb(255 199 106 / 16%);
+  }
+
+  .cathe-delay-bar strong {
+    color: #ffd694;
+    font-weight: 700;
+  }
+
+  .cathe-delay-copy {
+    opacity: 0.9;
+  }
+
+  .cathe-delay-link {
+    margin-left: 4px;
+    padding-bottom: 1px;
+    color: #fff;
+    border-bottom: 1px solid rgb(255 255 255 / 55%);
+    white-space: nowrap;
+  }
+
+  @media (max-width: 640px) {
+    .cathe-delay-bar {
+      font-size: 11px;
+    }
+
+    .cathe-delay-bar a {
+      padding: 0 12px;
+      gap: 6px;
+    }
+
+    .cathe-delay-copy {
+      display: none;
+    }
+
+    .cathe-delay-link {
+      margin-left: 0;
+    }
+  }
+</style>
